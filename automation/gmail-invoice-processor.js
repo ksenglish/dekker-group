@@ -88,7 +88,16 @@ function processSupplierInvoices() {
       } else {
         // Nothing in it we could deal with — label it so the search moves on
         // rather than returning the same thread every five minutes.
+        //
+        // This label is a dead end: the search excludes it, so a thread that
+        // lands here is never looked at again. Worth a line saying which one
+        // and what was in it, because the only other evidence is a label in
+        // somebody's inbox with no explanation attached to it.
+        console.warn(`Nothing handled in "${thread.getFirstMessageSubject()}" — `
+          + `labelling ${FAILED_LABEL}. It will not be looked at again unless `
+          + 'that label is removed.');
         thread.addLabel(failedLabel);
+        tally.failed++;
       }
       tally.threads++;
     }
@@ -102,13 +111,41 @@ function processSupplierInvoices() {
   );
 }
 
+// Is this attachment a PDF?
+//
+// The search that found this thread asks Gmail for `filename:pdf` — a name
+// ending in .pdf. This used to ask a different question: does the attachment's
+// content type contain "pdf". Plenty of mailers send a perfectly good PDF as
+// application/octet-stream, and Black Diamond's invoice batches are among
+// them. So the thread matched the search, every attachment in it was skipped,
+// nothing was handled, and the thread was labelled invoice-failed — which then
+// excluded it from the search for good. Every BDT invoice since September went
+// that way, silently: the failure count never moved, because nothing ever
+// threw.
+//
+// Both questions are asked now, and either answer is enough. A file that says
+// it is a PDF or is named like one is handed to Drive, which forces the type
+// before it reads it anyway.
+function looksLikePdf(attachment) {
+  const type = String(attachment.getContentType() || '').toLowerCase();
+  const name = String(attachment.getName() || '').toLowerCase();
+  return type.indexOf('pdf') !== -1 || /\.pdf$/.test(name);
+}
+
 // One thread. Returns true when everything in it was dealt with.
 function handleThread(thread, apiKey, anthropicKey, tally) {
   let handled = false;
 
   for (const message of thread.getMessages()) {
     for (const attachment of message.getAttachments({ includeInlineImages: false })) {
-      if (!attachment.getContentType().includes('pdf')) continue;
+      if (!looksLikePdf(attachment)) {
+        // Said out loud. A thread whose attachments are all skipped here ends
+        // up labelled invoice-failed with nothing anywhere saying why, which
+        // is how BDT's invoices sat failing for months.
+        console.log(`Skipping ${attachment.getName()} — not a PDF `
+          + `(${attachment.getContentType()})`);
+        continue;
+      }
 
       const filename = attachment.getName();
       const bytes = attachment.getBytes();
