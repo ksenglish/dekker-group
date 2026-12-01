@@ -193,7 +193,7 @@ function handleThread(thread, apiKey, anthropicKey, tally) {
           continue;
         }
 
-        postCosts(job.id, pdfBase64, items, apiKey);
+        postCosts(job.id, pdfBase64, items, apiKey, parsed);
         claimDocument({ fingerprint, outcome: 'posted', job_id: job.id }, apiKey);
         console.log(`✅ Posted ${items.length} cost items to Job #${job.job_number}`);
         tally.posted++;
@@ -252,8 +252,19 @@ function parseInvoiceWithClaude(invoiceText, anthropicKey) {
 Extract the following from this invoice text:
 1. jobNumber: The job reference number. It may appear as "JB00580", "Job #580", "Job: 1234", "Ref: JB1234" or similar. Return just the number including any JB prefix (e.g. "JB580" or "1234").
 2. supplier: The supplier/company name
-3. invoiceNumber: The invoice number/reference
-4. documentType: What kind of document this is. One of exactly:
+3. supplierGstNumber: The GST number of whoever SENT this invoice, exactly as
+   printed, dashes and all. It is labelled "GST No", "GST Number", "GST Reg",
+   "IRD" or sometimes nothing at all, and in New Zealand it is 8 or 9 digits,
+   usually written 00-000-000 or 000-000-000. Look in the header, the footer,
+   and the small print beside the sender's address. This matters as much as
+   the name: a supplier's name is often only a logo, which cannot be read back
+   later, whereas a GST number identifies the business on every document they
+   ever send. Do NOT return the customer's GST number, an account number, an
+   invoice number, a phone number or a store number — if numbers are shown for
+   both parties, the supplier's is the one beside the name and address of
+   whoever sent it. Set it to null only if it genuinely is not on the page.
+4. invoiceNumber: The invoice number/reference
+5. documentType: What kind of document this is. One of exactly:
    - "invoice" — a charge for goods or services supplied
    - "statement" — a summary of an account over a period, usually listing several invoices and a balance owing
    - "credit_note" — a refund or reversal
@@ -261,7 +272,7 @@ Extract the following from this invoice text:
    - "other" — anything else
    A statement normally says "Statement" at the top, covers a date range, and
    lists invoice numbers with a closing balance rather than individual products.
-5. items: Array of line items, each with:
+6. items: Array of line items, each with:
    - description: product or service description
    - quantity: numeric quantity (default 1 if not shown)
    - unit_price: unit price in dollars as a decimal number (e.g. 45.99)
@@ -272,6 +283,7 @@ Return ONLY valid JSON in this exact format, no explanation:
 {
   "jobNumber": "JB580",
   "supplier": "Bunnings Warehouse",
+  "supplierGstNumber": "24-882-403",
   "invoiceNumber": "INV-12345",
   "documentType": "invoice",
   "items": [
@@ -280,6 +292,7 @@ Return ONLY valid JSON in this exact format, no explanation:
 }
 
 If you cannot find a job number, set jobNumber to null.
+If the invoice shows no GST number for the supplier, set supplierGstNumber to null.
 If you cannot find any line items, return an empty items array.
 
 Invoice text:
@@ -397,6 +410,10 @@ function saveToInbox(pdfBase64, parsed, apiKey) {
     document_base64: `data:application/pdf;base64,${pdfBase64}`,
     mime_type: 'application/pdf',
     supplier: parsed ? parsed.supplier : null,
+    // The one thing on a document that says who sent it and can still be read
+    // back later. Without it a document in the inbox can never be named by
+    // entering the supplier's GST number in Settings.
+    supplier_gst_number: parsed ? parsed.supplierGstNumber : null,
     invoice_number: parsed ? parsed.invoiceNumber : null,
     detected_job_number: parsed ? parsed.jobNumber : null,
     parsed_items: parsed && parsed.items ? parsed.items : [],
@@ -417,11 +434,26 @@ function saveToInbox(pdfBase64, parsed, apiKey) {
   }
 }
 
-function postCosts(jobId, pdfBase64, items, apiKey) {
+// Who sent it goes with it.
+//
+// This used to post the lines, the PDF and nothing else — so every invoice
+// that arrived by email and found its own job landed under "Supplier not
+// read", with no invoice number and no GST number against it. The scan had
+// read the supplier's name two steps earlier and it was thrown away here.
+//
+// The GST number matters most of the three. A name read off a logo is a guess
+// that may not match what the team calls them; a GST number is the business,
+// and entering it once in Settings → Suppliers names every document that
+// carries it, backwards and forwards.
+function postCosts(jobId, pdfBase64, items, apiKey, parsed) {
   const body = {
     document_base64: `data:application/pdf;base64,${pdfBase64}`,
     mime_type: 'application/pdf',
     gst_treatment: 'exclusive',
+    supplier: parsed ? parsed.supplier : null,
+    supplier_gst_number: parsed ? parsed.supplierGstNumber : null,
+    invoice_number: parsed ? parsed.invoiceNumber : null,
+    document_type: parsed ? parsed.documentType : null,
     items: items.map(item => ({
       description: item.description,
       quantity: item.quantity || 1,

@@ -38,10 +38,23 @@ router.get('/by-number/:number', authenticateAutomation, async (req, res) => {
 // doesn't block API-key requests before authenticateAutomation can check them.
 router.post('/:id/costs', authenticateAutomation, async (req, res) => {
   const { items, document_base64, mime_type, gst_treatment,
-          supplier, invoice_number, invoice_date, document_type,
+          invoice_number, invoice_date, document_type,
           supplier_gst_number, supplier_read_as } = req.body;
   if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: 'items required' });
   try {
+    // Who the app already knows this to be, rather than whatever the caller
+    // read off the page.
+    //
+    // The review screen resolves this before it posts, so for a person
+    // uploading an invoice it changes nothing. The automation does not: it
+    // posts what its own scan read, and a GST number entered in Settings
+    // should name the document the moment it lands rather than waiting for
+    // somebody to notice it sitting under "Supplier not read".
+    const readAs = String(req.body?.supplier || '').trim() || null;
+    const known = await supplierMemory
+      .resolve({ supplier: readAs, gstNumber: supplier_gst_number })
+      .catch(() => null);
+    const supplier = known || readAs;
     // Whose invoice this is decides both where the costs appear and whether
     // its lines may reach the price list, so it is settled once, up front.
     const costKind = await subcontractors.kindFor({ supplier, gstNumber: supplier_gst_number });
@@ -70,7 +83,12 @@ router.post('/:id/costs', authenticateAutomation, async (req, res) => {
       // it — and against what the scan read, where that was something else.
       // The next document from this supplier then comes in named, even when
       // the name only ever appears as a logo.
-      await supplierMemory.learn({ supplier, gstNumber: supplier_gst_number, readAs: supplier_read_as });
+      // readAs falls back to what this caller read, since the automation does
+      // not send it separately — and a name resolved to something else is
+      // exactly the pair worth remembering.
+      await supplierMemory.learn({
+        supplier, gstNumber: supplier_gst_number, readAs: supplier_read_as || readAs,
+      });
     }
     const inserted = [];
     for (let i = 0; i < items.length; i++) {

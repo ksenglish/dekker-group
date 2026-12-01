@@ -171,7 +171,21 @@ router.post('/release', authenticateAutomation, async (req, res) => {
 
 // Automation: save an unmatched invoice to the inbox
 router.post('/', authenticateAutomation, async (req, res) => {
-  const { document_base64, mime_type, supplier, invoice_number, detected_job_number, parsed_items } = req.body;
+  const { document_base64, mime_type, invoice_number, detected_job_number, parsed_items } = req.body;
+  // The GST number printed on the document, which this endpoint used not to
+  // have a column for at all — so every invoice that arrived by email was
+  // stored with no way of ever saying who sent it. Entering the supplier's
+  // number in Settings could not name them, because there was nothing on the
+  // row to match it against.
+  const gstNumber = String(req.body?.supplier_gst_number || '').trim() || null;
+  // And the name is put through what the app already knows, the way every
+  // other way in does: a GST number entered in Settings, or a spelling learnt
+  // from a correction, beats whatever this document happened to be read as.
+  const readAs = String(req.body?.supplier || '').trim() || null;
+  const known = await supplierMemory
+    .resolve({ supplier: readAs, gstNumber })
+    .catch(() => null);
+  const supplier = known || readAs;
   // What kind of document it is, as the scanner read it. A statement and an
   // invoice from the same supplier live in different folders, so the supplier
   // name alone cannot file either of them.
@@ -190,8 +204,8 @@ router.post('/', authenticateAutomation, async (req, res) => {
     const { rows: [row] } = await pool.query(
       `INSERT INTO job_cost_scans
          (document_base64, mime_type, supplier, invoice_number, detected_job_number, parsed_items, status,
-          storage_key, size_bytes, document_type, cost_kind)
-       VALUES ($1, $2, $3, $4, $5, $6, 'unmatched', $7, $8, $9, $10)
+          storage_key, size_bytes, document_type, cost_kind, supplier_gst_number)
+       VALUES ($1, $2, $3, $4, $5, $6, 'unmatched', $7, $8, $9, $10, $11)
        RETURNING id, supplier, invoice_number, detected_job_number, created_at`,
       [
         stored ? null : document_base64,
@@ -203,10 +217,20 @@ router.post('/', authenticateAutomation, async (req, res) => {
         stored?.key || null, stored?.size || null,
         documentType,
         // A sub-contractor's invoice is a different kind of cost and must not
-        // reach the price list, so it is labelled the moment it arrives.
-        await subcontractors.kindFor({ supplier }),
+        // reach the price list, so it is labelled the moment it arrives. The
+        // GST number decides that as reliably as the name does.
+        await subcontractors.kindFor({ supplier, gstNumber }),
+        gstNumber,
       ]
     );
+
+    // Remembered the same way a document confirmed on a job is, so the next
+    // one from this supplier arrives already named.
+    if (supplier) {
+      await supplierMemory
+        .learn({ supplier, gstNumber, readAs })
+        .catch(() => {});
+    }
 
     // Filed on arrival where the folders and the filing already done agree on
     // where it goes. Anything less certain keeps its suggestion and waits in
