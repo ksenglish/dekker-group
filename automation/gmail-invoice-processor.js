@@ -10,11 +10,15 @@
  *      same PDF quoted back on every reply in a thread stops here, before any
  *      OCR or model call is paid for.
  *   2. Extracts text from the PDF using Google Drive OCR
- *   3. Uses Claude to find the job number and parse line items
- *   4. Asks again now the supplier and invoice number are known, which catches
+ *   3. Offers it to the app as a fuel receipt. A Gull Teams receipt is laid
+ *      out the same way every time, so the app reads it in code — exactly,
+ *      and without a model call. Anything else comes straight back and
+ *      carries on below.
+ *   4. Uses Claude to find the job number and parse line items
+ *   5. Asks again now the supplier and invoice number are known, which catches
  *      the same invoice re-sent as a different file
- *   5. Posts the PDF + line items to the Dekker App as job costs
- *   6. Labels the thread so the search moves past it
+ *   6. Posts the PDF + line items to the Dekker App as job costs
+ *   7. Labels the thread so the search moves past it
  *
  * SETUP (one-time):
  *   1. Open script.google.com → New project → paste this file
@@ -71,7 +75,7 @@ function processSupplierInvoices() {
 
   const started = Date.now();
   const query = `has:attachment filename:pdf -label:${PROCESSED_LABEL} -label:${FAILED_LABEL} after:${EARLIEST}`;
-  const tally = { threads: 0, posted: 0, inbox: 0, duplicates: 0, failed: 0 };
+  const tally = { threads: 0, posted: 0, fuel: 0, inbox: 0, duplicates: 0, failed: 0 };
 
   // Keep going until the clock says stop. The label comes off a thread as it
   // is finished, so the next search starts where this one gave up and the same
@@ -105,7 +109,8 @@ function processSupplierInvoices() {
 
   console.log(
     `Run finished in ${Math.round((Date.now() - started) / 1000)}s — `
-    + `${tally.threads} threads, ${tally.posted} posted to jobs, ${tally.inbox} to the inbox, `
+    + `${tally.threads} threads, ${tally.posted} posted to jobs, ${tally.fuel} fuel receipts, `
+    + `${tally.inbox} to the inbox, `
     + `${tally.duplicates} already seen, ${tally.failed} failed`
     + (outOfTime ? ' (stopped on time, more to do next run)' : '')
   );
@@ -168,9 +173,35 @@ function handleThread(thread, apiKey, anthropicKey, tally) {
       try {
         const pdfText = extractTextFromPdf(attachment);
         console.log(`Extracted ${pdfText.length} chars from ${filename}`);
+        pdfBase64 = Utilities.base64Encode(bytes);
+
+        // Fuel first, and in code rather than by a model.
+        //
+        // A Gull Teams receipt is generated from one template and says the
+        // same eleven things every time — the member, the litres, the pump
+        // price, the site. Handing that to a model costs money to be told
+        // what a regular expression already knows, and the litres and the
+        // price per litre are exactly the figures a model is most likely to
+        // round or transpose. So the app is offered the text first; it reads
+        // the receipt, files it under the team member and records the fill.
+        //
+        // Anything that is not a fuel receipt comes back { fuel: false } and
+        // falls through to the model below, so the worst this can do is
+        // nothing.
+        const fuel = postFuelReceipt(pdfText, pdfBase64, filename, apiKey);
+        if (fuel && fuel.fuel) {
+          console.log(fuel.duplicate
+            ? `⛽ ${filename} is a fuel receipt already recorded for ${fuel.member}`
+            : `⛽ Filed ${filename} under ${fuel.member}`
+              + (fuel.litres ? ` — ${fuel.litres}L` : '')
+              + (fuel.matched_user ? '' : ' (nobody of that name on the Users page yet)'));
+          claimDocument({ fingerprint: fingerprint, outcome: 'fuel' }, apiKey);
+          if (fuel.duplicate) tally.duplicates++; else tally.fuel++;
+          handled = true;
+          continue;
+        }
 
         parsed = parseInvoiceWithClaude(pdfText, anthropicKey);
-        pdfBase64 = Utilities.base64Encode(bytes);
 
         if (!parsed) {
           console.warn(`Could not parse ${filename} — sending to Invoice Inbox`);
@@ -468,6 +499,49 @@ function saveToInbox(pdfBase64, parsed, apiKey) {
     console.error('Failed to save to inbox:', response.getContentText());
   } else {
     console.log('Saved to Invoice Inbox for manual review');
+  }
+}
+
+// ─── Fuel receipts ───────────────────────────────────────────────────────────
+
+// Offer a document to the app as a fuel receipt.
+//
+// Returns whatever the app says, or null when the question could not be asked.
+// Three answers matter to the caller:
+//
+//   { fuel: false }               not a fuel receipt — carry on to the model
+//   { fuel: true }                read, filed under the member, recorded
+//   { fuel: true, duplicate }     the same fill already recorded
+//
+// Never throws. A fuel receipt the app could not take is better handled as an
+// ordinary document — read by the model, landed in PDF Check — than as a
+// failure that labels the whole thread invoice-failed and buries it.
+function postFuelReceipt(pdfText, pdfBase64, filename, apiKey) {
+  try {
+    const response = UrlFetchApp.fetch(`${DEKKER_API}/api/fuel/receipt`, {
+      method: 'post',
+      headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
+      payload: JSON.stringify({
+        text: pdfText,
+        document_base64: `data:application/pdf;base64,${pdfBase64}`,
+        mime_type: 'application/pdf',
+        filename: filename,
+      }),
+      muteHttpExceptions: true,
+    });
+    const code = response.getResponseCode();
+    // A 404 is an app that has not been deployed with this endpoint yet.
+    // Silent on purpose: it would otherwise be a warning on every attachment
+    // of every run.
+    if (code === 404) return null;
+    if (code !== 200 && code !== 201) {
+      console.warn(`Fuel check failed (${code}): ${response.getContentText()}`);
+      return null;
+    }
+    return JSON.parse(response.getContentText());
+  } catch (err) {
+    console.warn('Fuel check could not be made:', err.message);
+    return null;
   }
 }
 

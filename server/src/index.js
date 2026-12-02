@@ -111,6 +111,7 @@ app.use('/api/subcontractors', subcontractorRoutes);
 app.use('/api/todos', todoRoutes);
 app.use('/api/stock', stockRoutes);
 app.use('/api/costs', costRoutes);
+app.use('/api/fuel', require('./routes/fuel'));
 app.use('/api/public', publicRoutes);
 app.use('/api/website', websiteRoutes);
 app.use('/api/app-console', appConsoleRoutes);

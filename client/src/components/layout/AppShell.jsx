@@ -36,6 +36,7 @@ import SalesPage from '../../pages/reports/SalesPage';
 import ForecastPage from '../../pages/reports/ForecastPage';
 import MarketingPage from '../../pages/reports/MarketingPage';
 import PriceChangesPage from '../../pages/reports/PriceChangesPage';
+import FuelPage from '../../pages/reports/FuelPage';
 import AdminPage from '../../pages/admin/AdminPage';
 import { ADMIN_ITEMS } from './adminItems';
 import { can } from '../../lib/permissions';
@@ -328,6 +329,7 @@ export default function AppShell() {
           <Route path="/reports/forecast" element={<ForecastPage />} />
           <Route path="/reports/marketing" element={<MarketingPage />} />
           <Route path="/reports/price-changes" element={<PriceChangesPage />} />
+          <Route path="/reports/fuel" element={<FuelPage />} />
           <Route path="/presenter" element={<SalesPresenter />} />
           <Route path="/presenter/admin" element={<PresenterAdmin />} />
           <Route path="/website" element={<WebsitePage />} />
