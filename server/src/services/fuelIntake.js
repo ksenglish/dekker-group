@@ -18,6 +18,19 @@ const { parseFuelReceipt, lineItemsFor, foldName } = require('./fuelReceipt');
 // whatever case it was typed in; otherwise it is made.
 const ROOT_FOLDER = 'Fuel';
 
+// A fill with no name on it, which is what the Gull app prints: the same
+// receipt with the Team, the Member and the mobile left off. It is held under
+// one reserved member rather than against nobody, so the fills add up, the
+// PDFs have somewhere to live, and saying who it is is the same one-off
+// answer as a card in the wrong name — and applies to the ones already here.
+const APP_MEMBER = { key: 'gull-app', name: 'Gull app' };
+
+// A parsed receipt with somebody's name against it, whether or not the
+// receipt carried one.
+const withMember = fuel => (fuel.memberKey ? fuel : {
+  ...fuel, memberKey: APP_MEMBER.key, member: APP_MEMBER.name,
+});
+
 // The business's own clock. Everything on a fuel receipt is a wall-clock time
 // with no offset printed on it, and the server runs in UTC — so a Friday
 // evening fill has to be anchored here or it lands on the Saturday and in the
@@ -31,12 +44,26 @@ const phoneKey = s => {
   return digits.length >= 8 ? digits.slice(-8) : null;
 };
 
+// What a member's folder is called: the person, where somebody has said who
+// the member is, and otherwise the name the receipt printed. A card issued to
+// "H Te Rangi" and the Gull app's receipts with no name on them both belong
+// in a folder with a person's name on it once that person is known.
+async function folderName(member, client) {
+  if (!member?.user_id) return member?.display_name || null;
+  const { rows: [user] } = await client.query(
+    'SELECT name FROM users WHERE id = $1', [member.user_id]);
+  return (user?.name || '').trim() || member.display_name;
+}
+
 // The Fuel folder, then the member's own folder inside it.
 //
 // Folder names are unique among siblings, so this is a find-or-create rather
 // than an insert that might collide: two receipts for the same member
 // arriving in the same minute must not make two folders or fail one of them.
-async function folderFor(memberName, client) {
+async function folderFor(member, client) {
+  const memberName = typeof member === 'string' ? member : await folderName(member, client);
+  if (!memberName) return null;
+
   const { rows: [root] } = await client.query(
     `SELECT id FROM cost_folders WHERE parent_id IS NULL AND LOWER(name) = LOWER($1)`,
     [ROOT_FOLDER]);
@@ -179,8 +206,9 @@ async function finishFill({ fuel, member, folderId, scanId, items }, client) {
 // to the caller to carry on and hand the document to the model as before.
 // Never guesses: see fuelReceipt.js.
 async function recordReceipt({ text, dataUrl, mimeType, filename }) {
-  const fuel = parseFuelReceipt(text);
-  if (!fuel) return { fuel: false };
+  const parsed = parseFuelReceipt(text);
+  if (!parsed) return { fuel: false };
+  const fuel = withMember(parsed);
 
   const client = await pool.connect();
   try {
@@ -194,7 +222,7 @@ async function recordReceipt({ text, dataUrl, mimeType, filename }) {
     }
 
     const member = await memberRow(fuel, client);
-    const folderId = await folderFor(member.display_name, client);
+    const folderId = await folderFor(member, client);
 
     const stored = dataUrl
       ? await fileStore.storeDataUrl({
@@ -271,8 +299,9 @@ async function recordReceipt({ text, dataUrl, mimeType, filename }) {
 // The scan stays the scan it is: same row, same PDF, same id, so anything
 // already pointing at it still does. What changes is that it is understood.
 async function adoptScan({ scanId, text }) {
-  const fuel = parseFuelReceipt(text);
-  if (!fuel) return { fuel: false };
+  const parsed = parseFuelReceipt(text);
+  if (!parsed) return { fuel: false };
+  const fuel = withMember(parsed);
 
   const client = await pool.connect();
   try {
@@ -311,7 +340,7 @@ async function adoptScan({ scanId, text }) {
     if (effect) { await client.query('COMMIT'); return { fuel: true, placed: true }; }
 
     const member = await memberRow(fuel, client);
-    const folderId = await folderFor(member.display_name, client);
+    const folderId = await folderFor(member, client);
     const items = lineItemsFor(fuel);
 
     // What the model made of this document is replaced by what the receipt
@@ -425,17 +454,65 @@ async function rescanExisting({ limit = 120, deadlineMs = 25000 } = {}) {
 // recorded. Somebody doing this once should not have to go back through three
 // months of receipts.
 async function linkMember(memberKey, userId, linkedBy) {
-  const { rows: [row] } = await pool.query(
-    `UPDATE fuel_members SET user_id = $2, linked_by = $3 WHERE member_key = $1 RETURNING *`,
-    [memberKey, userId || null, linkedBy || null]);
-  if (!row) return null;
-  const { rowCount } = await pool.query(
-    'UPDATE fuel_purchases SET user_id = $2 WHERE member_key = $1',
-    [memberKey, userId || null]);
-  return { member: row, purchases_updated: rowCount };
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [row] } = await client.query(
+      `UPDATE fuel_members SET user_id = $2, linked_by = $3 WHERE member_key = $1 RETURNING *`,
+      [memberKey, userId || null, linkedBy || null]);
+    if (!row) { await client.query('COMMIT'); return null; }
+
+    const { rowCount } = await client.query(
+      'UPDATE fuel_purchases SET user_id = $2 WHERE member_key = $1',
+      [memberKey, userId || null]);
+
+    // And the folder the receipts are in, because a folder called "Gull app"
+    // or "H Te Rangi" is not what anybody is looking for once they have said
+    // whose fuel it is. Where that person already has a folder — a second
+    // card, or the app as well as a card — the documents join it and the
+    // empty one goes, rather than one man having two folders.
+    let folderId = row.folder_id;
+    const wanted = await folderName(row, client);
+    if (wanted && row.folder_id) {
+      const { rows: [here] } = await client.query(
+        'SELECT id, name, parent_id FROM cost_folders WHERE id = $1', [row.folder_id]);
+      if (here && here.name.toLowerCase() !== wanted.toLowerCase()) {
+        const { rows: [taken] } = await client.query(
+          `SELECT id FROM cost_folders
+            WHERE parent_id IS NOT DISTINCT FROM $1 AND LOWER(name) = LOWER($2) AND id <> $3`,
+          [here.parent_id, wanted, here.id]);
+        if (taken) {
+          await client.query(
+            'UPDATE job_cost_scans SET folder_id = $1 WHERE folder_id = $2', [taken.id, here.id]);
+          const { rows: [kids] } = await client.query(
+            `SELECT (SELECT COUNT(*) FROM cost_folders c WHERE c.parent_id = $1)
+                  + (SELECT COUNT(*) FROM job_cost_scans s WHERE s.folder_id = $1) AS n`,
+            [here.id]);
+          if (Number(kids.n) === 0) await client.query('DELETE FROM cost_folders WHERE id = $1', [here.id]);
+          folderId = taken.id;
+        } else {
+          await client.query('UPDATE cost_folders SET name = $2 WHERE id = $1', [here.id, wanted]);
+        }
+      }
+    }
+    if (folderId !== row.folder_id) {
+      await client.query('UPDATE fuel_members SET folder_id = $1 WHERE member_key = $2',
+        [folderId, memberKey]);
+      row.folder_id = folderId;
+    }
+
+    await client.query('COMMIT');
+    return { member: row, purchases_updated: rowCount, folder_id: folderId };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 module.exports = {
+  APP_MEMBER,
   recordReceipt, adoptScan, rescanExisting, linkMember,
   folderFor, matchUser, foldName, ZONE,
 };

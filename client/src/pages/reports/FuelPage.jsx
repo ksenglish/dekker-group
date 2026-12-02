@@ -27,6 +27,11 @@ const litres = l => (Number(l) || 0).toLocaleString('en-NZ',
 // are not the same weight.
 const perLitre = (cents, l) => (!l || !cents ? null : '$' + (cents / 100 / l).toFixed(3) + '/L');
 
+// A fill the receipt put no name on, which is what the Gull app sends: the
+// same document without the Team, the Member or the mobile. They are counted
+// together until somebody says whose they are, which is usually one person.
+const APP_MEMBER = 'gull-app';
+
 const MONDAY = d => {
   const out = new Date(d);
   // Sunday is the end of the week here, not the start of one.
@@ -329,12 +334,13 @@ export default function FuelPage() {
             <div className={styles.card} style={{ borderColor: '#fed7aa', background: '#fffbeb' }}>
               <div className={styles.cardHeader}>
                 <h2>
-                  {unlinked.length} fuel card{unlinked.length === 1 ? '' : 's'} not matched to a person
+                  {unlinked.length} {unlinked.length === 1 ? 'lot' : 'lots'} of fuel not matched to a person
                 </h2>
               </div>
               <div style={{ padding: '4px 20px 16px' }}>
                 <div className={styles.flagMeta} style={{ marginBottom: 10 }}>
-                  The fills are recorded and counted under the name on the receipt. Saying who
+                  The fills are recorded and counted either way — under the name the receipt
+                  printed, or together where it printed none. Saying who
                   each one is applies to the fills already recorded as well as the ones to come.
                 </div>
                 {unlinked.map(m => (
@@ -342,6 +348,9 @@ export default function FuelPage() {
                     style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '6px 0' }}>
                     <strong style={{ minWidth: 150 }}>{m.display_name}</strong>
                     <span className={styles.flagMeta}>
+                      {m.member_key === APP_MEMBER
+                        ? 'bought through the app, which prints no name · '
+                        : 'the name on the card · '}
                       {m.fills} fill{m.fills === 1 ? '' : 's'} · {fmt(m.total_cents)}
                     </span>
                     <select className={styles.dateInput} defaultValue=""
@@ -392,7 +401,11 @@ export default function FuelPage() {
                       <div>
                         <div className={styles.flagName}>{m.name}</div>
                         {m.unmatched && (
-                          <div className={styles.flagMeta}>the name on the card, not a person yet</div>
+                          <div className={styles.flagMeta}>
+                            {m.key === `member:${APP_MEMBER}`
+                              ? 'bought through the Gull app, which prints no name'
+                              : 'the name on the card, not a person yet'}
+                          </div>
                         )}
                       </div>
                       <div className={styles.fuelCell} data-label="Fills">{m.fills}</div>

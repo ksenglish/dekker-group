@@ -13,10 +13,16 @@
 // and filed.
 //
 // What this must never do is claim a document it has not understood. A receipt
-// missing the member, the litres or the money is not a fuel purchase as far as
+// missing the date, the litres or the money is not a fuel purchase as far as
 // this is concerned: it returns null, the scanner carries on to the model, and
 // the document ends up in PDF Check the way it does today. Being wrong about
 // who bought fuel is worse than not knowing.
+//
+// A fill bought through the Gull app is the same document with the Team, the
+// Member and the mobile left off it — nothing on the page says who bought the
+// fuel. That is read too, because the litres and the money are still exact,
+// but it comes back saying no name was on it. Who it belongs to is then a
+// thing somebody tells the app once, not a thing this guesses.
 
 // GST, the way the rest of the app holds it.
 const GST_RATE = 0.15;
@@ -147,14 +153,35 @@ function parseFuelReceipt(text) {
   // every one of these receipts and is not a name.
   const memberRaw = after(page, 'Member', '([^\\r\\n]{2,80})', { colon: true });
   const member = memberRaw ? memberRaw.replace(/\s{2,}/g, ' ').trim() : null;
-  if (!member || !foldName(member)) return null;
-  // A name, not a sentence that happened to follow the word.
-  if (member.length > 60 || /\d{4}/.test(member)) return null;
+
+  if (memberRaw !== null) {
+    // A name we cannot read is not the same as no name. Something is wrong
+    // with the document and it goes to the model, as before.
+    if (!member || !foldName(member)) return null;
+    // A name, not a sentence that happened to follow the word.
+    if (member.length > 60 || /\d{4}/.test(member)) return null;
+  } else {
+    // No name anywhere on it. A fill bought through the Gull app rather than
+    // on a Teams card prints no Member, no Team and no mobile — just the
+    // transaction. It is still a tank of fuel somebody bought, so it is read;
+    // who bought it is a question for the caller, not for this.
+    //
+    // Read only when the document is unmistakably one fill, because without a
+    // member the Teams wording is gone and a statement of the month's
+    // transactions would otherwise be close enough to be mistaken for one.
+    const once = re => (page.match(re) || []).length === 1;
+    if (!/Fuel\s*value/i.test(page) || !/Pump\s*price/i.test(page)) return null;
+    if (!once(/Fuel\s*value/gi) || !once(/Pump\s*price/gi)) return null;
+    if (!once(/Transaction\s*reference/gi)) return null;
+  }
 
   const when = readWhen(page);
   if (!when) return null;
 
   const fuel = readFuel(page);
+  // With a name on it, litres are a bonus. Without one, they are the proof
+  // that this is a single fill and not something else from the same company.
+  if (memberRaw === null && !fuel) return null;
 
   const fuelValue = money(after(page, 'Fuel\\s*value', '\\$?\\s*([\\d,]+\\.\\d{2})'));
   const paid = money(after(page, 'Paid\\s*with\\s*card\\s*\\d{3,4}', '\\$?\\s*([\\d,]+\\.\\d{2})'));
@@ -178,8 +205,12 @@ function parseFuelReceipt(text) {
   return {
     supplier: 'Gull New Zealand Limited',
     supplierGstNumber: after(page, 'GST\\s*(?:number|no\\.?|reg(?:istration)?)', '(\\d{2,3}-\\d{3}-\\d{3})'),
-    member,
-    memberKey: foldName(member),
+    member: member || null,
+    memberKey: member ? foldName(member) : null,
+    // Whether the receipt said who bought it. A Gull app fill does not, and
+    // the difference matters: a name read off the page is a fact, and a fill
+    // with no name on it is somebody's until a person says whose.
+    namedMember: member !== null,
     team: after(page, 'Team', '([^\\r\\n]{2,60})', { colon: true }),
     mobile: (after(page, 'Mobile\\s*(?:number|no\\.?)?', '([\\d +()-]{6,25})',
       { colon: true }) || '').trim() || null,
