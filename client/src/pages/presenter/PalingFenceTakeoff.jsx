@@ -89,7 +89,10 @@ export default function PalingFenceTakeoff({
 
   const [heightMm, setHeightMm] = useState(1800);
   const [topCap, setTopCap] = useState(false);
-  const { points, closed: closedLoop, objects: gates, setPlan, setPoints, setClosed: setClosedLoop } = usePlan(heldPlan, onPlanChange);
+  const {
+    points, closed: closedLoop, objects: gates, setPoints, setClosed: setClosedLoop,
+    shapes, activeId, setShapes, setActiveShape,
+  } = usePlan(heldPlan, onPlanChange);
   const [draft, setDraft] = useState(null);
 
   useEffect(() => {
@@ -123,7 +126,7 @@ export default function PalingFenceTakeoff({
   useEffect(() => { onQuantityChange?.(plan ? plan.fenceMetres : 0); }, [plan, onQuantityChange]);
 
   function planned({ points: next, closed, objects }) {
-    setPlan(now => ({ ...now, points: next, closed, objects: objects ?? now.objects }));
+    setActiveShape({ points: next, closed, ...(objects ? { objects } : {}) });
   }
 
   function fieldFor(s) {
@@ -164,6 +167,9 @@ export default function PalingFenceTakeoff({
           points={points}
           closed={closedLoop}
           onChange={planned}
+          shapes={shapes}
+          activeId={activeId}
+          onShapes={setShapes}
           colour={hex}
           fill={fullPage}
           labelFor={s => (plan?.baysPerRun?.[s.i]

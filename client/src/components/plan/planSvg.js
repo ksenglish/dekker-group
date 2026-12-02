@@ -44,13 +44,19 @@ function boundsOf(points) {
  */
 export function planToSvg({
   points = [], closed = false, objects = [],
+  // Everything else drawn on the same ground — a house, a shed, a second
+  // deck. Each is { points, closed, objects }. The file has to show the
+  // whole site, not only the outline that happened to be selected when
+  // somebody pressed Save.
+  others = [],
   title = 'Drawing', subtitle = '', overlay = '', showArea = true,
 } = {}) {
-  if (!points.length) return null;
+  const rest = (others || []).filter(s => s?.points?.length);
+  if (!points.length && !rest.length) return null;
 
   const segs = segmentsOf(points, closed);
   const held = pruneObjects(objects, points, closed);
-  const b = boundsOf(points);
+  const b = boundsOf([...points, ...rest.flatMap(s => s.points)]);
   const w = Math.max(b.x1 - b.x0, 0.001) + PAD * 2;
   const h = Math.max(b.y1 - b.y0, 0.001) + PAD * 2 + TITLE_H;
   const x0 = b.x0 - PAD;
@@ -62,13 +68,18 @@ export function planToSvg({
   const line = unit * 0.55;
   const text = unit * 2.6;
 
-  const wall = segs.map(s =>
+  // Each shape draws the same way, so the walls, the figures, the openings
+  // and the corners are all written once and run over every outline on the
+  // drawing. A drawing with one shape on it comes out exactly as it did.
+  const wallsOf = list => list.map(s =>
     `<line x1="${round(s.a.x)}" y1="${round(s.a.y)}" x2="${round(s.b.x)}" y2="${round(s.b.y)}"`
     + ` stroke="#0f172a" stroke-width="${round(line)}" stroke-linecap="round"/>`).join('');
 
+  const wall = wallsOf(segs);
+
   // The measurement on every wall, laid along it and flipped where it would
   // otherwise read upside down.
-  const marks = segs.map(s => {
+  const marksOf = list => list.map(s => {
     const mx = (s.a.x + s.b.x) / 2;
     const my = (s.a.y + s.b.y) / 2;
     let deg = (Math.atan2(s.b.y - s.a.y, s.b.x - s.a.x) * 180) / Math.PI;
@@ -84,11 +95,13 @@ export function planToSvg({
       + ` font-family="system-ui, sans-serif" fill="#0f172a">${esc(label)}</text></g>`;
   }).join('');
 
+  const marks = marksOf(segs);
+
   // Gates and doors: a gap in the wall with the leaf swung out of it, the same
   // way the editor draws them.
-  const things = held.map(o => {
+  const thingsOf = (list, pts, shut) => list.map(o => {
     const spec = PLAN_OBJECTS[o.kind] || PLAN_OBJECTS.opening;
-    const at = pointOnLine(points, closed, o.run, o.atM);
+    const at = pointOnLine(pts, shut, o.run, o.atM);
     if (!at) return '';
     const half = (o.widthM || spec.widthM) / 2;
     const a = { x: at.x - at.ux * half, y: at.y - at.uy * half };
@@ -105,18 +118,39 @@ export function planToSvg({
       + ` stroke="${spec.colour}" stroke-width="${round(line * 0.6)}" stroke-linecap="round"/>`;
   }).join('');
 
-  const corners = points.map(p =>
+  const things = thingsOf(held, points, closed);
+
+  const cornersOf = pts => pts.map(p =>
     `<circle cx="${round(p.x)}" cy="${round(p.y)}" r="${round(unit * 0.8)}"`
     + ` fill="#ffffff" stroke="#0f172a" stroke-width="${round(line * 0.5)}"/>`).join('');
 
+  const corners = cornersOf(points);
+
+  // Every other outline on the site, drawn exactly the same way — the file is
+  // the drawing, and nothing in it is a second-class shape.
+  const extra = rest.map(s => {
+    const theirSegs = segmentsOf(s.points, !!s.closed);
+    const theirHeld = pruneObjects(s.objects || [], s.points, !!s.closed);
+    return wallsOf(theirSegs)
+      + thingsOf(theirHeld, s.points, !!s.closed)
+      + cornersOf(s.points)
+      + marksOf(theirSegs);
+  }).join('');
+
   // What it measures, printed on the drawing rather than left to be worked
   // out from the walls. A plan without its figures is a sketch.
-  const around = perimeterOf(points, closed);
-  const area = closed && points.length > 2 ? areaOf(points) : 0;
+  // Added up over every shape, because the figures on a site plan are the
+  // site's. Two decks is two areas and one number.
+  const all = [{ points, closed, objects }, ...rest].filter(s => s.points.length);
+  const around = all.reduce((t, s) => t + perimeterOf(s.points, !!s.closed), 0);
+  const area = all.reduce(
+    (t, s) => t + (s.closed && s.points.length > 2 ? areaOf(s.points) : 0), 0);
+  const runs = all.reduce((t, s) => t + segmentsOf(s.points, !!s.closed).length, 0);
   const facts = [
     `${around.toFixed(2)}m around`,
     showArea && area > 0 ? `${area.toFixed(2)}m²` : null,
-    `${segs.length} ${segs.length === 1 ? 'run' : 'runs'}`,
+    `${runs} ${runs === 1 ? 'run' : 'runs'}`,
+    all.length > 1 ? `${all.length} shapes` : null,
   ].filter(Boolean).join('  ·  ');
 
   const titleY = y0 + h - TITLE_H * 0.55;
@@ -136,7 +170,7 @@ export function planToSvg({
     + ` width="${px}" height="${Math.round((px * h) / w)}">`
     + `<rect x="${round(x0)}" y="${round(y0)}" width="${round(w)}" height="${round(h)}" fill="#ffffff"/>`
     + `<g>${overlay || ''}</g>`
-    + wall + things + corners + marks + block
+    + extra + wall + things + corners + marks + block
     + '</svg>';
 }
 

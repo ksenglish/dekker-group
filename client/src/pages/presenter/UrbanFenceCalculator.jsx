@@ -137,7 +137,8 @@ export default function UrbanFenceCalculator({
   // drawing moves the corners and typing sets a measurement, and neither has a
   // copy of the other to fall out of step with.
   const {
-    points, closed: closedLoop, objects: drawnGates, setPlan, setPoints, setClosed: setClosedLoop,
+    points, closed: closedLoop, objects: drawnGates, setPoints, setClosed: setClosedLoop,
+    shapes, activeId, setShapes, setActiveShape,
   } = usePlan(heldPlan, onPlanChange);
   const [draft, setDraft] = useState(null);   // a measurement part-typed
 
@@ -282,7 +283,7 @@ export default function UrbanFenceCalculator({
   }, [plan, onQuantityChange]);
 
   function planned({ points: next, closed, objects }) {
-    setPlan(now => ({ ...now, points: next, closed, objects: objects ?? now.objects }));
+    setActiveShape({ points: next, closed, ...(objects ? { objects } : {}) });
     // Gates are dropped on the fence line and dragged to where they go, so
     // how many there are is read off the plan rather than typed twice.
     if (objects) setGateCount(objects.length);
@@ -330,6 +331,9 @@ export default function UrbanFenceCalculator({
           points={points}
           closed={closedLoop}
           onChange={planned}
+          shapes={shapes}
+          activeId={activeId}
+          onShapes={setShapes}
           colour={hex}
           fill={fullPage}
           labelFor={s => (plan?.panelsPerRun?.[s.i]

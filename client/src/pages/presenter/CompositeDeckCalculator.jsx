@@ -165,7 +165,9 @@ export default function CompositeDeckCalculator({
   const [design, setDesign] = useState('none');
   const [boardsAcross, setBoardsAcross] = useState(true);
   const [layers, setLayers] = useState({ boards: true, joists: false, clips: false });
-  const { points, closed, setPlan } = usePlan(heldPlan, onPlanChange);
+  const {
+    points, closed, shapes, activeId, setShapes, setActiveShape,
+  } = usePlan(heldPlan, onPlanChange);
   const [priceList, setPriceList] = useState([]);
 
   useEffect(() => {
@@ -201,8 +203,10 @@ export default function CompositeDeckCalculator({
   const kitEach = kitProduct ? kitProduct.unit_price / 100 : 0;
   const total = plan ? plan.stockLengths * boardEach + plan.kits * kitEach : 0;
 
+  // The deck is laid in the outline being drawn on. A site with a deck, a
+  // house and a shed on it is three shapes; the boards go in this one.
   function drawn({ points: next, closed: shut, objects }) {
-    setPlan(now => ({ ...now, points: next, closed: shut, objects: objects ?? now.objects }));
+    setActiveShape({ points: next, closed: shut, ...(objects ? { objects } : {}) });
   }
   const setLayer = (key, on) => setLayers(l => ({ ...l, [key]: on }));
 
@@ -220,6 +224,9 @@ export default function CompositeDeckCalculator({
           points={points}
           closed={closed}
           onChange={drawn}
+          shapes={shapes}
+          activeId={activeId}
+          onShapes={setShapes}
           colour="#111827"
           fill={fullPage}
           showArea

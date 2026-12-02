@@ -1,9 +1,10 @@
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import {
   snapTo, setSegmentLength, segmentsOf, turnAt, setTurnAt, appendRun, removeSegment,
-  areaOf, perimeterOf, placeOnLine, pointOnLine, pruneObjects,
+  areaOf, perimeterOf, placeOnLine, pointOnLine, pruneObjects, nearShape,
   zoomAt, fitView, gridFor, guideSnap, turnBetween, SAME_RUN_DEGREES, TAP_PX,
 } from './planGeometry';
+import { newShape } from './planShapes';
 import styles from './RunPlanner.module.css';
 
 // Drawing something on the ground.
@@ -34,6 +35,36 @@ export const PLAN_OBJECTS = {
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
+// The rail's icons, drawn rather than typed.
+//
+// A toolbar built out of emoji is at the mercy of whatever font the device
+// has: ✏️ is a colour picture on one phone, a black outline on another, and a
+// box on a third, and they are all different widths so the rail never lines
+// up. These are the same everywhere and take their colour from the button.
+const ICON = {
+  select: 'M6 3 L6 19.5 L10.2 15.3 L13 21 L15.6 19.8 L12.8 14.3 L19 13.8 Z',
+  draw: 'M4 20 L4.9 16.2 L15.8 5.3 L18.7 8.2 L7.8 19.1 Z M14.1 7 L17 9.9',
+  move: 'M12 3 L12 21 M3 12 L21 12 M12 3 L9.6 5.4 M12 3 L14.4 5.4'
+    + ' M12 21 L9.6 18.6 M12 21 L14.4 18.6 M3 12 L5.4 9.6 M3 12 L5.4 14.4'
+    + ' M21 12 L18.6 9.6 M21 12 L18.6 14.4',
+  shape: 'M3.5 5.5 L13.5 5.5 L13.5 15.5 L3.5 15.5 Z M18 13.5 L18 20.5 M14.5 17 L21.5 17',
+  close: 'M5 7.5 L12 3.5 L19 8.5 L16.4 19 L7.2 18.4 Z',
+  bin: 'M5.5 7 L18.5 7 M9.5 7 L9.5 4.5 L14.5 4.5 L14.5 7 M7 7 L8 20 L16 20 L17 7',
+  grid: 'M3.5 9 L20.5 9 M3.5 15 L20.5 15 M9 3.5 L9 20.5 M15 3.5 L15 20.5',
+  undo: 'M9 7.5 L15 7.5 A5 5 0 1 1 15 17.5 L8.5 17.5 M9 7.5 L12.2 4.4 M9 7.5 L12.2 10.6',
+  opening: 'M5.5 20 L5.5 5 L13 5 L13 20 M13 5 A10 10 0 0 1 5.5 15',
+};
+
+function Icon({ path, fill = false }) {
+  return (
+    <svg className={styles.icon} viewBox="0 0 24 24" aria-hidden="true"
+      fill={fill ? 'currentColor' : 'none'} stroke="currentColor"
+      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d={path} />
+    </svg>
+  );
+}
+
 export default function RunPlanner({
   points = [],
   closed = false,
@@ -41,6 +72,18 @@ export default function RunPlanner({
   // { id, kind, run, atM, widthM }.
   objects = [],
   onChange,
+  // More than one outline on the same ground — a house, a deck and a shed.
+  // Optional: given neither of these, this draws the single shape it always
+  // did, which is what the calculators want and all they understand.
+  // `shapes` is every shape including the active one; `points` above is still
+  // the active one's, so nothing below has to know which mode it is in.
+  shapes = null,
+  activeId = null,
+  onShapes = null,
+  // Undo handled by whoever owns the drawing, where there is a real history
+  // to undo through. Without it this falls back to dropping the last corner.
+  onUndo = null,
+  canUndo = true,
   // The ground: a metre grid, a tenth of a metre of precision, and walls that
   // run square or at 45° unless that is turned off for an odd boundary.
   snapM = 0.1,
@@ -77,6 +120,19 @@ export default function RunPlanner({
   // can be drawn to them.
   const [guides, setGuides] = useState([]);
 
+  // ── The other shapes on the same ground ───────────────────────────────────
+
+  const multi = Array.isArray(shapes) && typeof onShapes === 'function';
+  const others = useMemo(
+    () => (multi ? shapes.filter(s => s.id !== activeId && s.points.length > 0) : []),
+    [multi, shapes, activeId]);
+
+  // Everything drawn, for framing the view. One shape on screen and another
+  // three paddocks away is still a drawing that does not fit.
+  const allPoints = useMemo(
+    () => (multi ? shapes.flatMap(s => s.points) : points),
+    [multi, shapes, points]);
+
   // The shape of the view has to be the shape of the box it is drawn in, or a
   // square drawn on it comes out a rectangle and a right angle comes out bent.
   const [shape, setShape] = useState(1 / aspect);
@@ -102,19 +158,19 @@ export default function RunPlanner({
   useEffect(() => {
     if (theirs) return;
     setView(v => {
-      if (!points.length) return fitView([], shape, { minSpan: minSpanM });
+      if (!allPoints.length) return fitView([], shape, { minSpan: minSpanM });
       // Only when the drawing has run off the edge, and never to re-centre on
       // what is already on screen. A view that reframes itself after every
       // corner moves the ground out from under the finger putting the next
       // one down — tap twelve metres along and the second tap lands at seven,
       // because the scale changed between them.
       const edge = v.span * 0.05;
-      const fits = points.every(p =>
+      const fits = allPoints.every(p =>
         p.x >= v.x0 + edge && p.x <= v.x0 + v.span - edge
         && p.y >= v.y0 + edge && p.y <= v.y0 + v.span * shape - edge);
-      return fits ? v : fitView(points, shape, { minSpan: minSpanM });
+      return fits ? v : fitView(allPoints, shape, { minSpan: minSpanM });
     });
-  }, [points, shape, minSpanM, theirs]);
+  }, [allPoints, shape, minSpanM, theirs]);
 
   const w = view.span;
   const h = view.span * shape;
@@ -142,6 +198,31 @@ export default function RunPlanner({
     : points;
   const segs = useMemo(() => segmentsOf(live, closed), [live, closed]);
   const held = pruneObjects(objects, live, closed);
+
+  const startNewShape = useCallback(() => {
+    if (!multi) return null;
+    const fresh = newShape();
+    onShapes([...shapes, fresh], fresh.id);
+    setDrawing(false);
+    setCursor(null);
+    return fresh;
+  }, [multi, shapes, onShapes]);
+
+  const selectShape = useCallback(id => {
+    if (!multi || id === activeId) return;
+    onShapes(shapes, id);
+    setDrawing(false);
+    setCursor(null);
+  }, [multi, shapes, activeId, onShapes]);
+
+  const deleteShape = useCallback(() => {
+    if (!multi) return;
+    const rest = shapes.filter(s => s.id !== activeId);
+    const list = rest.length ? rest : [newShape()];
+    onShapes(list, list[list.length - 1].id);
+    setDrawing(false);
+    setCursor(null);
+  }, [multi, shapes, activeId, onShapes]);
 
   // ── Zooming and moving about ──────────────────────────────────────────────
 
@@ -280,6 +361,16 @@ export default function RunPlanner({
     // Draw draws. It never quietly picks a corner up instead, which is the
     // thing that cannot be undone by trying again.
     if (tool === 'draw') {
+      // A shape that is closed is finished. Drawing again starts the next one
+      // where the press landed, rather than hanging another wall off a ring
+      // that is already joined up — which is what made every drawing one
+      // continuous outline, however many separate things were on the site.
+      if (closed && multi) {
+        startNewShape();
+        const at = onGrid(g);
+        setDrag({ kind: 'draw', anchor: at, to: at, startedAt });
+        return;
+      }
       setDrag({
         kind: 'draw',
         anchor: points.length ? points[points.length - 1] : onGrid(g),
@@ -302,7 +393,13 @@ export default function RunPlanner({
     // In Select every corner can be moved, the open end included — there is
     // no pen to keep out of the way of.
     const grab = live.findIndex(p => Math.hypot(p.x - g.x, p.y - g.y) < unit * 2.5);
-    if (grab >= 0) setDrag({ kind: 'vertex', index: grab, to: live[grab], startedAt });
+    if (grab >= 0) { setDrag({ kind: 'vertex', index: grab, to: live[grab], startedAt }); return; }
+
+    // Nothing of this shape's under the finger, so a press on one of the
+    // others picks that one up to work on instead. It is how you get back to
+    // a shape you drew ten minutes ago without hunting through a list.
+    const onAnother = others.find(s => nearShape(s, g, unit * 2.5));
+    if (onAnother) selectShape(onAnother.id);
   }
 
   function pointerMove(event) {
@@ -431,8 +528,53 @@ export default function RunPlanner({
     onChange?.({ points, closed, objects: held.filter(o => o.id !== id) });
   }
 
+  // ── The rulers ────────────────────────────────────────────────────────────
+  //
+  // Along the top and down the left, the way a drawing board has them. They
+  // are what makes the scale readable without measuring anything: a glance at
+  // the top edge says whether this is a three metre deck or a thirty metre
+  // boundary, which a bare grid never does.
+  //
+  // Marked on the grid lines, but not on every one of them — at twenty-five
+  // metres a step that is a hundred and sixty labels across the top edge.
+  const rulerStep = step * Math.max(1, Math.ceil((w / 12) / step));
+  const ticksOn = (from, span) => {
+    const out = [];
+    const first = Math.ceil(from / rulerStep) * rulerStep;
+    const n = Math.floor((from + span - first) / rulerStep);
+    for (let k = 0; k <= n && k < 200; k += 1) {
+      const at = first + k * rulerStep;
+      out.push({ at, pct: ((at - from) / span) * 100 });
+    }
+    return out;
+  };
+  const ticksX = ticksOn(view.x0, w);
+  const ticksY = ticksOn(view.y0, h);
+  // Whole metres read as whole metres; a tenth of a metre grid needs its
+  // decimal. Trailing zeroes are noise on a ruler.
+  const tickText = m => `${Number(m.toFixed(2))}m`;
+
   return (
-    <div className={fill ? styles.wrapFill : styles.wrap}>
+    <div className={fill ? styles.frameFill : styles.frame}>
+      <div className={fill ? styles.stageFill : styles.stage}>
+        {/* The rulers sit outside the drawing box on purpose: every pointer
+            position is worked out from that box's own rectangle, so anything
+            inside it that took up room would put every tap out by its width. */}
+        <div className={styles.rulerCorner} aria-hidden="true" />
+        <div className={styles.rulerTop} aria-hidden="true">
+          {ticksX.map(t => (
+            <span key={t.at} className={styles.tickX} style={{ left: `${t.pct}%` }}>
+              {tickText(t.at)}
+            </span>
+          ))}
+        </div>
+        <div className={styles.rulerLeft} aria-hidden="true">
+          {ticksY.map(t => (
+            <span key={t.at} className={styles.tickY} style={{ top: `${t.pct}%` }}>
+              {tickText(t.at)}
+            </span>
+          ))}
+        </div>
       <div
         ref={boxRef}
         className={readOnly ? styles.plan : (panning ? styles.planPan : styles.planLive)}
@@ -459,6 +601,26 @@ export default function RunPlanner({
             </pattern>
           </defs>
           <rect x={view.x0} y={view.y0} width={w} height={h} fill={`url(#rpGrid${step})`} />
+
+          {/* The rest of the site, drawn underneath and greyed back so it is
+              obvious which outline a press would act on. Pressing one of them
+              in Select makes it the one being worked on. */}
+          {others.map(s => (
+            <g key={s.id} opacity="0.45">
+              {s.closed && s.points.length > 2 && (
+                <polygon points={s.points.map(p => `${p.x},${p.y}`).join(' ')}
+                  fill="#94a3b8" fillOpacity="0.16" stroke="none" />
+              )}
+              {segmentsOf(s.points, s.closed).map(g => (
+                <line key={g.i} x1={g.a.x} y1={g.a.y} x2={g.b.x} y2={g.b.y}
+                  stroke="#64748b" strokeWidth={unit * 0.6} strokeLinecap="round" />
+              ))}
+              {s.points.map((p, i) => (
+                <circle key={i} cx={p.x} cy={p.y} r={unit * 0.6}
+                  fill="#fff" stroke="#64748b" strokeWidth={unit * 0.22} />
+              ))}
+            </g>
+          ))}
 
           {/* The ground inside a closed outline, which on a deck is the whole
               point of drawing it. */}
@@ -627,67 +789,155 @@ export default function RunPlanner({
 
         {!points.length && !drag && <div className={styles.empty}>{hint}</div>}
 
+        {/* Which outline is being worked on, where a drawing board would have
+            its layer. Pressing one of the others on the plan does the same
+            thing; this is for the ones sitting on top of each other. */}
+        {!readOnly && multi && shapes.length > 0 && (
+          <div className={styles.shapeChip}>
+            {shapes.map((s, i) => (
+              <button type="button" key={s.id}
+                className={s.id === activeId ? styles.shapePillOn : styles.shapePill}
+                title={s.points.length
+                  ? `Shape ${i + 1} — ${perimeterOf(s.points, s.closed).toFixed(1)}m`
+                  : `Shape ${i + 1} — nothing drawn on it yet`}
+                onPointerDown={e => e.stopPropagation()}
+                onClick={() => selectShape(s.id)}>
+                {i + 1}
+              </button>
+            ))}
+            <button type="button" className={styles.shapeAdd} title="Start another shape"
+              onPointerDown={e => e.stopPropagation()}
+              onClick={() => { setTool('draw'); startNewShape(); }}>
+              +
+            </button>
+          </div>
+        )}
+
+        {/* What it measures, and the way out of a chain, along the bottom
+            where neither covers the drawing. */}
+        {!readOnly && (drawing || (showArea && closed && area > 0)) && (
+          <div className={styles.status} onPointerDown={e => e.stopPropagation()}>
+            {drawing && points.length >= 3 && !closed && (
+              <span>Finish on the first corner to close it</span>
+            )}
+            {showArea && closed && area > 0 && (
+              <span>{area.toFixed(1)}m² · {around.toFixed(1)}m round</span>
+            )}
+            {drawing && (
+              <button type="button" onClick={stopDrawing}>Done</button>
+            )}
+          </div>
+        )}
+
         {/* Zoom, where a thumb can reach it. */}
         {!readOnly && (
           <div className={styles.zoom}>
             <button type="button" onClick={() => zoom(1.4)} title="Closer">+</button>
             <button type="button" onClick={() => zoom(1 / 1.4)} title="Further out">−</button>
             <button type="button" title="Frame what is drawn"
-              onClick={() => { setTheirs(false); setView(fitView(points, shape, { minSpan: minSpanM })); }}>
+              onClick={() => { setTheirs(false); setView(fitView(allPoints, shape, { minSpan: minSpanM })); }}>
               ⤢
             </button>
           </div>
         )}
       </div>
+      </div>
 
+      {/* ── The rail ──────────────────────────────────────────────────────
+          Down the right-hand side, each tool its own labelled button. The
+          bar underneath used to hold the same things as a row of word
+          buttons that wrapped onto three lines on a phone and pushed the
+          drawing off the screen. */}
       {!readOnly && (
-        <div className={styles.bar}>
-          <label className={styles.snap}>
-            <input type="checkbox" checked={snapAngles}
-              onChange={e => setSnapAngles(e.target.checked)} />
-            Square to the grid
-          </label>
-          {/* Pick what a press does. Nothing is inferred from where it
-              landed, so a press never turns out to have meant something
-              else. */}
-          <div className={styles.tools} role="group" aria-label="What a press does">
+        <div className={styles.rail}>
+          <div className={styles.railGroup} role="group" aria-label="What a press does">
             {[
-              ['draw', '✏️ Draw', 'Lay out walls'],
-              ['select', '↖ Select', 'Move a corner, or something sitting on the line'],
-              ['pan', '✋ Move', 'Move the plan about'],
-            ].map(([key, label, why]) => (
+              ['select', ICON.select, 'Select', 'Move a corner, or pick another shape', true],
+              ['draw', ICON.draw, 'Draw', 'Lay out walls', false],
+              ['pan', ICON.move, 'Move', 'Move the plan about', false],
+            ].map(([key, path, label, why, filled]) => (
               <button type="button" key={key} title={why}
                 aria-pressed={tool === key}
-                className={tool === key ? styles.toolOn : styles.tool}
+                className={tool === key ? styles.railOn : styles.railBtn}
                 onClick={() => { setTool(key); stopDrawing(); }}>
-                {label}
+                <Icon path={path} fill={filled} />
+                <span>{label}</span>
               </button>
             ))}
           </div>
-          {objectKinds.map(kind => (
-            <button type="button" key={kind} className={styles.tool}
-              disabled={!segs.length}
-              onClick={() => addObject(kind)}>
-              + {PLAN_OBJECTS[kind]?.label || kind}
-            </button>
-          ))}
-          <span className={styles.spacer}>
-            {drawing && points.length >= 3 && !closed && 'Finish on the first corner to close it'}
-            {showArea && closed && area > 0 && `${area.toFixed(1)}m² · ${around.toFixed(1)}m round`}
-          </span>
-          {drawing && (
-            <button type="button" className={styles.tool} onClick={stopDrawing}>Done</button>
+
+          {multi && (
+            <div className={styles.railGroup} role="group" aria-label="Shapes">
+              {/* The whole point of the rewrite: a second outline does not
+                  have to start where the first one finished. */}
+              <button type="button" className={styles.railBtn}
+                title="Start a separate outline somewhere else on the site"
+                onClick={() => { setTool('draw'); startNewShape(); }}>
+                <Icon path={ICON.shape} />
+                <span>New</span>
+              </button>
+              <button type="button" className={styles.railBtn}
+                disabled={points.length < 3}
+                title={closed ? 'Open this outline back up' : 'Join the last corner to the first'}
+                onClick={() => onChange?.({ points, closed: !closed, objects: held })}>
+                <Icon path={ICON.close} />
+                <span>{closed ? 'Open' : 'Close'}</span>
+              </button>
+              <button type="button" className={styles.railBtn}
+                disabled={shapes.length < 2 && !points.length}
+                title="Take this shape off the drawing"
+                onClick={deleteShape}>
+                <Icon path={ICON.bin} />
+                <span>Delete</span>
+              </button>
+            </div>
           )}
-          <button type="button" disabled={!points.length}
-            onClick={() => (closed
-              ? onChange?.({ points, closed: false, objects: held })
-              : onChange?.({ points: points.slice(0, -1), closed: false, objects: held }))}>
-            Undo
-          </button>
-          <button type="button" disabled={!points.length}
-            onClick={() => { stopDrawing(); onChange?.({ points: [], closed: false, objects: [] }); }}>
-            Clear
-          </button>
+
+          {objectKinds.length > 0 && (
+            <div className={styles.railGroup} role="group" aria-label="Openings">
+              {objectKinds.map(kind => (
+                <button type="button" key={kind} className={styles.railBtn}
+                  disabled={!segs.length}
+                  title={`Drop a ${(PLAN_OBJECTS[kind]?.label || kind).toLowerCase()} on the line`}
+                  onClick={() => addObject(kind)}>
+                  <Icon path={ICON.opening} />
+                  <span>{PLAN_OBJECTS[kind]?.label || kind}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className={styles.railGroup}>
+            <button type="button"
+              aria-pressed={snapAngles}
+              className={snapAngles ? styles.railOn : styles.railBtn}
+              title="Hold walls square to the grid, or let them run at any angle"
+              onClick={() => setSnapAngles(v => !v)}>
+              <Icon path={ICON.grid} />
+              <span>Square</span>
+            </button>
+            <button type="button" className={styles.railBtn}
+              disabled={onUndo ? !canUndo : !points.length}
+              title="Undo"
+              onClick={() => {
+                if (onUndo) { onUndo(); return; }
+                if (closed) onChange?.({ points, closed: false, objects: held });
+                else onChange?.({ points: points.slice(0, -1), closed: false, objects: held });
+              }}>
+              <Icon path={ICON.undo} />
+              <span>Undo</span>
+            </button>
+            {/* With shapes there is Delete, which is the same thing said
+                better. Without them this is the only way to start again. */}
+            {!multi && (
+              <button type="button" className={styles.railBtn}
+                disabled={!points.length} title="Start this drawing again"
+                onClick={() => { stopDrawing(); onChange?.({ points: [], closed: false, objects: [] }); }}>
+                <Icon path={ICON.bin} />
+                <span>Clear</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

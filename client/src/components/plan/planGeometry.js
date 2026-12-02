@@ -230,6 +230,38 @@ export function placeOnLine(points, closed, at) {
   return best;
 }
 
+/**
+ * Is this point on, or inside, that shape?
+ *
+ * For picking one shape out of several by pressing on it. A line is hit by
+ * being near it; a closed shape is hit anywhere in the ground it encloses,
+ * because that is the part of a deck somebody presses on.
+ *
+ * `tol` is in metres and comes from the zoom, so pressing is about the same
+ * number of pixels of slack however far in or out the plan is.
+ */
+export function nearShape(shape, at, tol = 0.3) {
+  const pts = shape?.points || [];
+  if (!pts.length || !at) return false;
+  if (pts.length === 1) return Math.hypot(pts[0].x - at.x, pts[0].y - at.y) <= tol;
+  const on = placeOnLine(pts, !!shape.closed, at);
+  if (on && on.away <= tol) return true;
+  if (!shape.closed || pts.length < 3) return false;
+
+  // Ray casting: count the walls directly left of the point. An odd number
+  // of them means it is inside.
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i, i += 1) {
+    const a = pts[i];
+    const b = pts[j];
+    const straddles = (a.y > at.y) !== (b.y > at.y);
+    if (!straddles) continue;
+    const crossX = a.x + ((at.y - a.y) / (b.y - a.y)) * (b.x - a.x);
+    if (at.x < crossX) inside = !inside;
+  }
+  return inside;
+}
+
 /** Where on the drawing something already placed sits, as a point. */
 export function pointOnLine(points, closed, run, atM) {
   const segs = segmentsOf(points, closed);

@@ -2,24 +2,102 @@
    meant for anything else measured along a line — a retaining wall, a deck
    edge, a boundary. */
 
-.wrap { margin-bottom: 14px; }
+/* ── The shell ─────────────────────────────────────────────────────────────
+   Rulers along the top and left of the drawing, and the tools down the
+   right-hand side, the way a drawing board is laid out. */
+
+.frame {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.frame > .stage { flex: 1; min-width: 0; }
 
 /* Filling whatever it is put in, for the full-page layout where the drawing
    is the page and the height comes from the window rather than from a ratio. */
-.wrapFill {
-  display: flex;
-  flex-direction: column;
+/* width as well as flex: this sits inside a flex row in the full-page layout
+   and inside a plain block in others, and a flex item with no width given is
+   sized by its content — which here is a grid whose only sized column is the
+   30px ruler. That is how the whole drawing came out thirty pixels wide. */
+.frameFill {
+  composes: frame;
+  margin-bottom: 0;
   min-height: 0;
   height: 100%;
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
 }
-.wrapFill > div:first-child { flex: 1; min-height: 0; }
+.frameFill > .stageFill { flex: 1; min-width: 0; }
+
+/* A corner, a ruler along each of two edges, and the drawing in what is
+   left. The rulers are their own cells so the drawing box's rectangle is
+   exactly the drawing — every tap is worked out from that rectangle. */
+.stage {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  grid-template-rows: 18px auto;
+}
+.stageFill {
+  composes: stage;
+  grid-template-rows: 18px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.rulerCorner {
+  background: #f1f5f9;
+  border: 1px solid var(--color-border);
+  border-right: none;
+  border-bottom: none;
+  border-radius: 10px 0 0 0;
+}
+
+.rulerTop, .rulerLeft {
+  position: relative;
+  overflow: hidden;
+  background: #f1f5f9;
+  border: 1px solid var(--color-border);
+  font-size: 9.5px;
+  line-height: 1;
+  color: #64748b;
+  user-select: none;
+}
+.rulerTop { border-bottom: none; border-left: none; border-radius: 0 10px 0 0; }
+.rulerLeft { border-right: none; border-top: none; border-radius: 0 0 0 10px; }
+
+/* Each mark is a hairline against the drawing with its figure beside it,
+   which is how a ruler reads — the number belongs to the line, not to the
+   gap, so it is never centred on the space between two of them. */
+.tickX {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding-left: 3px;
+  border-left: 1px solid #cbd5e1;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tickY {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding-top: 2px;
+  padding-left: 2px;
+  border-top: 1px solid #cbd5e1;
+  white-space: nowrap;
+  pointer-events: none;
+}
 
 .plan {
   position: relative;
   width: 100%;
-  background: #f8fafc;
+  min-height: 0;
+  background: #fff;
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: 0 0 10px 0;
   overflow: hidden;
 }
 
@@ -130,56 +208,78 @@
   pointer-events: none;
 }
 
-/* ── The bar underneath ───────────────────────────────────────────────────── */
+/* ── The rail ─────────────────────────────────────────────────────────────── */
 
-.bar {
+.rail {
+  flex: 0 0 auto;
+  width: 66px;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 6px;
-  margin-top: 8px;
-  font-size: 12.5px;
-  color: var(--color-text-muted);
-}
-/* The hint gives way before the buttons do: it is the thing you can do
-   without, and wrapped into a narrow column it makes the whole bar tall. */
-.spacer {
-  flex: 1 1 0;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 2px 0;
 }
 
-.snap {
+.railGroup {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  white-space: nowrap;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
 }
-.snap input {
-  width: 16px; height: 16px; margin: 0;
-  accent-color: var(--color-primary, #1e40af);
-}
+.railGroup:last-child { border-bottom: none; padding-bottom: 0; }
 
-.bar button {
-  padding: 7px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: #fff;
+.railBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 2px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: none;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 10.5px;
+  line-height: 1.1;
+  color: var(--color-text, #0f172a);
   cursor: pointer;
 }
-.bar button:disabled { opacity: 0.45; cursor: default; }
+.railBtn span { text-align: center; }
+.railBtn:hover:not(:disabled) { background: #f1f5f9; }
+.railBtn:disabled { opacity: 0.35; cursor: default; }
 
-@media (max-width: 480px) {
-  /* The hint goes; Undo and Clear stay, because they are what a wrong stroke
-     needs and there is no room for both. */
-  .spacer { display: none; }
-  .bar { flex-wrap: wrap; }
-  .snap { flex: 1 1 100%; }
+.railOn {
+  composes: railBtn;
+  background: #eff6ff;
+  border-color: var(--color-primary, #1e40af);
+  color: var(--color-primary, #1e40af);
+}
+.railOn:hover { background: #dbeafe; }
+
+.icon { width: 21px; height: 21px; display: block; }
+
+/* On a phone the rail goes under the drawing and runs across it. Sixty-six
+   pixels of the width is a lot on a 390px screen, and a column of ten
+   buttons is taller than the drawing it belongs to. */
+@media (max-width: 760px) {
+  .frame, .frameFill { flex-direction: column; gap: 6px; }
+  .rail {
+    width: auto;
+    flex-direction: row;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 2px;
+  }
+  .railGroup {
+    flex-direction: row;
+    padding-bottom: 0;
+    padding-right: 8px;
+    border-bottom: none;
+    border-right: 1px solid var(--color-border);
+  }
+  .railGroup:last-child { border-right: none; padding-right: 0; }
+  .railBtn { flex: 0 0 auto; min-width: 54px; }
 }
 
 /* ── Hand, zoom and things dropped on the line ────────────────────────────── */
@@ -237,22 +337,82 @@
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.12);
 }
 
-.tool {
-  padding: 7px 11px;
+/* ── Which shape, and what it measures ────────────────────────────────────── */
+
+/* Top left, where a drawing board keeps its layer. */
+.shapeChip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.94);
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.12);
+}
+.shapePill {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+  cursor: pointer;
+}
+.shapePill:hover { background: #f1f5f9; }
+.shapePillOn {
+  composes: shapePill;
+  background: var(--color-primary, #1e40af);
+  color: #fff;
+}
+.shapePillOn:hover { background: var(--color-primary, #1e40af); }
+.shapeAdd {
+  composes: shapePill;
+  color: var(--color-primary, #1e40af);
+  font-size: 16px;
+}
+
+/* Along the bottom edge, clear of the drawing and of the zoom buttons. */
+.status {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  right: 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.94);
+  border: 1px solid var(--color-border);
+  font-size: 12px;
+  color: var(--color-text-muted);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.1);
+  overflow: hidden;
+}
+.status span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status button {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
   background: #fff;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
-  white-space: nowrap;
-}
-.tool:disabled { opacity: 0.45; cursor: default; }
-.toolOn {
-  composes: tool;
-  background: var(--color-primary, #1e40af);
-  border-color: var(--color-primary, #1e40af);
-  color: #fff;
 }
 
 /* The label falls through to the plan so the gate under it can be dragged;
@@ -270,12 +430,3 @@
 }
 .objectOff:hover { opacity: 1; }
 
-/* The tools, grouped so they read as one choice rather than three switches. */
-.tools {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  background: #f1f5f9;
-  border-radius: 9px;
-}
-.tools button { border-radius: 7px; }
