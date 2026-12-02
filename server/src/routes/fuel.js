@@ -141,7 +141,19 @@ router.get('/summary', async (req, res) => {
       args
     );
 
-    res.json({ from, to, group, zone: ZONE, totals, members, periods, grid });
+    // Documents already in the app that have never been looked at for fuel.
+    // Months of Gull receipts went to PDF Check before any of this existed,
+    // and they are still here with the litres still on them.
+    const { rows: [{ count: pending }] } = await pool.query(
+      `SELECT COUNT(*)::int AS count
+         FROM job_cost_scans s
+        WHERE s.fuel_checked_at IS NULL
+          AND s.job_id IS NULL
+          AND s.status IN ('unmatched', 'filed')
+          AND (s.storage_key IS NOT NULL OR s.document_base64 IS NOT NULL)`
+    );
+
+    res.json({ from, to, group, zone: ZONE, totals, members, periods, grid, pending });
   } catch (err) {
     console.error('[fuel] summary failed:', err.message);
     res.status(500).json({ error: 'Server error' });
@@ -179,6 +191,30 @@ router.get('/purchases', async (req, res) => {
   } catch (err) {
     console.error('[fuel] purchases failed:', err.message);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ── The ones that were already here ──────────────────────────────────────────
+
+// Go through the documents already in the app and find the fuel in them.
+//
+// Every Gull receipt that arrived before this report existed is still here,
+// in PDF Check or in a folder somebody put it in, with the litres still
+// printed on it. This opens them and reads them — no model, no OCR, nothing
+// to pay for — and records the fills it finds.
+//
+// A batch at a time, because there may be a year of them and a request that
+// runs for two minutes is a request that fails. `remaining` says whether
+// there is more to do; the page presses again until there is not.
+router.post('/rescan', requireRole('admin'), async (req, res) => {
+  try {
+    const result = await fuelIntake.rescanExisting({
+      limit: Math.min(500, Math.max(1, parseInt(req.body?.limit, 10) || 120)),
+    });
+    res.json(result);
+  } catch (err) {
+    console.error('[fuel] rescan failed:', err.message);
+    res.status(500).json({ error: 'Could not read the documents already here' });
   }
 });
 

@@ -102,6 +102,7 @@ export default function FuelPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  const [rescan, setRescan] = useState('');
 
   useEffect(() => {
     if (!prefsKey) return;
@@ -142,6 +143,34 @@ export default function FuelPage() {
       await load();
     } catch (e) {
       setError(e.response?.data?.error || 'Could not link that member.');
+    }
+    setBusy('');
+  }
+
+  // The receipts that were already here.
+  //
+  // Everything that arrived before this report existed went to PDF Check, and
+  // the litres are still printed on every one of them. This opens them and
+  // reads them — in code, so there is nothing to pay and nothing to wait for
+  // but the reading. A batch at a time until there is nothing left to look
+  // at, so a year of them is one press rather than twelve.
+  async function findOld() {
+    setBusy('rescan'); setError('');
+    let examined = 0, found = 0;
+    try {
+      for (let pass = 0; pass < 60; pass++) {
+        const { data: r } = await api.post('/fuel/rescan', {});
+        examined += r.examined; found += r.recorded;
+        setRescan(`Read ${examined} document${examined === 1 ? '' : 's'}…`
+          + (found ? ` ${found} fill${found === 1 ? '' : 's'} so far.` : ''));
+        if (!r.examined || !r.remaining) break;
+      }
+      setRescan(found
+        ? `${found} fill${found === 1 ? '' : 's'} found in ${examined} document${examined === 1 ? '' : 's'} and added to the report.`
+        : `Nothing to add — none of the ${examined} document${examined === 1 ? '' : 's'} was a fuel receipt.`);
+      await load();
+    } catch (e) {
+      setError(e.response?.data?.error || 'Could not read the documents already here.');
     }
     setBusy('');
   }
@@ -267,6 +296,30 @@ export default function FuelPage() {
                 ? `${totals.unmatched_fills} fill${totals.unmatched_fills === 1 ? '' : 's'} against a name only`
                 : 'all matched to people'} />
           </div>
+
+          {/* Documents that were scanned before any of this existed. There
+              are months of them in PDF Check — every fuel receipt that ever
+              arrived — and the PDF still says who bought the fuel and how
+              much. Offered rather than done quietly, because it rewrites what
+              the model made of those documents. */}
+          {isAdmin && (data.pending > 0 || rescan) && (
+            <div className={styles.card}>
+              <div className={styles.cardHeader}><h2>Receipts filed before this report</h2></div>
+              <div style={{ padding: '4px 20px 16px' }}>
+                <div className={styles.flagMeta} style={{ marginBottom: 10 }}>
+                  {data.pending > 0
+                    ? `${data.pending} scanned document${data.pending === 1 ? '' : 's'} ${data.pending === 1 ? 'has' : 'have'} never been read for fuel — everything that arrived before this page existed. Reading them costs nothing: the PDFs are opened here, not sent anywhere.`
+                    : 'Every document already here has been read for fuel.'}
+                </div>
+                {rescan && <div className={styles.flagMeta} style={{ marginBottom: 10 }}><strong>{rescan}</strong></div>}
+                {data.pending > 0 && (
+                  <button className={styles.btnSmall} onClick={findOld} disabled={busy === 'rescan'}>
+                    {busy === 'rescan' ? 'Reading…' : 'Find the fuel in them'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* A member Gull has billed us for who is not anybody on the Users
               page. Their fills still count — under the name on the card — but
