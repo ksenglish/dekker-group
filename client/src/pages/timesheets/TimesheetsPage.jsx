@@ -206,6 +206,14 @@ function EntryModal({ entry, prefillUser, prefillDate, jobs, users, billingRates
     } catch (e) { setErr(e.response?.data?.error || 'Delete failed'); setSaving(false); }
   }
 
+  // What to call the job on the Open Job button. The picker's list is capped
+  // at 500, so an entry sitting on an older job may not be in it — and the
+  // entry itself carries the number, which is what the list view shows. Last
+  // resort is the plain word, since the link works off the id either way.
+  const jobBadge = formatJobNumber(jobs.find(j => j.id === form.job_id))
+    || (entry?.job_id === form.job_id ? formatJobNumber(entry) : '')
+    || 'Job';
+
   return (
     <div className={styles.overlay} {...overlayClose(onClose)}>
       {/* Over the form, not instead of it — cancelling leaves them looking at
@@ -268,6 +276,16 @@ function EntryModal({ entry, prefillUser, prefillDate, jobs, users, billingRates
               <label>Job</label>
               <JobPicker jobs={jobs} value={form.job_id} onChange={v => set('job_id', v)}
                 allowNone={jobFreeRate(billingRates, form.billing_rate_id)} />
+              {/* Checking an entry against the job it is on usually means
+                  opening the job. In a new tab, because this form is half
+                  filled in by the time anybody wants to look — navigating
+                  away in this one would throw the entry away. */}
+              {form.job_id && (
+                <a className={styles.openJobBtn} href={`/jobs/${form.job_id}`}
+                  target="_blank" rel="noopener noreferrer">
+                  Open {jobBadge} ↗
+                </a>
+              )}
               {!form.job_id && !jobFreeRate(billingRates, form.billing_rate_id) && (
                 <span className={styles.fieldHint}>
                   Labour belongs to a job. Travel, yard time and leave can be logged
@@ -435,7 +453,17 @@ function exportCsv(entries, from, to) {
 export default function TimesheetsPage() {
   const { user } = useAuth();
   const isAdmin = isAdminRole(user.role);
-  const [weekFrom, setWeekFrom] = useState(weekStart());
+  // The week stays where it was left, per user, the way the Schedule tab keeps
+  // its date — chasing an approval across a couple of refreshes should not
+  // land you back on this week each time. The Today button is still there.
+  const weekKey = user ? `timesheets_week_${user.id}` : 'timesheets_week';
+  const [weekFrom, setWeekFrom] = useState(() => {
+    const saved = localStorage.getItem(weekKey);
+    // Only a Monday is a week here. Anything else stored under this key — an
+    // older format, a hand-edited one — is ignored rather than shifting every
+    // column of the grid off its day.
+    return saved && weekStart(saved) === saved ? saved : weekStart();
+  });
   const [entries, setEntries] = useState([]);
   const [users, setUsers] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -495,6 +523,7 @@ export default function TimesheetsPage() {
   }, []);
 
   useEffect(() => { load(); }, [weekFrom]);
+  useEffect(() => { localStorage.setItem(weekKey, weekFrom); }, [weekFrom, weekKey]);
 
   async function load() {
     setLoading(true);

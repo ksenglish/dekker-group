@@ -261,3 +261,14 @@
   display: block; margin-top: 5px;
   font-size: 12px; line-height: 1.5; color: var(--color-text-muted);
 }
+
+/* Sits under the job picker, sized to its own words rather than filling the
+   row — it is a way out of the form, not one of its fields. */
+.openJobBtn {
+  align-self: flex-start;
+  padding: 6px 12px; margin-top: 2px;
+  background: var(--color-surface); color: var(--color-text);
+  border: 1px solid var(--color-border); border-radius: var(--radius);
+  font-size: 13px; font-weight: 500; text-decoration: none;
+}
+.openJobBtn:hover { background: #f1f5f9; border-color: var(--color-primary); }
