@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../../lib/api';
 import ScanFlow from '../stock/ScanFlow';
+import { canSeeCosts } from '../../lib/permissions';
 import styles from './Jobs.module.css';
 
 const fmtQty = q => {
@@ -29,7 +30,10 @@ const sinceWords = iso => {
 // Costs answers "what did this job cost us"; this answers "what of ours is
 // sitting on that site", which is the question somebody asks on the Friday a
 // job finishes and nobody can find the laser level.
-export default function JobTools({ jobId, jobLabel, readonly = false }) {
+export default function JobTools({ jobId, jobLabel, user, readonly = false }) {
+  // Where our tools are is everybody's question. What they cost is not: the
+  // server leaves the figure out, so the column goes with it.
+  const showMoney = canSeeCosts(user);
   const [tools, setTools] = useState(null);
   const [locations, setLocations] = useState([]);
   const [scanning, setScanning] = useState(false);
@@ -99,7 +103,7 @@ export default function JobTools({ jobId, jobLabel, readonly = false }) {
               <th className={styles.toolsNum}>Qty</th>
               <th>Out since</th>
               <th>Came from</th>
-              <th className={styles.toolsNum}>Value at cost</th>
+              {showMoney && <th className={styles.toolsNum}>Value at cost</th>}
               <th />
             </tr>
           </thead>
@@ -110,7 +114,9 @@ export default function JobTools({ jobId, jobLabel, readonly = false }) {
                 <td className={styles.toolsNum} data-label="Qty">{fmtQty(row.quantity)}</td>
                 <td className={styles.toolsMuted} data-label="Out since">{sinceWords(row.out_since)}</td>
                 <td className={styles.toolsMuted} data-label="Came from">{row.came_from || '—'}</td>
-                <td className={styles.toolsNum} data-label="Value at cost">{fmtMoney(row.value_cents)}</td>
+                {showMoney && (
+                  <td className={styles.toolsNum} data-label="Value at cost">{fmtMoney(row.value_cents)}</td>
+                )}
                 <td className={styles.toolsActions}>
                   {readonly ? null : returning === row.id ? (
                     <>
@@ -139,7 +145,7 @@ export default function JobTools({ jobId, jobLabel, readonly = false }) {
           <tfoot>
             <tr>
               <td colSpan={4}>{tools.length} tool{tools.length === 1 ? '' : 's'} out</td>
-              <td className={styles.toolsNum}>{fmtMoney(totalValue)}</td>
+              {showMoney && <td className={styles.toolsNum}>{fmtMoney(totalValue)}</td>}
               <td />
             </tr>
           </tfoot>

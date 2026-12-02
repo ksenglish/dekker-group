@@ -4,6 +4,7 @@ const sharp = require('sharp');
 const { toStoredImage } = require('../utils/productImage');
 const { matchProduct } = require('../services/productMatch');
 const fileStore = require('../services/fileStore');
+const { seesCosts } = require('../utils/money');
 
 // A product row on its way out. Media held in the bucket is handed over as a
 // URL to fetch rather than as bytes inline, so a product with a 10MB brochure
@@ -47,8 +48,9 @@ async function list(req, res) {
        ORDER BY p.category, p.subcategory_1, p.subcategory_2, p.subcategory_3, p.subcategory_4, p.name`,
       params
     );
-    const isAdmin = req.user.role === 'admin';
-    res.json(isAdmin ? rows : rows.map(({ cost_price, ...rest }) => rest));
+    // Cost stays with whoever may see what things cost. Everybody else gets
+    // the price list without it, which is what a price list is for anyway.
+    res.json(seesCosts(req.user) ? rows : rows.map(({ cost_price, ...rest }) => rest));
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 }
 
@@ -60,7 +62,7 @@ async function get(req, res) {
       'SELECT COUNT(*)::int AS n FROM product_components WHERE parent_id = $1', [req.params.id]
     );
     const product = { ...productToJson(rows[0]), component_count: kitCount.n };
-    if (req.user.role !== 'admin') {
+    if (!seesCosts(req.user)) {
       const { cost_price, ...rest } = product;
       return res.json(rest);
     }
@@ -208,7 +210,7 @@ async function components(req, res) {
         ORDER BY pc.sort_order, p.name`,
       [req.params.id]
     );
-    const isAdmin = req.user.role === 'admin';
+    const showCost = seesCosts(req.user);
     res.json(rows.map(r => {
       const line = {
         component_id: r.component_id, name: r.name, unit: r.unit,
@@ -217,7 +219,7 @@ async function components(req, res) {
       };
       // Cost stays with admin here for the same reason it does everywhere else
       // in the price list.
-      if (isAdmin) {
+      if (showCost) {
         line.cost_price = r.cost_price;
         line.line_cost = Math.round(r.cost_price * parseFloat(r.quantity));
       }

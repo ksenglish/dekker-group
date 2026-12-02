@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { hideCostsFrom, requireCosts } = require('../utils/money');
 const productMatch = require('../services/productMatch');
 
 router.use(authenticate);
@@ -143,7 +144,9 @@ router.get('/', async (req, res) => {
               OR EXISTS (SELECT 1 FROM product_barcodes b WHERE b.product_id = p.id))
        ORDER BY p.category NULLS LAST, p.name`
     );
-    res.json(rows);
+    // Everything held, and for whoever may see it, what it is worth. A van
+    // sheet is a list of things and how many — that part is everybody's.
+    res.json(hideCostsFrom(req.user, rows, ['cost_price', 'unit_price']));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -161,7 +164,7 @@ router.get('/locations/:id/stock', async (req, res) => {
        ORDER BY p.category NULLS LAST, p.name`,
       [req.params.id]
     );
-    res.json(rows);
+    res.json(hideCostsFrom(req.user, rows, ['cost_price', 'value_cents']));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -171,7 +174,7 @@ router.get('/locations/:id/stock', async (req, res) => {
 // asset. Valuing it at sell price would inflate the figure by the margin. A
 // product with no cost price entered contributes nothing, so the count of those
 // comes back too rather than letting the total look more complete than it is.
-router.get('/valuation', requireRole('admin'), async (req, res) => {
+router.get('/valuation', requireCosts, async (req, res) => {
   try {
     const { rows } = await pool.query(
       // Materials and tools are both held here and both worth money, but they
@@ -253,7 +256,9 @@ router.get('/tools', async (req, res) => {
         WHERE p.is_active AND p.stock_kind = 'tool'
         ORDER BY p.category NULLS LAST, p.name`
     );
-    res.json(rows);
+    // Which tools, where they are and which job they are out on. What they
+    // cost is a question about the firm's assets, not about the tool.
+    res.json(hideCostsFrom(req.user, rows, ['cost_price']));
   } catch (err) {
     console.error('[stock] tool register failed:', err.message);
     res.status(500).json({ error: 'Server error' });
@@ -285,7 +290,7 @@ router.get('/jobs/:jobId/tools', async (req, res) => {
         ORDER BY p.name`,
       [req.params.jobId]
     );
-    res.json(rows);
+    res.json(hideCostsFrom(req.user, rows, ['cost_price', 'value_cents']));
   } catch (err) {
     console.error('[stock] job tools failed:', err.message);
     res.status(500).json({ error: 'Server error' });
@@ -454,7 +459,9 @@ router.get('/lookup', async (req, res) => {
       [tried, code]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Unknown barcode', code });
-    res.json(rows[0]);
+    // A scanned box names itself to anybody holding the scanner. What we paid
+    // for it does not come with it.
+    res.json(hideCostsFrom(req.user, rows[0], ['cost_price']));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 

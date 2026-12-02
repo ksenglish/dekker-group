@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin } from '../../lib/permissions';
+import { isAdmin, canSeeCosts } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { htmlToText } from '../../lib/richText';
 import ScanFlow from './ScanFlow';
@@ -31,6 +31,9 @@ export default function StockPage() {
   const { user } = useAuth();
   const admin = isAdmin(user?.role);
   const canManage = ['admin', 'office'].includes(user?.role);
+  // Counting what is on a van and knowing what it is worth are two different
+  // questions. The server sends the figures only to whoever may see them.
+  const showMoney = canSeeCosts(user);
 
   const [tab, setTab] = useState('levels');
   const [rows, setRows] = useState([]);
@@ -143,7 +146,7 @@ export default function StockPage() {
           ['warehouse', 'Warehouse'],
           ['vans', 'Vans'],
           ['movements', 'Recent movements'],
-          ...(admin ? [['value', 'Value']] : []),
+          ...(showMoney ? [['value', 'Value']] : []),
         ].map(([key, label]) => (
           <button
             key={key}
@@ -275,11 +278,11 @@ export default function StockPage() {
           </div>
         )
       ) : tab === 'tools' ? (
-        <ToolsTab warehouse={warehouse} vans={vans} canSeeValue={admin} />
+        <ToolsTab warehouse={warehouse} vans={vans} canSeeValue={showMoney} />
       ) : tab === 'warehouse' ? (
         <WarehouseTab
           warehouse={warehouse}
-          canSeeValue={admin}
+          canSeeValue={showMoney}
           onMove={admin ? row => setMoving({ from: warehouse.id, product: row }) : null}
         />
       ) : tab === 'value' ? (

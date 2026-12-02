@@ -34,3 +34,12 @@ export function can(user, key) {
   if (user.role === 'admin') return true;
   return user.permissions?.[key] === true;
 }
+
+// What things cost us: what was paid for a job's materials, what the stock on
+// a van is worth, what a tool cost. Admin always, anybody else by a tick on
+// the Users page.
+//
+// The server leaves those figures out of the response for everybody else, so
+// this is about not drawing an empty column rather than about keeping a
+// secret — a page that asks is a page that shows quantities only.
+export function canSeeCosts(user) { return can(user, 'costs'); }

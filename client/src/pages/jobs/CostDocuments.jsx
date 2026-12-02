@@ -26,7 +26,7 @@ function sumEx(items) { return items.reduce((s, c) => s + lineTotalEx(c), 0); }
 
 // ── One document and its lines ────────────────────────────────────────────────
 
-function DocumentCard({ jobId, scan, items, canEdit, onChanged, onScanDeleted, fetchDoc, onReturn }) {
+function DocumentCard({ jobId, scan, items, canEdit, showMoney, onChanged, onScanDeleted, fetchDoc, onReturn }) {
   const [showDoc, setShowDoc] = useState(false);
   const [docUrl, setDocUrl] = useState(null);
   const [docError, setDocError] = useState('');
@@ -165,11 +165,18 @@ function DocumentCard({ jobId, scan, items, canEdit, onChanged, onScanDeleted, f
                 ].filter(Boolean).join(' · ')}
               </span>
             </div>
-            <span className={`${styles.costDocTotal} ${total < 0 ? styles.costNegative : ''}`}>
-              {money(total)}<em> ex-GST</em>
-            </span>
+            {showMoney ? (
+              <span className={`${styles.costDocTotal} ${total < 0 ? styles.costNegative : ''}`}>
+                {money(total)}<em> ex-GST</em>
+              </span>
+            ) : (
+              <span className={styles.costDocTotal}>
+                {items.length} line{items.length === 1 ? '' : 's'}
+              </span>
+            )}
             <div className={styles.costDocActions}>
-              {scan?.has_document && (
+              {/* The invoice itself is a page of prices, so it goes with them. */}
+              {scan?.has_document && showMoney && (
                 <button className={styles.btnSmall} onClick={togglePdf}>
                   {showDoc ? (isPdf ? 'Hide PDF' : 'Hide document') : (isPdf ? 'View PDF' : 'View document')}
                 </button>
@@ -238,16 +245,20 @@ function DocumentCard({ jobId, scan, items, canEdit, onChanged, onScanDeleted, f
           </div>
         </>
       ) : (
-        <div className={styles.costsTable}>
-          <div className={styles.costsHeader}>
-            <span>Description</span><span>Qty</span><span>Ex-GST</span>
-            <span>GST (15%)</span><span>Inc-GST</span><span>Total Inc-GST</span>
+        <div className={showMoney ? styles.costsTable : styles.costsTableQtyOnly}>
+          <div className={showMoney ? styles.costsHeader : styles.costsHeaderQtyOnly}>
+            <span>Description</span><span>Qty</span>
+            {showMoney && <>
+              <span>Ex-GST</span><span>GST (15%)</span>
+              <span>Inc-GST</span><span>Total Inc-GST</span>
+            </>}
           </div>
           {items.map(c => {
             const ex = c.unit_price / 100;
             const sentBack = Number(c.returned_quantity) || 0;
             return (
-              <div key={c.id} className={`${styles.costsRow} ${ex < 0 ? styles.costsRowCredit : ''}`}>
+              <div key={c.id}
+                className={`${showMoney ? styles.costsRow : styles.costsRowQtyOnly} ${ex < 0 ? styles.costsRowCredit : ''}`}>
                 <span>
                   {c.description}
                   {/* What the invoice charged for is still what the invoice
@@ -260,18 +271,20 @@ function DocumentCard({ jobId, scan, items, canEdit, onChanged, onScanDeleted, f
                   )}
                 </span>
                 <span>{c.quantity}</span>
-                <span>{money(ex)}</span>
-                <span className={styles.gstCell}>{money(ex * GST_RATE)}</span>
-                <span>{money(ex * (1 + GST_RATE))}</span>
-                <span className={styles.costsTotalCell}>
-                  {money(ex * (1 + GST_RATE) * c.quantity)}
-                  {/* Not on a credit note: that line is money coming back, not
-                      material sitting somewhere waiting to be put away. */}
-                  {canEdit && Number(c.quantity) > 0 && ex >= 0 && !c.billed_at && onReturn && (
-                    <button className={styles.returnBtn} title="Send what wasn't used back to stock"
-                      onClick={() => onReturn(c)}>↩</button>
-                  )}
-                </span>
+                {showMoney && <>
+                  <span>{money(ex)}</span>
+                  <span className={styles.gstCell}>{money(ex * GST_RATE)}</span>
+                  <span>{money(ex * (1 + GST_RATE))}</span>
+                  <span className={styles.costsTotalCell}>
+                    {money(ex * (1 + GST_RATE) * c.quantity)}
+                    {/* Not on a credit note: that line is money coming back, not
+                        material sitting somewhere waiting to be put away. */}
+                    {canEdit && Number(c.quantity) > 0 && ex >= 0 && !c.billed_at && onReturn && (
+                      <button className={styles.returnBtn} title="Send what wasn't used back to stock"
+                        onClick={() => onReturn(c)}>↩</button>
+                    )}
+                  </span>
+                </>}
               </div>
             );
           })}
@@ -292,7 +305,7 @@ function DocumentCard({ jobId, scan, items, canEdit, onChanged, onScanDeleted, f
 
 // ── The list of them ──────────────────────────────────────────────────────────
 
-export default function CostDocuments({ jobId, costs, scans, canEdit, onChanged, onScanDeleted, fetchDoc, onReturn }) {
+export default function CostDocuments({ jobId, costs, scans, canEdit, showMoney, onChanged, onScanDeleted, fetchDoc, onReturn }) {
   const byScan = new Map();
   for (const c of costs) {
     const key = c.scan_id || '__loose';
@@ -317,7 +330,7 @@ export default function CostDocuments({ jobId, costs, scans, canEdit, onChanged,
     <div className={styles.costDocs}>
       {groups.map(g => (
         <DocumentCard key={g.key} jobId={jobId} scan={g.scan} items={g.items} canEdit={canEdit} onReturn={onReturn}
-          onChanged={onChanged} onScanDeleted={onScanDeleted} fetchDoc={fetchDoc} />
+          showMoney={showMoney} onChanged={onChanged} onScanDeleted={onScanDeleted} fetchDoc={fetchDoc} />
       ))}
     </div>
   );

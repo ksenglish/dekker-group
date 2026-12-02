@@ -5,7 +5,7 @@ import api from '../../lib/api';
 import OutsideScheduleDialog from '../../components/time/OutsideScheduleDialog';
 import RunningTimers from '../../components/time/RunningTimers';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin, canAct } from '../../lib/permissions';
+import { isAdmin, canAct, canSeeCosts } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
 import { isHtml, safeHtml, renderHtml, textToHtml, hasWords } from '../../lib/richText';
@@ -2089,7 +2089,8 @@ export default function JobDetail() {
           {activeTab === 'costs' && (
             <div className={styles.card}>
               <JobCosts jobId={id} user={user} readonly={!canAct(user?.role)}
-                onBillCosts={canAct(user?.role) ? () => setAddBillables('costs') : null} />
+                onBillCosts={canAct(user?.role) && canSeeCosts(user)
+                  ? () => setAddBillables('costs') : null} />
             </div>
           )}
 
@@ -2132,7 +2133,7 @@ export default function JobDetail() {
 
           {activeTab === 'tools' && (
             <div className={styles.card}>
-              <JobTools jobId={id} jobLabel={formatJobNumber(job) || 'this job'} />
+              <JobTools jobId={id} user={user} jobLabel={formatJobNumber(job) || 'this job'} />
             </div>
           )}
 

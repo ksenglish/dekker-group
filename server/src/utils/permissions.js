@@ -48,6 +48,13 @@ const PERMISSIONS = [
     help: 'Open the New Leads section and work the enquiries in it.',
   },
   {
+    key: 'costs',
+    label: 'What things cost',
+    help: 'See what was paid for materials and what stock and tools are worth '
+      + '— on a job’s Costs tab, in Stock, Tools and the Price List. '
+      + 'Quantities are there either way.',
+  },
+  {
     key: 'reports.all',
     label: 'Whole-team reports',
     help: 'Reports cover the whole team rather than only their own jobs and hours.',

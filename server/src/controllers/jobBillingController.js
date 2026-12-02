@@ -1,4 +1,5 @@
 const pool = require('../db/pool');
+const { seesCosts } = require('../utils/money');
 const { findJobType } = require('../services/jobTypes');
 const { getDefaultTheme } = require('../utils/documentThemes');
 
@@ -51,11 +52,18 @@ async function listBillable(req, res) {
       ),
     ]);
 
+    // Charging a cost on means choosing a markup on what it cost, so there is
+    // no half version of this screen: somebody who may not see what things
+    // cost gets the hours to bill and is told the costs are not theirs, rather
+    // than a list of things with the one figure that matters missing.
+    const showCosts = seesCosts(req.user);
+
     res.json({
       // Rates travel with the payload so the picker can offer them without a
       // second round trip, and so the labels match what the server will use.
       billing_rates: rates.map(r => ({ id: r.id, label: r.label, rate: parseFloat(r.rate) || 0 })),
-      costs: costs.map(c => ({
+      costs_hidden: !showCosts,
+      costs: !showCosts ? [] : costs.map(c => ({
         id: c.id,
         description: c.description,
         quantity: parseFloat(c.quantity) || 1,
@@ -118,6 +126,11 @@ async function addToLineItems(req, res) {
   const time = Array.isArray(req.body?.time) ? req.body.time : [];
   if (!costs.length && !time.length) {
     return res.status(400).json({ error: 'Nothing selected to add' });
+  }
+  // A markup on a figure you were not shown is still that figure. Hours are
+  // charged at a published rate and are a different question.
+  if (costs.length && !seesCosts(req.user)) {
+    return res.status(403).json({ error: 'Insufficient permissions' });
   }
 
   const client = await pool.connect();

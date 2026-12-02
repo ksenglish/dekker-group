@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import api from '../../lib/api';
 import ScanFlow from '../stock/ScanFlow';
 import CostDocuments from './CostDocuments';
-import { isAdmin } from '../../lib/permissions';
+import { isAdmin, canSeeCosts } from '../../lib/permissions';
 import styles from './Jobs.module.css';
 
 const GST_RATE = 0.15;
@@ -41,6 +41,11 @@ export default function JobCosts({ jobId, user, readonly, onBillCosts }) {
   // Correcting a cost line changes what the job's margin is worked out from, so
   // it stays with admin — the same rule the server enforces.
   const canEdit = !readonly && isAdmin(user?.role);
+
+  // What was bought for this job is everybody's business; what it cost is not.
+  // The server leaves the figures out for anybody without this, so the page
+  // shows the lines and the quantities and no empty money columns.
+  const showMoney = canSeeCosts(user);
 
   useEffect(() => { load(); }, [jobId]);
 
@@ -347,26 +352,38 @@ export default function JobCosts({ jobId, user, readonly, onBillCosts }) {
                 costs={rows}
                 scans={scans}
                 canEdit={canEdit}
+                showMoney={showMoney}
                 onChanged={load}
                 onScanDeleted={onScanDeleted}
                 onReturn={canEdit ? startReturn : null}
                 fetchDoc={fetchDoc}
               />
-              <div className={styles.costsSectionTotal}>
-                <span>{heading}</span>
-                <span className={styles.costsTotalExGst}>${sumOf(rows).toFixed(2)} ex-GST</span>
-                <span className={styles.costsTotalIncGst}>
-                  ${(sumOf(rows) * (1 + GST_RATE)).toFixed(2)} inc-GST
-                </span>
-              </div>
+              {showMoney ? (
+                <div className={styles.costsSectionTotal}>
+                  <span>{heading}</span>
+                  <span className={styles.costsTotalExGst}>${sumOf(rows).toFixed(2)} ex-GST</span>
+                  <span className={styles.costsTotalIncGst}>
+                    ${(sumOf(rows) * (1 + GST_RATE)).toFixed(2)} inc-GST
+                  </span>
+                </div>
+              ) : (
+                <div className={styles.costsSectionTotal}>
+                  <span>{heading}</span>
+                  <span className={styles.costsTotalExGst}>
+                    {rows.length} line{rows.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+              )}
             </div>
           ))}
 
-          <div className={styles.costsGrandTotal}>
-            <span>Total costs on this job</span>
-            <span className={styles.costsTotalExGst}>${totalExGst.toFixed(2)} ex-GST</span>
-            <span className={styles.costsTotalIncGst}>${totalIncGst.toFixed(2)} inc-GST</span>
-          </div>
+          {showMoney && (
+            <div className={styles.costsGrandTotal}>
+              <span>Total costs on this job</span>
+              <span className={styles.costsTotalExGst}>${totalExGst.toFixed(2)} ex-GST</span>
+              <span className={styles.costsTotalIncGst}>${totalIncGst.toFixed(2)} inc-GST</span>
+            </div>
+          )}
         </>
       )}
 

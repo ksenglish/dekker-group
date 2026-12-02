@@ -3,6 +3,7 @@ const router = express.Router();
 const c = require('../controllers/jobController');
 const { importTradify, backfillTradifyTime } = require('../controllers/importController');
 const { authenticate, requireRole, authenticateAutomation } = require('../middleware/auth');
+const { hideCostsFrom, requireCosts } = require('../utils/money');
 const arcsite = require('../utils/arcsite');
 const { normaliseImageDataUrl, normaliseFilename } = require('../utils/normaliseUpload');
 const { htmlToText } = require('../utils/sanitizeHtml');
@@ -777,7 +778,10 @@ router.get('/:id/costs', async (req, res) => {
        WHERE c.job_id=$1 ORDER BY c.created_at, c.sort_order`,
       [req.params.id]
     );
-    res.json(rows);
+    // What was bought for this job, and for whoever may see it, what it cost.
+    // The crew get the list and the quantities: thirteen downlights are
+    // thirteen downlights whatever we paid for them.
+    res.json(hideCostsFrom(req.user, rows, ['unit_price']));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -803,7 +807,9 @@ router.get('/:id/cost-scans', async (req, res) => {
         ORDER BY COALESCE(s.invoice_date, s.created_at::date) DESC, s.created_at DESC`,
       [req.params.id]
     );
-    res.json(rows);
+    // Which supplier, which invoice, how many lines — and what it came to only
+    // for somebody who may see that.
+    res.json(hideCostsFrom(req.user, rows, ['total_cents']));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -961,7 +967,10 @@ router.delete('/:id/cost-scans/:scanId', requireRole('admin'), async (req, res) 
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.get('/:id/cost-scans/:scanId/document', async (req, res) => {
+// The supplier's own document. Every price on the job is printed on it, so it
+// goes with the costs rather than with the job: there is no point taking a
+// column off a page and leaving the invoice it was read from one click away.
+router.get('/:id/cost-scans/:scanId/document', requireCosts, async (req, res) => {
   try {
     const { rows } = await pool.query(
       'SELECT document_base64, storage_key, mime_type FROM job_cost_scans WHERE id=$1 AND job_id=$2',

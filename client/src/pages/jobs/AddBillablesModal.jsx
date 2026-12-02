@@ -28,6 +28,9 @@ export default function AddBillablesModal({ jobId, tab: initialTab = 'costs', on
     api.get(`/jobs/${jobId}/billable`)
       .then(r => {
         setData(r.data);
+        // Opened on a tab this person does not have: hours are what is left
+        // to bill, so start there rather than on an explanation.
+        if (r.data.costs_hidden) setTab('time');
         // Anything already billed starts unticked — adding it again is allowed,
         // but it has to be a decision rather than the default.
         setCostSel(Object.fromEntries(r.data.costs.map(c => [c.id, { on: !c.billed_at, mode: 'markup' }])));
@@ -108,9 +111,13 @@ export default function AddBillablesModal({ jobId, tab: initialTab = 'costs', on
         </div>
 
         <div className={styles.billTabs}>
-          <button className={`${styles.billTab} ${tab === 'costs' ? styles.billTabActive : ''}`} onClick={() => setTab('costs')}>
-            Costs {costs.length > 0 && <span className={styles.billTabCount}>{chosenCosts.length}/{costs.length}</span>}
-          </button>
+          {/* Charging a cost on is choosing a markup on what it cost, so there
+              is no version of this tab for somebody who may not see that. */}
+          {!data?.costs_hidden && (
+            <button className={`${styles.billTab} ${tab === 'costs' ? styles.billTabActive : ''}`} onClick={() => setTab('costs')}>
+              Costs {costs.length > 0 && <span className={styles.billTabCount}>{chosenCosts.length}/{costs.length}</span>}
+            </button>
+          )}
           <button className={`${styles.billTab} ${tab === 'time' ? styles.billTabActive : ''}`} onClick={() => setTab('time')}>
             Time {time.length > 0 && <span className={styles.billTabCount}>{chosenTime.length}/{time.length}</span>}
           </button>
@@ -119,7 +126,9 @@ export default function AddBillablesModal({ jobId, tab: initialTab = 'costs', on
         <div className={styles.modalBody} style={{ maxHeight: '52vh', overflowY: 'auto' }}>
           {err && <div className={styles.errorBanner}>{err}</div>}
           {loading ? <div className={styles.emptySmall}>Loading…</div> : tab === 'costs' ? (
-            costs.length === 0 ? <div className={styles.emptySmall}>No costs on this job yet.</div> : (
+            data?.costs_hidden
+              ? <div className={styles.emptySmall}>Costs are charged on by an admin. Hours are here to bill.</div>
+            : costs.length === 0 ? <div className={styles.emptySmall}>No costs on this job yet.</div> : (
               <>
                 <div className={styles.billBulkRow}>
                   <label className={styles.billBulkMarkup}>

@@ -1193,6 +1193,13 @@
 }
 .costsRow:last-of-type { border-bottom: none; }
 .costsRow:hover { background: #f8fafc; }
+
+/* The same table for somebody who may not see what things cost: what was
+   bought and how many of it, with the money columns gone rather than blank.
+   A row of empty cells reads as missing data; this reads as a list. */
+.costsTableQtyOnly { composes: costsTable; }
+.costsHeaderQtyOnly { composes: costsHeader; grid-template-columns: 1fr 80px; }
+.costsRowQtyOnly { composes: costsRow; grid-template-columns: 1fr 80px; }
 .gstCell { color: #6b7280; font-size: 12px; }
 .costsTotalCell { font-weight: 600; }
 .costsTotalsRow {
