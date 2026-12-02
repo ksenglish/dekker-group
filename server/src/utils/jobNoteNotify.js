@@ -1,6 +1,7 @@
 const pool = require('../db/pool');
 const { sendMail } = require('./email');
 const { OFFICE_RECORDS_EMAIL } = require('./recordsEmail');
+const { sanitizeHtml, htmlToText, looksLikeHtml } = require('./sanitizeHtml');
 
 const appUrl = () => (process.env.CLIENT_URL || '').replace(/\/$/, '');
 
@@ -40,6 +41,25 @@ async function notifyTargets() {
   };
 }
 
+// The note's own words, for the body of the email.
+//
+// A note is rich text now, so it goes into the HTML as HTML — escaping it
+// would print the markup, which is exactly what used to happen to rich text
+// quote descriptions. Notes written before the editor reached this field are
+// still plain, and those keep their line breaks the way they always did.
+//
+// pre-wrap is only set on the plain ones: HTML carries its own line breaks,
+// and pre-wrap on top of them doubles the spacing.
+function noteBodyHtml(content) {
+  if (looksLikeHtml(content)) return sanitizeHtml(content);
+  return `<div style="white-space:pre-wrap;">${escapeHtml(content)}</div>`;
+}
+
+// And for the plain-text part, where a link has to say where it goes — the
+// words alone are no use to somebody reading the text version of the email.
+const noteBodyText = content =>
+  (looksLikeHtml(content) ? htmlToText(content, { links: true }) : String(content ?? ''));
+
 function noteEmail({ job, note, authorName, customerName }) {
   const label = jobLabel(job);
   const link = appUrl() ? `${appUrl()}/jobs/${job.id}` : null;
@@ -48,10 +68,10 @@ function noteEmail({ job, note, authorName, customerName }) {
     <div style="font-family:Arial,sans-serif;max-width:560px;">
       <p style="margin:0 0 12px;"><strong>${escapeHtml(authorName)}</strong> added a note to
         <strong>${escapeHtml(label)}</strong>${customerName ? ` for ${escapeHtml(customerName)}` : ''}.</p>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;white-space:pre-wrap;">${escapeHtml(note.content)}</div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;">${noteBodyHtml(note.content)}</div>
       ${link ? `<p style="margin:20px 0 0;"><a href="${link}">Open ${escapeHtml(label)}</a></p>` : ''}
     </div>`;
-  const text = `${authorName} added a note to ${label}${customerName ? ` for ${customerName}` : ''}.\n\n${note.content}${link ? `\n\n${link}` : ''}`;
+  const text = `${authorName} added a note to ${label}${customerName ? ` for ${customerName}` : ''}.\n\n${noteBodyText(note.content)}${link ? `\n\n${link}` : ''}`;
   return { subject, html, text };
 }
 
@@ -120,7 +140,10 @@ async function notifyJobNote({ jobId, note, author, notifyOffice, userIds = [] }
        VALUES ($1,$2,$3,$4) RETURNING id`,
       [
         `Note on ${label}${job.customer_name ? ` — ${job.customer_name}` : ''}`,
-        note.content,
+        // The To-Do List shows its notes as plain text, so the markup is
+        // flattened rather than shown as tags. Links keep their address in
+        // brackets, which is the only way they survive the trip.
+        noteBodyText(note.content),
         job.id,
         author.id,
       ]

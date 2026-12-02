@@ -7,7 +7,7 @@ const { sendMail } = require('../utils/email');
 const { OFFICE_RECORDS_EMAIL } = require('../utils/recordsEmail');
 const { quoteDeliveredSql } = require('../utils/quoteDelivery');
 const { costOfLines, summarise } = require('../services/lineCost');
-const { sanitizeHtml } = require('../utils/sanitizeHtml');
+const { sanitizeHtml, htmlToText } = require('../utils/sanitizeHtml');
 const { attachDefaultForms } = require('./jobFormController');
 const { notifyJobNote, notifyTargets } = require('../utils/jobNoteNotify');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
@@ -387,14 +387,21 @@ async function listNotes(req, res) {
   }
 }
 
+// A note is rich text: bold, bullets, links. It arrives as HTML from the
+// editor and is stored sanitized, because it is rendered as HTML in the app
+// and in the email that goes out with it.
+//
+// Emptiness has to be judged on the words, not the string — an editor the user
+// cleared still holds `<div><br></div>`, which passes a trim() check while
+// saying nothing at all.
 async function createNote(req, res) {
   const { content, notify_office, notify_user_ids } = req.body;
-  if (!content?.trim()) return res.status(400).json({ error: 'Content is required' });
+  if (!htmlToText(content).trim()) return res.status(400).json({ error: 'Content is required' });
   try {
     const { rows } = await pool.query(
       `INSERT INTO job_notes (job_id, user_id, content) VALUES ($1,$2,$3)
        RETURNING id, job_id, user_id, content, created_at`,
-      [req.params.id, req.user.id, content.trim()]
+      [req.params.id, req.user.id, sanitizeHtml(content.trim())]
     );
     const note = rows[0];
     note.author_name = req.user.name;
@@ -430,13 +437,13 @@ async function getNotifyTargets(req, res) {
 // The user_id check is in the WHERE clause, so a mismatch simply matches no row.
 async function updateNote(req, res) {
   const { content } = req.body;
-  if (!content?.trim()) return res.status(400).json({ error: 'Content is required' });
+  if (!htmlToText(content).trim()) return res.status(400).json({ error: 'Content is required' });
   try {
     const { rows } = await pool.query(
       `UPDATE job_notes SET content=$1, updated_at=NOW()
        WHERE id=$2 AND job_id=$3 AND user_id=$4
        RETURNING id, job_id, user_id, content, created_at, updated_at`,
-      [content.trim(), req.params.noteId, req.params.id, req.user.id]
+      [sanitizeHtml(content.trim()), req.params.noteId, req.params.id, req.user.id]
     );
     if (!rows[0]) {
       return res.status(404).json({ error: 'Note not found, or it was written by someone else' });

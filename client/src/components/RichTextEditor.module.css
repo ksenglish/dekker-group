@@ -24,6 +24,29 @@
 
 .divider { width: 1px; height: 20px; background: var(--color-border); margin: 0 2px; }
 
+/* The link row sits between the toolbar and the box rather than floating over
+   it, so it cannot cover the words the link is being put on. */
+.linkBar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 8px; background: #f1f5f9; border-bottom: 1px solid var(--color-border);
+}
+
+.linkField {
+  flex: 1 1 180px; min-width: 0; height: 28px; padding: 0 8px;
+  border: 1px solid var(--color-border); border-radius: 4px; background: white;
+  font-size: 13px; font-family: inherit; color: var(--color-text); outline: none;
+}
+.linkField:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-primary-light); }
+
+.linkApply, .linkCancel {
+  height: 28px; padding: 0 10px; border-radius: 4px; font-size: 13px;
+  font-family: inherit; cursor: pointer;
+}
+.linkApply { border: 1px solid var(--color-primary); background: var(--color-primary); color: white; }
+.linkCancel { border: 1px solid var(--color-border); background: white; color: var(--color-text); }
+
+.linkError { flex: 1 1 100%; font-size: 12px; color: var(--color-error); }
+
 /* Deliberately has no max-height or overflow: the box grows with its content so
    a long description is readable in full without scrolling inside it. */
 .editor {
@@ -32,3 +55,7 @@
 }
 .editor:empty::before { content: attr(data-placeholder); color: var(--color-text-muted); }
 .editor ul, .editor ol { margin: 0 0 0 20px; padding: 0; }
+/* A link has to look like one while it is being written, or there is no way to
+   tell which words carry it. Wrapping is forced because a pasted address can
+   be longer than the box. */
+.editor a { color: var(--color-primary); text-decoration: underline; overflow-wrap: anywhere; }

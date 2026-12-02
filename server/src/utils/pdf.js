@@ -1,6 +1,7 @@
 const PDFDocument = require('pdfkit');
 const { PDFDocument: PdfLib } = require('pdf-lib');
 const { toPdfImages } = require('./pdfImage');
+const { linkFromTag } = require('./sanitizeHtml');
 
 const LIGHT_GREY = '#f1f5f9';
 const MID_GREY = '#94a3b8';
@@ -43,10 +44,17 @@ function decodeEntities(str) {
   return str.replace(/&(#39|amp|lt|gt|quot|apos|nbsp);/g, (m, e) => ENTITIES[e] || m);
 }
 
+const LINK = '#1d4ed8';
+
+// An <a> tag's destination, as pdfkit wants it: decoded, and only if it is a
+// scheme worth putting in a PDF a customer opens. The judgement is the
+// sanitizer's, so that a link the app will not render is not one it prints.
+const linkHref = tag => linkFromTag(tag) || null;
+
 // Bespoke parser for the quote description field — NOT a general HTML
 // parser. It only needs to understand the small, known tag vocabulary the
-// RichTextEditor emits (div/p/br, ul/ol/li, b/strong/i/em/u, and span with a
-// handful of style props), already narrowed by sanitizeHtml.js server-side.
+// RichTextEditor emits (div/p/br, ul/ol/li, b/strong/i/em/u, a, and span with
+// a handful of style props), already narrowed by sanitizeHtml.js server-side.
 // Produces paragraphs of styled text runs for renderDescriptionHtml to lay
 // out with pdfkit.
 function parseDescriptionHtml(html) {
@@ -54,7 +62,7 @@ function parseDescriptionHtml(html) {
   const tokens = html.match(/<[^>]+>|[^<]+/g) || [];
   const paragraphs = [];
   let curParagraph = null;
-  const styleStack = [{ bold: false, italic: false, underline: false, color: null, fontSize: null }];
+  const styleStack = [{ bold: false, italic: false, underline: false, color: null, fontSize: null, link: null }];
   const listStack = []; // { type: 'ul' | 'ol', n: number }
   const currentStyle = () => styleStack[styleStack.length - 1];
 
@@ -110,9 +118,16 @@ function parseDescriptionHtml(html) {
       if (tag === 'i' || tag === 'em') st.italic = true;
       if (tag === 'u') st.underline = true;
       if (tag === 'span') Object.assign(st, parseStyleAttr(tok));
+      // A link is a run that carries a destination. pdfkit makes the text
+      // clickable from it; blue and underlined is so it reads as a link on the
+      // printed page too, where clicking is not an option.
+      if (tag === 'a') {
+        const href = linkHref(tok);
+        if (href) { st.link = href; st.underline = true; if (!st.color) st.color = LINK; }
+      }
       styleStack.push(st);
     } else {
-      if (['b', 'strong', 'i', 'em', 'u', 'span'].includes(tag) && styleStack.length > 1) styleStack.pop();
+      if (['b', 'strong', 'i', 'em', 'u', 'span', 'a'].includes(tag) && styleStack.length > 1) styleStack.pop();
       if (tag === 'ul' || tag === 'ol') listStack.pop();
     }
   }
@@ -129,7 +144,7 @@ function parseDescriptionHtml(html) {
 // before it existed. Both have to keep working: themes saved years ago are
 // still plain, and re-saving one through the editor turns it into HTML.
 function isHtml(value) {
-  return typeof value === 'string' && /<(p|div|br|ul|ol|li|b|strong|i|em|u|span)\b[^>]*>/i.test(value);
+  return typeof value === 'string' && /<(p|div|br|ul|ol|li|b|strong|i|em|u|span|a)\b[^>]*>/i.test(value);
 }
 
 // The laying-out half, taking paragraphs that have already been parsed.
@@ -156,7 +171,7 @@ function renderParagraphs(doc, paragraphs, x, y, width, ensureSpace, options = {
   for (const para of paragraphs) {
     if (!para.runs.length && !para.bullet) { y = ensureSpace(y, BASE_SIZE + 4) + BASE_SIZE + 4; continue; }
     const indent = para.bullet ? 14 : 0;
-    const runs = para.runs.length ? para.runs : [{ text: '', bold: false, italic: false, underline: false, color: null, fontSize: null }];
+    const runs = para.runs.length ? para.runs : [{ text: '', bold: false, italic: false, underline: false, color: null, fontSize: null, link: null }];
     const plainText = (para.bullet ? para.bullet + ' ' : '') + runs.map(r => r.text).join('');
     const maxSize = Math.max(BASE_SIZE, ...runs.map(r => (r.fontSize ? r.fontSize * 0.75 : BASE_SIZE)));
     doc.fontSize(maxSize).font('Helvetica');
@@ -186,6 +201,7 @@ function renderParagraphs(doc, paragraphs, x, y, width, ensureSpace, options = {
       const opts = {
         continued: i < runs.length - 1,
         underline: !!run.underline,
+        link: run.link || null,
         width: width - indent,
         lineBreak: !fits,
       };

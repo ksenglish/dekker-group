@@ -576,18 +576,6 @@
   gap: 10px;
 }
 
-.noteInput textarea {
-  padding: 9px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  font-size: 14px;
-  resize: vertical;
-  outline: none;
-  font-family: inherit;
-}
-
-.noteInput textarea:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-primary-light); }
-
 .noteRow {
   position: relative;
   padding: 14px 20px;
@@ -600,7 +588,15 @@
 .noteMeta strong { font-size: 13px; }
 .noteMeta span { font-size: 12px; color: var(--color-text-muted); }
 
+/* A note is rich text: the editor's own div-per-line, lists, and links. The
+   divs carry the line breaks, so nothing here may add margins on top of them.
+   pre-wrap stays for the runs of spaces in notes typed into the old textarea. */
 .noteContent { font-size: 14px; line-height: 1.5; white-space: pre-wrap; padding-right: 24px; }
+.noteContent p, .noteContent div { margin: 0; }
+.noteContent ul, .noteContent ol { margin: 2px 0 2px 20px; padding: 0; white-space: normal; }
+/* anywhere, not break-word: a pasted address has no spaces to break at, and
+   without this it widens the whole notes tab. */
+.noteContent a { color: var(--color-primary); text-decoration: underline; overflow-wrap: anywhere; }
 
 .deleteBtn {
   background: none;
@@ -647,23 +643,6 @@
 }
 
 .noteEdit { display: flex; flex-direction: column; gap: 8px; padding-right: 24px; }
-
-.noteEdit textarea {
-  width: 100%;
-  padding: 9px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  font-size: 14px;
-  font-family: inherit;
-  line-height: 1.5;
-  resize: vertical;
-  outline: none;
-}
-
-.noteEdit textarea:focus {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px var(--color-primary-light);
-}
 
 .noteEditButtons { display: flex; gap: 8px; }
 .noteEditError { font-size: 13px; color: var(--color-error); }

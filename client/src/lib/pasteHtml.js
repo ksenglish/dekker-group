@@ -18,7 +18,9 @@
 // kept something the server strips, formatting would survive the paste and
 // vanish on save, which is worse than never having it.
 
-const ALLOWED = new Set(['div', 'p', 'span', 'br', 'ul', 'ol', 'li', 'b', 'strong', 'i', 'em', 'u']);
+import { linkifyText, safeLinkHref } from './richText';
+
+const ALLOWED = new Set(['div', 'p', 'span', 'br', 'ul', 'ol', 'li', 'b', 'strong', 'i', 'em', 'u', 'a']);
 const ALLOWED_STYLE = new Set(['font-weight', 'font-style', 'text-decoration', 'color', 'font-size', 'text-align']);
 
 // Gone, contents and all: there is nothing in them anybody pasted on purpose.
@@ -116,6 +118,16 @@ function walk(node, out) {
     // An empty span or div carries nothing but noise.
     if (!body.trim() && tag !== 'li') continue;
 
+    // A link keeps its destination, if it is one this app would follow. One
+    // that isn't becomes the words it was wrapped around — a pasted scope of
+    // works should not quietly carry a javascript: link into a quote.
+    if (tag === 'a') {
+      const href = safeLinkHref(child.getAttribute('href'));
+      if (!href) { out.push(body); continue; }
+      out.push(`<a href="${escape(href).replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer">${body}</a>`);
+      continue;
+    }
+
     const style = cleanStyle(child.getAttribute('style'));
     // A span with nothing left to say is not worth keeping.
     if (tag === 'span' && !style) { out.push(body); continue; }
@@ -188,6 +200,9 @@ export function cleanPastedHtml(html) {
  * breaks in a text clipboard mean nothing to a contenteditable. Lines that
  * start with a real bullet character become a real list — a hyphen is left
  * alone, since a line can quite reasonably start with one.
+ *
+ * Addresses in the text become links. Copying a URL out of the address bar
+ * puts it on the clipboard as text, so this is how most links will arrive.
  */
 export function plainTextToHtml(text) {
   if (!text) return '';
@@ -200,11 +215,11 @@ export function plainTextToHtml(text) {
     const bullet = /^\s*[•·•·]\s*(.*)$/.exec(line);
     if (bullet) {
       list = list || [];
-      list.push(`<li>${escape(bullet[1])}</li>`);
+      list.push(`<li>${linkifyText(bullet[1])}</li>`);
       continue;
     }
     closeList();
-    out.push(line.trim() ? `<div>${escape(line)}</div>` : '<div><br></div>');
+    out.push(line.trim() ? `<div>${linkifyText(line)}</div>` : '<div><br></div>');
   }
   closeList();
   return out.join('');

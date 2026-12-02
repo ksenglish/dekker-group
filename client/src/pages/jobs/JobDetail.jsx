@@ -8,7 +8,8 @@ import { useAuth } from '../../context/AuthContext';
 import { isAdmin, canAct } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
-import { isHtml, safeHtml } from '../../lib/richText';
+import { isHtml, safeHtml, renderHtml, textToHtml, hasWords } from '../../lib/richText';
+import RichTextEditor from '../../components/RichTextEditor';
 import { compressImage } from '../../lib/image';
 import TeamMemberMultiSelect from '../../components/TeamMemberMultiSelect';
 import { isBillable } from '../../lib/billing';
@@ -1650,7 +1651,7 @@ export default function JobDetail() {
   }, [isNew]);
 
   async function handleAddNote() {
-    if (!noteText.trim()) return;
+    if (!hasWords(noteText)) return;
     setAddingNote(true);
     setNoteFlash('');
     try {
@@ -1689,7 +1690,9 @@ export default function JobDetail() {
 
   function handleStartEditNote(note) {
     setEditingNoteId(note.id);
-    setEditNoteText(note.content);
+    // Notes written before the editor reached this field are plain text, and
+    // dropping those straight into a contenteditable loses every line break.
+    setEditNoteText(isHtml(note.content) ? note.content : textToHtml(note.content || ''));
     setEditNoteError('');
   }
 
@@ -1700,7 +1703,7 @@ export default function JobDetail() {
   }
 
   async function handleSaveNote(noteId) {
-    if (!editNoteText.trim()) return;
+    if (!hasWords(editNoteText)) return;
     setSavingNote(true);
     setEditNoteError('');
     try {
@@ -2147,7 +2150,7 @@ export default function JobDetail() {
           {activeTab === 'notes' && (
             <div className={styles.card}>
               <div className={styles.noteInput}>
-                <textarea rows={3} placeholder="Add a note…" value={noteText} onChange={e => setNoteText(e.target.value)} />
+                <RichTextEditor value={noteText} onChange={setNoteText} placeholder="Add a note…" />
                 <div className={styles.notifyRow}>
                   <label className={styles.notifyCheck}>
                     <input type="checkbox" checked={notifyOffice} onChange={e => setNotifyOffice(e.target.checked)} />
@@ -2172,7 +2175,7 @@ export default function JobDetail() {
                 </div>
                 {noteFlash && <div className={styles.notifyFlash}>{noteFlash}</div>}
                 <button className={styles.btnPrimary} onClick={handleAddNote}
-                  disabled={!noteText.trim() || addingNote}>
+                  disabled={!hasWords(noteText) || addingNote}>
                   {addingNote ? 'Saving…' : 'Add Note'}
                 </button>
               </div>
@@ -2198,18 +2201,13 @@ export default function JobDetail() {
 
                     {isEditing ? (
                       <div className={styles.noteEdit}>
-                        <textarea
-                          rows={4}
-                          value={editNoteText}
-                          onChange={e => setEditNoteText(e.target.value)}
-                          autoFocus
-                        />
+                        <RichTextEditor value={editNoteText} onChange={setEditNoteText} />
                         {editNoteError && <div className={styles.noteEditError}>{editNoteError}</div>}
                         <div className={styles.noteEditButtons}>
                           <button
                             className={styles.btnPrimary}
                             onClick={() => handleSaveNote(note.id)}
-                            disabled={!editNoteText.trim() || savingNote}
+                            disabled={!hasWords(editNoteText) || savingNote}
                           >
                             {savingNote ? 'Saving…' : 'Save'}
                           </button>
@@ -2219,7 +2217,8 @@ export default function JobDetail() {
                         </div>
                       </div>
                     ) : (
-                      <p className={styles.noteContent}>{note.content}</p>
+                      <div className={styles.noteContent}
+                        dangerouslySetInnerHTML={{ __html: renderHtml(note.content) }} />
                     )}
 
                     {!isEditing && (
