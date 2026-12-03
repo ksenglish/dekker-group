@@ -10,7 +10,7 @@ const { getThemeById, getDefaultTheme, documentTypeOf } = require('../utils/docu
 const { logActivity } = require('../utils/activity');
 const { sanitizeHtml } = require('../utils/sanitizeHtml');
 const { OFFICE_RECORDS_EMAIL, SALES_EMAIL } = require('../utils/recordsEmail');
-const { costOfLines, summarise } = require('../services/lineCost');
+const { costOfLines, summarise, withoutCost } = require('../services/lineCost');
 const { advanceJobStatus, advanceJobStatusByLabel } = require('../utils/jobStatusFlow');
 const { appUrl } = require('../utils/appUrl');
 const fileStore = require('../services/fileStore');
@@ -250,15 +250,27 @@ async function get(req, res) {
     // Read off the Price List rather than stored against the line, so it is
     // today's cost — which is the one that matters when the question is what
     // margin this job will make, not what margin it would have made in
-    // August. A line typed in by hand has no cost to read and is left
-    // unanswered rather than guessed at; how much of the quote that accounts
-    // for is handed back with it.
+    // August, unless an admin has said otherwise about this line. A line typed
+    // in by hand has no cost to read and is left unanswered rather than
+    // guessed at; how much of the quote that accounts for is handed back
+    // with it.
     let costing = null;
+    // The stored figure rides on the row whether or not the column is drawn.
+    // It comes off for everybody else here rather than being left in the
+    // response under a column that isn't on screen.
+    let lines = withoutCost(items.rows);
     if (req.user?.role === 'admin') {
+      lines = items.rows;
       const costs = await costOfLines(items.rows.map(i => i.id));
       items.rows.forEach(i => {
         const found = costs.get(i.id);
-        if (found) { i.cost_cents = found.cents; i.cost_source = found.source; }
+        if (found) {
+          i.cost_cents = found.cents;
+          i.cost_source = found.source;
+          // What the Price List says, even where it lost, so the screen can
+          // show what was overridden and hand it back.
+          i.list_cost_cents = found.listCents;
+        }
       });
       costing = summarise(items.rows, costs);
     }
@@ -267,7 +279,7 @@ async function get(req, res) {
     const docTheme = await getThemeById(q.theme_id);
     res.json({
       ...q,
-      line_items: items.rows,
+      line_items: lines,
       costing,
       attachment_ids: await getQuoteAttachmentIds(q.id),
       theme_terms: docTheme.termsAndConditions || '',
@@ -341,8 +353,8 @@ async function create(req, res) {
       await pool.query(
         // unit_cost_cents travels with the line. It is a fact about that
         // line, not about the document it happens to be sitting in.
-        `INSERT INTO line_items (job_id, quote_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents)
-         SELECT job_id, $1, description, quantity, unit_price, product_id, product_name, unit_cost_cents
+        `INSERT INTO line_items (job_id, quote_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden)
+         SELECT job_id, $1, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden
          FROM line_items WHERE job_id=$2 AND quote_id IS NULL ORDER BY created_at`,
         [rows[0].id, job_id]
       );
@@ -365,8 +377,8 @@ async function syncJobLineItemsFromQuote(quoteId, jobId) {
     await client.query('BEGIN');
     await client.query('DELETE FROM line_items WHERE job_id=$1 AND quote_id IS NULL', [jobId]);
     await client.query(
-      `INSERT INTO line_items (job_id, quote_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents)
-       SELECT $1, NULL, description, quantity, unit_price, product_id, product_name, unit_cost_cents
+      `INSERT INTO line_items (job_id, quote_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden)
+       SELECT $1, NULL, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden
        FROM line_items WHERE quote_id=$2 ORDER BY created_at`,
       [jobId, quoteId]
     );
@@ -481,10 +493,13 @@ async function updateLineItems(req, res) {
     // rather than taken from what they sent, which they never had.
     const admin = req.user?.role === 'admin';
     const { rows: before } = await pool.query(
-      'SELECT id, unit_cost_cents FROM line_items WHERE quote_id=$1', [req.params.id]);
-    const wasCosted = new Map(before.map(r => [r.id, r.unit_cost_cents]));
+      'SELECT id, unit_cost_cents, unit_cost_overridden FROM line_items WHERE quote_id=$1',
+      [req.params.id]);
+    const wasCosted = new Map(before.map(
+      r => [r.id, { cents: r.unit_cost_cents, overridden: r.unit_cost_overridden }]));
+    const NO_COST = { cents: null, overridden: false };
     const costFor = item => {
-      const carried = item.id ? wasCosted.get(item.id) ?? null : null;
+      const carried = (item.id ? wasCosted.get(item.id) : null) || NO_COST;
       if (!admin) return carried;
       // An admin who did not send the field is editing something else; one
       // who sent it blank is clearing it, and clearing it means unknown.
@@ -495,18 +510,24 @@ async function updateLineItems(req, res) {
       // costed, and that is the one error this whole column exists to stop.
       if (!Object.prototype.hasOwnProperty.call(item, 'unit_cost_cents')) return carried;
       const raw = item.unit_cost_cents;
-      if (raw === null || raw === undefined || raw === '') return null;
+      if (raw === null || raw === undefined || raw === '') return NO_COST;
       const typed = Number(raw);
-      return Number.isFinite(typed) && typed >= 0 ? Math.round(typed) : null;
+      if (!(Number.isFinite(typed) && typed >= 0)) return NO_COST;
+      // A figure in the box is this admin's answer for this line, and it wins
+      // over the Price List from here. Clearing the box above hands the line
+      // back to the list — which is how an override is undone, and why the
+      // flag is cleared there and set here rather than carried along.
+      return { cents: Math.round(typed), overridden: true };
     };
 
     await client.query('BEGIN');
     await client.query('DELETE FROM line_items WHERE quote_id=$1', [req.params.id]);
     for (const item of items) {
       if (!item.description) continue;
+      const cost = costFor(item);
       await client.query(
-        `INSERT INTO line_items (job_id, quote_id, description, quantity, unit_price, product_id, product_name, proposal_id, unit_cost_cents)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        `INSERT INTO line_items (job_id, quote_id, description, quantity, unit_price, product_id, product_name, proposal_id, unit_cost_cents, unit_cost_overridden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [quote.job_id, req.params.id, item.description, item.quantity || 1,
          Math.round((item.unit_price || 0) * 100), item.product_id || null, item.product_name || null,
          // Kept, rather than dropped on the floor. Every line is deleted and
@@ -514,7 +535,7 @@ async function updateLineItems(req, res) {
          // and saving it severed the link back to the proposal it was built
          // from — which is where its materials come from.
          item.proposal_id || null,
-         costFor(item)]
+         cost.cents, cost.overridden]
       );
     }
     await client.query('COMMIT');
@@ -526,15 +547,23 @@ async function updateLineItems(req, res) {
     // The costs go back with the saved lines, so the margin on screen follows
     // the edit rather than going blank until the page is opened again.
     let costing = null;
+    let lines = withoutCost(rows);
     if (req.user?.role === 'admin') {
+      lines = rows;
       const costs = await costOfLines(rows.map(i => i.id));
       rows.forEach(i => {
         const found = costs.get(i.id);
-        if (found) { i.cost_cents = found.cents; i.cost_source = found.source; }
+        if (found) {
+          i.cost_cents = found.cents;
+          i.cost_source = found.source;
+          // What the Price List says, even where it lost, so the screen can
+          // show what was overridden and hand it back.
+          i.list_cost_cents = found.listCents;
+        }
       });
       costing = summarise(rows, costs);
     }
-    res.json({ line_items: rows, subtotal, gst, total, costing });
+    res.json({ line_items: lines, subtotal, gst, total, costing });
   } catch (err) {
     await client.query('ROLLBACK');
     res.status(500).json({ error: 'Server error' });
@@ -711,8 +740,8 @@ async function copyQuote(req, res) {
 
     // The copy's own line items — same scope, owned by the new quote
     await client.query(
-      `INSERT INTO line_items (job_id, quote_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents)
-       SELECT job_id, $1, description, quantity, unit_price, product_id, product_name, unit_cost_cents
+      `INSERT INTO line_items (job_id, quote_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden)
+       SELECT job_id, $1, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden
        FROM line_items WHERE quote_id=$2 ORDER BY created_at`,
       [copy.id, req.params.id]
     );
@@ -911,7 +940,12 @@ async function enrichItemsWithImages(items) {
 //
 // Thumbnails stay inline. They are small, and an <img> renders a data: URL
 // without complaint.
-async function enrichItemsForPublic(items, token) {
+async function enrichItemsForPublic(rawItems, token) {
+  // The customer is the one person who must never see this. `SELECT *` brings
+  // unit_cost_cents along, and this is the response their browser gets — so it
+  // comes off before anything else happens to the rows, including the early
+  // return below.
+  const items = withoutCost(rawItems);
   const ids = items.map(i => i.product_id).filter(Boolean);
   if (!ids.length) return items;
 

@@ -6,7 +6,7 @@ const { buildElectricalCocPDF } = require('../utils/electricalCocPdf');
 const { sendMail } = require('../utils/email');
 const { OFFICE_RECORDS_EMAIL } = require('../utils/recordsEmail');
 const { quoteDeliveredSql } = require('../utils/quoteDelivery');
-const { costOfLines, summarise } = require('../services/lineCost');
+const { costOfLines, summarise, withoutCost } = require('../services/lineCost');
 const { sanitizeHtml, htmlToText } = require('../utils/sanitizeHtml');
 const { attachDefaultForms } = require('./jobFormController');
 const { notifyJobNote, notifyTargets } = require('../utils/jobNoteNotify');
@@ -160,11 +160,22 @@ async function get(req, res) {
     // its lines, costs and all, so this is where somebody checks what is
     // actually left on the work before it goes out the door.
     let costing = null;
+    // The raw figure is on the row whether or not the column is drawn, so for
+    // everybody else it comes off here rather than being left in the response
+    // for anyone who opens the network tab.
+    let lines = withoutCost(items.rows);
     if (req.user?.role === 'admin') {
+      lines = items.rows;
       const costs = await costOfLines(items.rows.map(i => i.id));
       items.rows.forEach(i => {
         const found = costs.get(i.id);
-        if (found) { i.cost_cents = found.cents; i.cost_source = found.source; }
+        if (found) {
+          i.cost_cents = found.cents;
+          i.cost_source = found.source;
+          // What the Price List says, even where it lost, so the screen can
+          // show what was overridden and hand it back.
+          i.list_cost_cents = found.listCents;
+        }
       });
       costing = summarise(items.rows, costs);
     }
@@ -178,7 +189,7 @@ async function get(req, res) {
       [req.params.id]
     );
 
-    res.json({ ...rows[0], line_items: items.rows, notes: notes.rows, technicians: techs.rows, costing });
+    res.json({ ...rows[0], line_items: lines, notes: notes.rows, technicians: techs.rows, costing });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
   }
@@ -338,33 +349,54 @@ async function updateLineItems(req, res) {
     // row is put back rather than taken from a payload that never had it.
     const admin = req.user?.role === 'admin';
     const { rows: before } = await pool.query(
-      'SELECT id, unit_cost_cents FROM line_items WHERE job_id=$1 AND quote_id IS NULL',
+      'SELECT id, unit_cost_cents, unit_cost_overridden FROM line_items WHERE job_id=$1 AND quote_id IS NULL',
       [req.params.id]);
-    const wasCosted = new Map(before.map(r => [r.id, r.unit_cost_cents]));
+    const wasCosted = new Map(before.map(
+      r => [r.id, { cents: r.unit_cost_cents, overridden: r.unit_cost_overridden }]));
+    const NO_COST = { cents: null, overridden: false };
     const costFor = item => {
-      const carried = item.id ? wasCosted.get(item.id) ?? null : null;
+      const carried = (item.id ? wasCosted.get(item.id) : null) || NO_COST;
       if (!admin) return carried;
       if (!Object.prototype.hasOwnProperty.call(item, 'unit_cost_cents')) return carried;
       // Blank checked before Number() gets near it: Number('') and Number(null)
       // are both 0, and 0 is a cost. Emptying the box has to mean unknown.
       const raw = item.unit_cost_cents;
-      if (raw === null || raw === undefined || raw === '') return null;
+      if (raw === null || raw === undefined || raw === '') return NO_COST;
       const typed = Number(raw);
-      return Number.isFinite(typed) && typed >= 0 ? Math.round(typed) : null;
+      if (!(Number.isFinite(typed) && typed >= 0)) return NO_COST;
+      // A figure in the box is this admin's answer for this line, and it beats
+      // the Price List from here. Emptying the box hands the line back to the
+      // list, which is how an override is undone.
+      return { cents: Math.round(typed), overridden: true };
     };
 
     await client.query('BEGIN');
     await client.query('DELETE FROM line_items WHERE job_id=$1 AND quote_id IS NULL', [req.params.id]);
     for (const item of items) {
       if (!item.description) continue;
+      const cost = costFor(item);
       await client.query(
-        'INSERT INTO line_items (job_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+        'INSERT INTO line_items (job_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
         [req.params.id, item.description, item.quantity || 1, Math.round((item.unit_price || 0) * 100), item.product_id || null, item.product_name || null,
-         costFor(item)]
+         cost.cents, cost.overridden]
       );
     }
     await client.query('COMMIT');
     const { rows } = await pool.query('SELECT * FROM line_items WHERE job_id=$1 AND quote_id IS NULL ORDER BY created_at', [req.params.id]);
+    // The costs go back with the saved lines, the way the quote's save does.
+    // Without them a cost typed into the column disappeared off the screen the
+    // moment it saved — the row came back with nothing on it to read, so the
+    // box re-seeded itself empty over a figure that was safely in the database.
+    if (!admin) return res.json(withoutCost(rows));
+    const costs = await costOfLines(rows.map(i => i.id));
+    rows.forEach(i => {
+      const found = costs.get(i.id);
+      if (found) {
+        i.cost_cents = found.cents;
+        i.cost_source = found.source;
+        i.list_cost_cents = found.listCents;
+      }
+    });
     res.json(rows);
   } catch (err) {
     await client.query('ROLLBACK');

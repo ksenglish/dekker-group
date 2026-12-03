@@ -33,10 +33,24 @@ const AUTOSAVE_DELAY = 1200;
 // there is neither it still says so rather than showing a zero, because a zero
 // is a cost and "we do not know" is not.
 //
+// Every one of them can be changed. The Price List is right about the product
+// and not always right about this line — a supplier quoted this job something
+// else, the product on the line is close enough to pick but not what was
+// bought — and the person looking at it is the one who knows. A changed figure
+// stays changed; putting the box back to the list figure hands the line back
+// to the list, which is the only way out of an override and is why ↺ is there.
+//
 // Per unit, excluding GST, the same shape as the Price List's own cost. The
 // line total beside it is what that comes to, so changing a quantity moves
 // both and neither has to be retyped.
 const costOf = item => (item.cost_cents == null ? null : item.cost_cents / 100);
+
+// What the Price List says for this line, per unit, as the box spells it.
+// Empty where the list has nothing to say, which is also what the box holds
+// then — so "the box matches the list" and "there is no list price" are the
+// same comparison and need no second flag.
+const listCostStr = item => (item.list_cost_cents == null ? ''
+  : (item.list_cost_cents / 100).toFixed(2));
 
 const toCostCents = v => {
   const n = parseFloat(v);
@@ -54,30 +68,36 @@ function marginPct(item, lineCost) {
   return Math.round(((sellExGst - lineCost) / sellExGst) * 100);
 }
 
-function CostCell({ item, editable, value, onChange }) {
+// What it comes to for the line, and what is left on it. One wording, so the
+// figure under a box being typed into reads the same as the one under a line
+// nobody can edit.
+const costFoot = (lineCost, qty, item) => {
+  if (lineCost == null) return 'no cost yet';
+  const pct = marginPct(item, lineCost);
+  const total = qty !== 1 ? `= $${lineCost.toFixed(2)}` : '';
+  return `${total}${pct !== null ? `${total ? ' · ' : ''}${pct}%` : ''}`;
+};
+
+// Where the figure came from, said in the box's tooltip rather than on screen,
+// because the column is 100 pixels wide and the answer is only interesting
+// when somebody goes looking for it.
+const WHENCE = {
+  override: 'Typed against this line, over the Price List. It stays as typed — '
+    + 'press ↺ to hand the line back to the list.',
+  price_list: 'Off the Price List, read live, so it follows the supplier’s '
+    + 'price. Type over it where this job’s cost is not the list cost.',
+  typed: 'Typed against this line. Not a Price List product, so there is '
+    + 'nothing to read it off.',
+};
+
+function CostCell({ item, editable, value, onChange, listValue }) {
   const qty = parseFloat(item.quantity) || 0;
-  // What the Price List says, where it says anything. That wins: it is the
-  // one that keeps itself up to date, so a product's own cost is shown rather
-  // than edited here.
-  const fromList = item.cost_source !== 'typed' ? costOf(item) : null;
 
-  if (fromList != null) {
-    const unit = qty > 0 ? fromList / qty : fromList;
-    const pct = marginPct(item, fromList);
-    return (
-      <span className={styles.costCell}>
-        <span title="Off the Price List, per unit, excluding GST">${unit.toFixed(2)}</span>
-        <em className={styles.costMargin}>
-          {qty !== 1 ? `= $${fromList.toFixed(2)}` : ''}
-          {pct !== null ? `${qty !== 1 ? ' · ' : ''}${pct}%` : ''}
-        </em>
-      </span>
-    );
-  }
-
+  // A line nobody is editing — a sent quote, somebody who may look and not
+  // touch. Say what it costs and leave it at that.
   if (!editable) {
-    const typed = costOf(item);
-    if (typed == null) {
+    const cost = costOf(item);
+    if (cost == null) {
       return (
         <span
           className={styles.costUnknown}
@@ -87,36 +107,52 @@ function CostCell({ item, editable, value, onChange }) {
         </span>
       );
     }
-    const unit = qty > 0 ? typed / qty : typed;
-    const pct = marginPct(item, typed);
+    const unit = qty > 0 ? cost / qty : cost;
     return (
       <span className={styles.costCell}>
-        <span title="Typed against this line, per unit, excluding GST">${unit.toFixed(2)}</span>
-        <em className={styles.costMargin}>
-          {qty !== 1 ? `= $${typed.toFixed(2)}` : ''}
-          {pct !== null ? `${qty !== 1 ? ' · ' : ''}${pct}%` : ''}
-        </em>
+        <span title={WHENCE[item.cost_source] || 'Per unit, excluding GST'}>
+          ${unit.toFixed(2)}
+        </span>
+        <em className={styles.costMargin}>{costFoot(cost, qty, item)}</em>
       </span>
     );
   }
 
-  // Nothing on the list behind this line, so the cost is somebody's to put in.
+  // One box on every row. It starts out holding whatever the line costs today
+  // — the Price List's figure where there is one — so the column reads exactly
+  // as it did before anybody touched it, and amending it is a matter of typing
+  // over the number that is already there.
   const cents = toCostCents(value);
   const lineCost = cents == null ? null : (cents / 100) * qty;
-  const pct = lineCost == null ? null : marginPct(item, lineCost);
+  // Not "has an override stored", but "says something other than the list
+  // does": a box put back by hand to the list figure is not an override, and
+  // the save agrees, because the two are decided by this same comparison.
+  const changed = !!listValue && value !== listValue;
   return (
-    <span className={styles.costEdit}>
+    <span className={`${styles.costEdit} ${changed ? styles.costEditChanged : ''}`}>
       <input
         type="number" min="0" step="0.01"
         value={value ?? ''}
         placeholder="—"
         aria-label="Cost per unit, excluding GST"
-        title="What this line costs us, per unit, excluding GST. Leave it empty if you do not know — empty is not nought."
+        title={changed
+          ? WHENCE.override
+          : (listValue ? WHENCE.price_list
+            : 'What this line costs us, per unit, excluding GST. Leave it empty if you do not know — empty is not nought.')}
         onChange={e => onChange(e.target.value)}
       />
       <em className={styles.costMargin}>
-        {lineCost == null ? 'no cost yet'
-          : `${qty !== 1 ? `= $${lineCost.toFixed(2)}` : ''}${pct !== null ? `${qty !== 1 ? ' · ' : ''}${pct}%` : ''}`}
+        {costFoot(lineCost, qty, item)}
+        {changed && (
+          <button
+            type="button"
+            className={styles.costRevert}
+            title={`Put this back to the Price List cost of $${listValue} and let it follow the supplier’s price again`}
+            onClick={() => onChange(listValue)}
+          >
+            ↺ ${listValue}
+          </button>
+        )}
       </em>
     </span>
   );
@@ -152,13 +188,20 @@ export default function LineItemsEditor({
       // Stored excl. GST (cents) — shown/edited here incl. GST, since that's
       // the figure the team quotes customers.
       unit_price: ((i.unit_price / 100) * (1 + GST_RATE)).toFixed(2),
-      // The typed cost as it is typed: dollars per unit, as a string, so a
+      // The cost as the box holds it: dollars per unit, as a string, so a
       // half-finished "12." is left alone rather than snapped to 12 under the
-      // cursor. Only a cost the server says was typed — a Price List one is
-      // read, not edited, and must not be copied into the box.
-      _cost: i.cost_source === 'typed' && i.cost_cents != null && Number(i.quantity) > 0
-        ? (i.cost_cents / 100 / Number(i.quantity)).toFixed(2)
-        : '',
+      // cursor.
+      //
+      // _listCost is what the Price List says right now, and _cost starts
+      // there unless somebody has already typed over it. Two strings rather
+      // than a flag: "this line follows the list" is then simply the two being
+      // equal, which is also what the save asks, so the screen and the payload
+      // cannot come to different conclusions about the same box.
+      _listCost: listCostStr(i),
+      _cost: i.unit_cost_cents != null
+        && (i.cost_source === 'typed' || i.cost_source === 'override')
+        ? (i.unit_cost_cents / 100).toFixed(2)
+        : listCostStr(i),
     })));
   }, [initialItems]);
 
@@ -181,7 +224,15 @@ export default function LineItemsEditor({
     // Only where there is a cost column to have typed it in. Sent as a number
     // of cents per unit, or null for "we do not know" — which is not the same
     // as nought, and is why an empty box is not sent as one.
-    ...(costColumn ? { unit_cost_cents: toCostCents(i._cost) } : {}),
+    //
+    // A box still holding the Price List's own figure is sent as null too, and
+    // that is not the same as nought either: it means nobody has overruled the
+    // list, so the line goes on reading it live and moves when the supplier's
+    // price does. Sending the figure back would have frozen every line on the
+    // quote at today's cost the first time anybody saved.
+    ...(costColumn
+      ? { unit_cost_cents: i._cost === i._listCost ? null : toCostCents(i._cost) }
+      : {}),
   })), [costColumn]);
 
   const save = useCallback(async rows => {
@@ -212,7 +263,7 @@ export default function LineItemsEditor({
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
   function addRow() {
-    setItems(i => [...i, { _key: nextRowKey(), description: '', quantity: 1, unit_price: '0.00', product_id: null, product_name: '', _cost: '' }]);
+    setItems(i => [...i, { _key: nextRowKey(), description: '', quantity: 1, unit_price: '0.00', product_id: null, product_name: '', _cost: '', _listCost: '' }]);
     setDirty(true);
   }
 
@@ -244,7 +295,7 @@ export default function LineItemsEditor({
         <div>Qty</div>
         <div>Unit Price (NZD, incl. GST)</div>
         {costColumn && (
-          <div title="What this line costs us, per unit, excluding GST. Read off the Price List where the line is a product on it; typed in here where it is not.">
+          <div title="What this line costs us, per unit, excluding GST. Read off the Price List where the line is a product on it, and typed in where it is not — and any of them can be typed over where this job's cost is not the list cost.">
             Cost each (excl. GST)
           </div>
         )}
@@ -271,7 +322,15 @@ export default function LineItemsEditor({
             <>
               <ProductSearch
                 value={item.description}
-                onChange={({ description, unit_price, unit, product_id, product_name }) => {
+                onChange={({ description, unit_price, cost_price, unit, product_id, product_name }) => {
+                  // What the list says about the product just picked, in the
+                  // box's own shape. Picking one re-seeds the cost as well as
+                  // the price: the line is now a different thing, so a cost
+                  // typed against what it used to be is not its cost. A
+                  // product on the list with no cost against it says nothing,
+                  // which is an empty box and not a nought.
+                  const picked = cost_price !== null && cost_price !== undefined;
+                  const listCost = picked && cost_price > 0 ? (cost_price / 100).toFixed(2) : '';
                   setItems(its => its.map((row, j) => j !== idx ? row : {
                     ...row,
                     description,
@@ -281,6 +340,7 @@ export default function LineItemsEditor({
                     // Only overwrite the code when a product was actually
                     // picked — free-typing the description shouldn't wipe it.
                     ...(product_name !== null ? { product_name } : {}),
+                    ...(picked ? { _listCost: listCost, _cost: listCost } : {}),
                   }));
                   setDirty(true);
                   scheduleSave();
@@ -304,6 +364,7 @@ export default function LineItemsEditor({
               />
               {costColumn && (
                 <CostCell item={item} editable value={item._cost}
+                  listValue={item._listCost}
                   onChange={v => update(idx, '_cost', v)} />
               )}
               <span className={styles.lineTotal}>

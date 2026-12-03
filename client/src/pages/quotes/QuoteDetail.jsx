@@ -809,6 +809,16 @@ export default function QuoteDetail() {
                     {costing.typed_lines} {costing.typed_lines === 1 ? 'cost was' : 'costs were'} typed
                     in by hand rather than read off the Price List, so {costing.typed_lines === 1 ? 'it does' : 'they do'} not
                     move when a supplier's price does.
+                    {costing.overridden_lines > 0 && (
+                      <>
+                        {' '}
+                        {costing.overridden_lines === costing.typed_lines
+                          ? (costing.overridden_lines === 1 ? 'That one was' : 'Those were')
+                          : `${costing.overridden_lines} of them ${costing.overridden_lines === 1 ? 'was' : 'were'}`}
+                        {' '}typed over a Price List cost on purpose — press ↺ on the line to
+                        hand it back to the list.
+                      </>
+                    )}
                   </p>
                 )}
               </div>
