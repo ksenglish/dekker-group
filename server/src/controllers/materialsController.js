@@ -481,7 +481,11 @@ function orderEmail({ job, order, lines, theme }) {
   // them means anything to anybody outside this office.
   const detail = [
     ['Job number', label],
-    [collect ? 'Collection date' : 'Delivery date', fmtDate(order.required_date)],
+    // "As soon as possible" rather than a blank line or a date nobody meant.
+    // A depot order has no crew standing waiting, so inventing a Thursday for
+    // it teaches the supplier that our dates are decoration.
+    [collect ? 'Collection date' : 'Delivery date',
+      order.required_asap ? 'As soon as possible' : fmtDate(order.required_date)],
     collect ? null : ['Deliver to', order.deliver_to],
     [collect ? 'Collecting' : 'Site contact',
       [order.contact_name, order.contact_phone].filter(Boolean).join(' · ')],
@@ -532,6 +536,10 @@ function orderEmail({ job, order, lines, theme }) {
 async function createOrder(req, res) {
   const { method, material_ids, required_date, instructions, email_to,
           deliver_to, contact_name, contact_phone, supplier } = req.body || {};
+  // Only into our own yard. A collection happens when somebody drives in, and
+  // a site delivery has a crew expecting it — "whenever suits" to a site is how
+  // a truck turns up to a locked gate.
+  const asap = method === 'depot' && req.body?.required_asap === true;
   // Collected from the branch, delivered to site, or sent in to our own
   // yard to go out to the job later.
   if (!['collect', 'delivery', 'depot'].includes(method)) {
@@ -548,7 +556,7 @@ async function createOrder(req, res) {
     return res.status(400).json({ error: 'An email address for the supplier is needed to send this' });
   }
   const to = typed.join(', ');
-  if (required_date && !/^\d{4}-\d{2}-\d{2}$/.test(String(required_date))) {
+  if (!asap && required_date && !/^\d{4}-\d{2}-\d{2}$/.test(String(required_date))) {
     return res.status(400).json({ error: 'The date must be a real date' });
   }
 
@@ -576,17 +584,19 @@ async function createOrder(req, res) {
     await client.query('BEGIN');
     const { rows: [order] } = await client.query(
       `INSERT INTO material_orders
-         (job_id, supplier, method, required_date, deliver_to, contact_name, contact_phone,
+         (job_id, supplier, method, required_date, required_asap, deliver_to, contact_name, contact_phone,
           instructions, email_to, status, reference)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft',
+       VALUES ($1,$2,$3,$4,$10,$5,$6,$7,$8,$9,'draft',
                'MO-' || LPAD((SELECT COUNT(*) + 1 FROM material_orders)::text, 4, '0'))
        RETURNING *`,
       [req.params.id, String(supplier || '').trim() || 'Supplier', method,
-       required_date || null,
+       // Asked for as soon as possible, so there is no date to keep — and the
+       // table refuses a row that claims both.
+       asap ? null : (required_date || null),
        method === 'delivery' ? (deliver_to?.trim() || job.site_address || null) : null,
        contact_name?.trim() || job.job_contact || null,
        contact_phone?.trim() || job.job_contact_mobile || job.job_contact_phone || null,
-       instructions?.trim() || null, to]
+       instructions?.trim() || null, to, asap]
     );
     for (const [i, l] of lines.entries()) {
       await client.query(
@@ -693,6 +703,7 @@ async function previewOrder(req, res) {
     const order = {
       method: ['collect', 'depot'].includes(req.body?.method) ? req.body.method : 'delivery',
       required_date: req.body?.required_date || null,
+      required_asap: req.body?.method === 'depot' && req.body?.required_asap === true,
       deliver_to: req.body?.deliver_to || job.site_address || '',
       contact_name: req.body?.contact_name || job.job_contact || '',
       contact_phone: req.body?.contact_phone || job.job_contact_mobile || job.job_contact_phone || '',

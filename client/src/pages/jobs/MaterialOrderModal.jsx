@@ -32,6 +32,17 @@ const tomorrow = () => {
   return d.toLocaleDateString('en-CA');
 };
 
+// Who the supplier should ask for, offered before the people on the job.
+//
+// A depot order is nobody's in particular: it goes into our own yard, so the
+// office takes the call, not whoever happened to raise it from a site. A site
+// delivery is the opposite — the person meeting the truck is the point.
+//
+// Both were reachable before by typing, and neither was what the picker
+// offered, so the commonest answer was the one that took the most work.
+const SITE_CONTACT = '__site__';
+const OFFICE = '__office__';
+
 export default function OrderModal({ jobId, job, team = [], method, group, materialIds, onClose, onSent }) {
   const collect = method === 'collect';
   // Into our own yard, to go out to the job later. It goes to the supplier as
@@ -42,9 +53,11 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
   const [form, setForm] = useState({
     email_to: group.supplier_email || '',
     required_date: tomorrow(),
+    // Only ever on a depot order, where nobody is standing waiting for it.
+    required_asap: false,
     deliver_to: job.site_address || '',
-    contact_name: job.contact_name || '',
-    contact_phone: job.contact_phone || '',
+    contact_name: depot ? '' : (job.contact_name || ''),
+    contact_phone: depot ? '' : (job.contact_phone || ''),
     instructions: '',
   });
   const [preview, setPreview] = useState(null);
@@ -53,7 +66,14 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
   const [error, setError] = useState('');
   const [saveEmail, setSaveEmail] = useState(!group.supplier_email);
 
-  const [pickedPerson, setPickedPerson] = useState('');
+  // The office, for a depot order; the site contact, for a delivery. Both are
+  // what the form opens on, so the usual order is sent without touching this
+  // at all. A collection is still whoever is driving in, which is a choice
+  // somebody has to make.
+  const [pickedPerson, setPickedPerson] = useState(
+    depot ? OFFICE : collect ? '' : SITE_CONTACT);
+  const [office, setOffice] = useState(null);
+  const [saveOffice, setSaveOffice] = useState(false);
   // Our own yard's address, so an order in arrives filled in. Still typable,
   // because a one-off to another yard is an ordinary thing to want, and a
   // changed one can be kept as the new default rather than retyped each time.
@@ -63,6 +83,18 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
     api.get('/settings/depot-address')
       .then(r => setForm(f => ({ ...f, deliver_to: r.data.address || f.deliver_to })))
       .catch(() => {});
+    // The office's own name and number, read once and filled in — off the
+    // letterhead until somebody saves a better one. Only written into the form
+    // while the office is still the answer: somebody who has already picked a
+    // person in the half-second this takes should not have it undone.
+    api.get('/settings/office-contact')
+      .then(r => {
+        setOffice(r.data);
+        setForm(f => (f.contact_name || f.contact_phone ? f : {
+          ...f, contact_name: r.data.name || 'Office', contact_phone: r.data.phone || '',
+        }));
+      })
+      .catch(() => setOffice({ name: 'Office', phone: '' }));
   }, [depot]);
   const alsoTo = (group.supplier_order_emails || [])
     .filter(e => e.toLowerCase() !== form.email_to.trim().toLowerCase());
@@ -73,6 +105,20 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
   // a second number for the day is a normal thing to want.
   function choosePerson(id) {
     setPickedPerson(id);
+    if (id === OFFICE) {
+      return setForm(f => ({
+        ...f,
+        contact_name: office?.name || 'Office',
+        contact_phone: office?.phone || '',
+      }));
+    }
+    if (id === SITE_CONTACT) {
+      return setForm(f => ({
+        ...f,
+        contact_name: job.contact_name || '',
+        contact_phone: job.contact_phone || '',
+      }));
+    }
     const person = team.find(p => p.id === id);
     if (!person) return;
     setForm(f => ({ ...f, contact_name: person.name, contact_phone: person.phone || '' }));
@@ -83,12 +129,14 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
     let live = true;
     api.post(`/jobs/${jobId}/materials/order/preview`, {
       method, material_ids: materialIds,
-      required_date: form.required_date, deliver_to: form.deliver_to,
+      required_date: form.required_asap ? null : form.required_date,
+      required_asap: form.required_asap,
+      deliver_to: form.deliver_to,
       contact_name: form.contact_name, contact_phone: form.contact_phone,
       instructions: form.instructions,
     }).then(r => { if (live) setPreview(r.data); }).catch(() => {});
     return () => { live = false; };
-  }, [jobId, method, materialIds, form.required_date, form.deliver_to,
+  }, [jobId, method, materialIds, form.required_date, form.required_asap, form.deliver_to,
       form.contact_name, form.contact_phone, form.instructions]);
 
   async function send() {
@@ -106,8 +154,18 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
       if (saveDepot && depot && form.deliver_to.trim()) {
         await api.put('/settings/depot-address', { address: form.deliver_to.trim() }).catch(() => {});
       }
+      // The office's own number, likewise — so the next depot order arrives
+      // with it rather than asking again.
+      if (saveOffice && depot && form.contact_phone.trim()) {
+        await api.put('/settings/office-contact', {
+          name: form.contact_name.trim() || 'Office', phone: form.contact_phone.trim(),
+        }).catch(() => {});
+      }
       const { data } = await api.post(`/jobs/${jobId}/materials/order`, {
         method, supplier: group.supplier, material_ids: materialIds, ...form,
+        // Sent as the one thing or the other, never as both. The table says
+        // the same, so a row cannot claim a date it was told not to keep.
+        required_date: form.required_asap ? null : form.required_date,
       });
       if (!data.sent) {
         setError('The order was saved but the email did not go out. Check the address and try again.');
@@ -152,8 +210,26 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
             </label>
             <label className={styles.field}>
               {collect ? 'Collection date' : 'Delivery date'}
-              <input type="date" value={form.required_date}
-                onChange={e => set('required_date', e.target.value)} />
+              {/* Into our own yard there is nobody standing waiting, so "as
+                  soon as you can" is an honest answer and a made-up Thursday
+                  is not. Only here: a truck told "whenever suits" turns up to
+                  a locked gate. */}
+              {depot && (
+                <span className={styles.whenChoice}>
+                  <button type="button"
+                    className={form.required_asap ? styles.whenOn : styles.whenOff}
+                    onClick={() => set('required_asap', true)}>ASAP</button>
+                  <button type="button"
+                    className={!form.required_asap ? styles.whenOn : styles.whenOff}
+                    onClick={() => set('required_asap', false)}>On a date</button>
+                </span>
+              )}
+              {form.required_asap ? (
+                <span className={styles.whenSaid}>As soon as possible</span>
+              ) : (
+                <input type="date" value={form.required_date}
+                  onChange={e => set('required_date', e.target.value)} />
+              )}
             </label>
 
             {!collect && (
@@ -177,20 +253,29 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
                   turning up at the trade desk, which is not a site contact and
                   was being read as one. */}
               {collect ? 'Team member collecting' : depot ? 'Who to ask for' : 'Site contact'}
-              {/* The people on this job, so the name and the mobile arrive
-                  together — the number is the point of the field, and nobody
-                  wants to go and look it up on the Users screen. Still typable
-                  for the customer's own site contact. */}
-              {team.length > 0 && (
-                <select className={styles.picker} value={pickedPerson}
-                  onChange={e => choosePerson(e.target.value)}>
-                  <option value="">Someone else…</option>
-                  {team.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}{p.phone ? '' : ' (no mobile saved)'}
-                    </option>
-                  ))}
-                </select>
+              {/* The usual answer first — the office for an order into our own
+                  yard, the site contact for a delivery — then the people on
+                  this job, so the name and the mobile arrive together. The
+                  number is the point of the field, and nobody wants to go and
+                  look it up on the Users screen. All of it still typable. */}
+              {/* A collection with nobody on the job is the one case with
+                  nothing to offer, and an empty picker is worse than none. */}
+              {(team.length > 0 || !collect) && (
+              <select className={styles.picker} value={pickedPerson}
+                onChange={e => choosePerson(e.target.value)}>
+                {depot && <option value={OFFICE}>{office?.name || 'Office'}</option>}
+                {!collect && !depot && (
+                  <option value={SITE_CONTACT}>
+                    Site contact{job.contact_name ? ` — ${job.contact_name}` : ' (none on the job)'}
+                  </option>
+                )}
+                <option value="">Someone else…</option>
+                {team.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}{p.phone ? '' : ' (no mobile saved)'}
+                  </option>
+                ))}
+              </select>
               )}
               <input value={form.contact_name} onChange={e => {
                 setPickedPerson('');
@@ -199,7 +284,25 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
             </label>
             <label className={styles.field}>
               Contact phone
-              <input value={form.contact_phone} onChange={e => set('contact_phone', e.target.value)} />
+              {/* Deliberately does not un-pick whoever was chosen above. The
+                  name says who it is; a second number for the day is an
+                  ordinary thing to want, and typing one should not turn the
+                  office into "someone else" while the box above still says
+                  Office. */}
+              <input value={form.contact_phone}
+                onChange={e => set('contact_phone', e.target.value)} />
+              {/* The same bargain the depot address makes one field up: type it
+                  once and the next order into the yard already has it. Only
+                  worth offering when there is nothing saved to begin with. */}
+              {depot && !office?.phone && form.contact_phone.trim() && (
+                <span className={styles.alsoTo}>
+                  <label>
+                    <input type="checkbox" checked={saveOffice}
+                      onChange={e => setSaveOffice(e.target.checked)} />
+                    {' '}Remember this as our office number
+                  </label>
+                </span>
+              )}
             </label>
 
             <label className={`${styles.field} ${styles.wide}`}>

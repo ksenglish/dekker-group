@@ -425,6 +425,68 @@ router.put('/depot-address', authenticate, requireRole('admin', 'office'), async
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// ── Who the supplier rings ──────────────────────────────────────────────────
+//
+// An order going into our own yard is nobody's in particular. Putting whoever
+// raised it on the order means a supplier with a question rings a mobile that
+// may be up a ladder, and a delivery nobody in the office knows about. So the
+// name on a depot order is the office, with the office's own number, and the
+// person who raised it is not a party to it.
+//
+// Lives beside the depot address because it answers the other half of the same
+// question — where the truck goes, and who to ring when it gets there.
+const OFFICE_NAME = 'Office';
+
+// The number off the letterhead, until somebody saves a better one. A theme's
+// contact details are a few free-text lines — a website, an email, a phone, a
+// town — so the phone is the line that is mostly digits and is not an address
+// anybody could email or click.
+const phoneLineIn = text => String(text || '').split('\n')
+  .map(l => l.trim())
+  .filter(l => l && !l.includes('@') && !/https?:|www\./i.test(l))
+  .find(l => (l.match(/\d/g) || []).length >= 7
+    && !/[a-z]{4}/i.test(l.replace(/^(ph|tel|phone|mob|mobile)[\s.:]*/i, '')))
+  || '';
+
+router.get('/office-contact', authenticate, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT value FROM settings WHERE key = 'office_contact'`);
+    const stored = rows[0]?.value && typeof rows[0].value === 'object' ? rows[0].value : {};
+    if (String(stored.phone || '').trim()) {
+      return res.json({
+        name: String(stored.name || '').trim() || OFFICE_NAME,
+        phone: String(stored.phone).trim(),
+      });
+    }
+    const { rows: themes } = await pool.query(
+      `SELECT contact_details FROM document_themes
+        WHERE archived = false ORDER BY is_default DESC, created_at LIMIT 1`);
+    res.json({
+      name: String(stored.name || '').trim() || OFFICE_NAME,
+      phone: phoneLineIn(themes[0]?.contact_details)
+        .replace(/^(ph|tel|phone)[\s.:]*/i, '').trim(),
+    });
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/office-contact', authenticate, requireRole('admin', 'office'), async (req, res) => {
+  const name = String(req.body?.name || '').trim() || OFFICE_NAME;
+  const phone = String(req.body?.phone || '').trim();
+  if (!phone) return res.status(400).json({ error: 'Give it a phone number' });
+  if (name.length > 80 || phone.length > 40) {
+    return res.status(400).json({ error: 'That is too long for a name and a number' });
+  }
+  try {
+    await pool.query(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('office_contact', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+      [JSON.stringify({ name, phone })]
+    );
+    res.json({ name, phone });
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
 // ── How we build a paling fence ─────────────────────────────────────────────
 //
 // Post spacing, how deep they go, bags of concrete each, how many rails a

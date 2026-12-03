@@ -271,18 +271,23 @@ function arrangementFor({ pickupName, order }) {
     return { kind: 'pickup', text: `${pickupName} to organise pick up` };
   }
   if (!order) return null;
-  const when = shortDate(order.required_date);
+  // "as soon as they can" rather than a date, where that is what was asked for.
+  // It reads as the end of the same sentence the dates read as, so the line
+  // still answers "and when" without a second shape of answer.
+  const when = order.required_asap ? 'as soon as they can' : shortDate(order.required_date);
+  const on = order.required_asap ? '' : 'on ';
+  const forWhen = order.required_asap ? '' : 'for ';
   if (order.method === 'collect') {
     const who = order.contact_name ? ` for ${order.contact_name}` : '';
     return {
       kind: 'collect',
-      text: `Click and Collect ordered${who} to pick up${when ? ` on ${when}` : ''}`,
+      text: `Click and Collect ordered${who} to pick up${when ? ` ${on}${when}` : ''}`,
     };
   }
   if (order.method === 'depot') {
-    return { kind: 'depot', text: `Ordered in to the depot${when ? ` for ${when}` : ''}` };
+    return { kind: 'depot', text: `Ordered in to the depot${when ? ` ${forWhen}${when}` : ''}` };
   }
-  return { kind: 'delivery', text: `Delivery organised${when ? ` for ${when}` : ''}` };
+  return { kind: 'delivery', text: `Delivery organised${when ? ` ${forWhen}${when}` : ''}` };
 }
 
 async function listForJob(jobId) {
@@ -291,6 +296,7 @@ async function listForJob(jobId) {
             s.order_emails AS supplier_order_emails, p.sku,
             pu.name AS pickup_name,
             ord.method AS order_method, ord.required_date AS order_date,
+            ord.required_asap AS order_asap,
             ord.contact_name AS order_contact
        FROM job_materials m
        LEFT JOIN suppliers s ON LOWER(s.name) = LOWER(m.supplier)
@@ -299,7 +305,7 @@ async function listForJob(jobId) {
        -- The order this line is actually on, latest first, ignoring any that
        -- have been undone — an undone order is one the line is free of.
        LEFT JOIN LATERAL (
-         SELECT o.method, o.required_date, o.contact_name
+         SELECT o.method, o.required_date, o.required_asap, o.contact_name
            FROM material_order_lines l
            JOIN material_orders o ON o.id = l.order_id
           WHERE l.material_id = m.id AND o.status <> 'cancelled'
@@ -330,7 +336,8 @@ async function listForJob(jobId) {
       arrangement: arrangementFor({
         pickupName: m.pickup_name,
         order: m.order_method
-          ? { method: m.order_method, required_date: m.order_date, contact_name: m.order_contact }
+          ? { method: m.order_method, required_date: m.order_date,
+              required_asap: m.order_asap, contact_name: m.order_contact }
           : null,
       }),
     });
