@@ -53,8 +53,13 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
   const [form, setForm] = useState({
     email_to: group.supplier_email || '',
     required_date: tomorrow(),
-    // Only ever on a depot order, where nobody is standing waiting for it.
-    required_asap: false,
+    // Only ever on a depot order, where nobody is standing waiting for it —
+    // and on one of those it is the answer, so it is where the form opens.
+    // The alternative was tomorrow's date, which was a date nobody had chosen
+    // and nobody was waiting on, and a supplier who is given invented dates
+    // learns to read all of ours as decoration. "On a date" is one press away
+    // for the depot order that genuinely needs one.
+    required_asap: depot,
     deliver_to: job.site_address || '',
     // Only a delivery starts with the job's own contact on it. That is the
     // person meeting the truck, which is the point of the field there — and on
