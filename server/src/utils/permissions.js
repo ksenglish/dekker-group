@@ -9,6 +9,14 @@
 //
 // Admin passes every check by definition, so none of these need ticking for an
 // admin and ticking them changes nothing.
+//
+// Two keys have been retired: 'invoices' and 'reports.all'. Invoices, the PDF
+// Check inbox, Operating Costs, Fuel and every report are admin-only now —
+// what the business has been paid and what it spent is not a thing to hand
+// out one tick at a time. A tick box that cannot open a door is worse than no
+// tick box, so they are gone rather than left showing. Anything still stored
+// against a user under those names is ignored, and cleanPermissions drops it
+// the next time their account is saved.
 
 // The catalogue. `label` and `help` are what the Users page shows, so this list
 // is the single source of truth for both ends — add a key here and the checkbox
@@ -38,11 +46,6 @@ const PERMISSIONS = [
     help: 'See and edit other team members\u2019 timesheets, and log time against them.',
   },
   {
-    key: 'invoices',
-    label: 'Invoices',
-    help: 'Open the Invoices section and the PDF Check inbox.',
-  },
-  {
     key: 'leads',
     label: 'New Leads',
     help: 'Open the New Leads section and work the enquiries in it.',
@@ -53,11 +56,6 @@ const PERMISSIONS = [
     help: 'See what was paid for materials and what stock and tools are worth '
       + '— on a job’s Costs tab, in Stock, Tools and the Price List. '
       + 'Quantities are there either way.',
-  },
-  {
-    key: 'reports.all',
-    label: 'Whole-team reports',
-    help: 'Reports cover the whole team rather than only their own jobs and hours.',
   },
 ];
 

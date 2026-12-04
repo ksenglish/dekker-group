@@ -106,7 +106,10 @@ export default function StockPage() {
     <div className={styles.page}>
       <div className={styles.header}>
         <div>
-          <Link to="/reports" className={styles.backLink}>← Reports</Link>
+          {/* Stock sits under /reports by address only, and Reports itself is
+              admin-only — so for everybody else this led to a locked door.
+              They reach Stock from the dashboard, and go back the same way. */}
+          {admin && <Link to="/reports" className={styles.backLink}>← Reports</Link>}
           <h1 className={styles.title}>Stock</h1>
           <p className={styles.subtitle}>
             What we hold in the warehouse and in each van. Scanning moves it.

@@ -1,6 +1,5 @@
 const router = require('express').Router();
 const { authenticate, requireRole } = require('../middleware/auth');
-const { can } = require('../utils/permissions');
 const pool = require('../db/pool');
 const { buildPDF } = require('../utils/pdf');
 const { sendMail } = require('../utils/email');
@@ -9,11 +8,22 @@ const { forecast } = require('../services/forecast');
 const { costOfJobs } = require('../services/lineCost');
 
 router.use(authenticate);
-// subcontractor added explicitly — sales/operations already pass via
-// requireRole's office equivalence. Every endpoint below already scopes
-// non-admin raw roles to their own jobs/timesheets, so this just grants
-// subcontractors that same "my own stuff" view instead of a 403.
-router.use(requireRole('admin', 'office', 'subcontractor'));
+// Admin only, every report. Reports are the business looking at itself —
+// revenue, margin, hours, conversion, what each person brought in — and
+// nobody outside the people who run it needs to run one.
+//
+// This used to admit office and subcontractor as well, scoped by each
+// endpoint to their own jobs and their own hours. That scoping is still
+// written below and is now unreachable, which is deliberate: it is the
+// difference between shutting a door and demolishing the room behind it. If
+// a crew view is ever wanted back, it is this one line that decides.
+router.use(requireRole('admin'));
+
+// Whether this person sees the whole team or only their own work. Everyone who
+// gets past the gate above is an admin, so today it is always true — it is
+// named rather than inlined so the scoping below still reads as a decision
+// somebody made, not as a branch nobody can explain.
+const wholeTeam = req => req.user?.role === 'admin';
 
 // ── Job photos: what the crews photographed, by job type ─────────────────────
 //
@@ -266,7 +276,7 @@ router.delete('/marketing/costs/:id', requireRole('admin'), async (req, res) => 
 
 router.get('/revenue', async (req, res) => {
   try {
-    const isAdmin = can(req.user, 'reports.all');
+    const isAdmin = wholeTeam(req);
     const params = [];
     let userFilter = '';
     if (!isAdmin) {
@@ -293,7 +303,7 @@ router.get('/revenue', async (req, res) => {
 // Job stats by status — filtered to user's jobs for non-admin
 router.get('/jobs', async (req, res) => {
   try {
-    const isAdmin = can(req.user, 'reports.all');
+    const isAdmin = wholeTeam(req);
     const { from, to } = req.query;
     const conditions = [];
     const params = [];
@@ -335,7 +345,7 @@ router.get('/customers', async (req, res) => {
 // Tech hours summary — non-admin sees only their own
 router.get('/timesheets', async (req, res) => {
   try {
-    const isAdmin = can(req.user, 'reports.all');
+    const isAdmin = wholeTeam(req);
     const { from, to } = req.query;
     const params = [];
     let p = 1;
@@ -433,7 +443,7 @@ function fmtDay(d) {
 // Reporting on someone else takes the whole-team grant; everyone else is
 // pinned to themselves.
 function targetUserId(req) {
-  return can(req.user, 'reports.all') ? (req.query.user_id || req.body?.user_id || req.user.id) : req.user.id;
+  return wholeTeam(req) ? (req.query.user_id || req.body?.user_id || req.user.id) : req.user.id;
 }
 
 // Jobs that were in one team member's diary over a period, with where each
@@ -583,7 +593,7 @@ function salesStatusGroups(statuses) {
 
 router.get('/sales', async (req, res) => {
   const { from, to } = req.query;
-  const isAdmin = can(req.user, 'reports.all');
+  const isAdmin = wholeTeam(req);
   try {
     const { rows: settingsRows } = await pool.query(`SELECT value FROM settings WHERE key='job_statuses'`);
     const statuses = settingsRows[0]?.value || DEFAULT_STATUSES;

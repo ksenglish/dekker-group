@@ -1921,7 +1921,10 @@ export default function JobDetail() {
 
           {/* Tabs */}
           <div className={styles.tabs}>
-            {['details', 'photos', 'forms', 'notes', 'timesheets', 'schedule', 'line_items', 'costs', 'materials', 'tools', 'service_report', 'quotes', 'invoices'].map(t => (
+            {/* Invoices are admin-only, so the tab is too — a tab that opens
+                on an empty list and a failed request is worse than no tab. */}
+            {['details', 'photos', 'forms', 'notes', 'timesheets', 'schedule', 'line_items', 'costs', 'materials', 'tools', 'service_report', 'quotes',
+              ...(isAdmin(user?.role) ? ['invoices'] : [])].map(t => (
               <button key={t} className={`${styles.tab} ${activeTab === t ? styles.tabActive : ''}`} onClick={() => setActiveTab(t)}>
                 {TAB_LABELS[t] || t.charAt(0).toUpperCase() + t.slice(1)}
                 {t === 'notes' && job.notes?.length > 0 && <span className={styles.tabCount}>{job.notes.length}</span>}
@@ -2143,7 +2146,9 @@ export default function JobDetail() {
             </div>
           )}
 
-          {activeTab === 'invoices' && (
+          {/* The role check again, because ?tab=invoices reaches this without
+              going past the tab strip above. */}
+          {activeTab === 'invoices' && isAdmin(user?.role) && (
             <JobInvoicesTab jobId={id} lineItemCount={job.line_items?.length || 0}
               canInvoice={canAct(user?.role)} />
           )}

@@ -93,21 +93,25 @@ export default function CustomerDetail() {
           address_country:  data.address_country || 'New Zealand',
         });
         setContactSameAsName(!data.contact_name || data.contact_name === data.name);
+        // Invoices are admin-only, and this is a Promise.all: asking for them
+        // as anybody else is not a missing tab, it is notes, jobs and quotes
+        // all going with it. So only an admin asks.
+        const seesInvoices = isAdmin(user?.role);
         const [notesRes, jobsRes, quotesRes, invoicesRes] = await Promise.all([
           api.get(`/customers/${id}/notes`),
           api.get('/jobs', { params: { customer: id, limit: 100 } }),
           api.get('/quotes', { params: { customer: id } }),
-          api.get('/invoices', { params: { customer: id } }),
+          seesInvoices ? api.get('/invoices', { params: { customer: id } }) : null,
         ]);
         setNotes(notesRes.data || []);
         setJobs(jobsRes.data?.jobs || []);
         setQuotes(quotesRes.data || []);
-        setInvoices(invoicesRes.data || []);
+        setInvoices(invoicesRes?.data || []);
       } finally {
         setLoading(false);
       }
     })();
-  }, [id, reloadKey]);
+  }, [id, reloadKey, user?.role]);
 
   useEffect(() => {
     if (contactSameAsName) set('contact_name', form.name);
@@ -242,8 +246,8 @@ export default function CustomerDetail() {
     { key: 'notes',    label: 'Notes',    count: notes.length },
     { key: 'jobs',     label: 'Jobs',     count: jobs.length },
     { key: 'quotes',   label: 'Quotes',   count: quotes.length },
-    { key: 'invoices', label: 'Invoices', count: invoices.length },
-  ];
+    isAdmin(user?.role) && { key: 'invoices', label: 'Invoices', count: invoices.length },
+  ].filter(Boolean);
 
   async function openTemplates() {
     if (templates.length === 0) {

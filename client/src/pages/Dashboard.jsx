@@ -33,34 +33,41 @@ export default function Dashboard() {
     return 'Good evening';
   };
 
+  // What is owed is admin's to see, so the two invoice calls are only made by
+  // an admin. This is a Promise.all with one catch around the lot: before,
+  // anybody the invoices route refused lost the whole dashboard with them —
+  // no jobs, no quotes, no counts, just a greeting — because one 403 rejected
+  // the set. Nobody reported it, which is the worst kind of broken.
+  const seesMoney = isAdmin(user?.role);
+
   useEffect(() => {
     Promise.all([
       api.get('/jobs', { params: { limit: 5 } }),
       api.get('/jobs', { params: { status: 'scheduled', limit: 5 } }),
-      api.get('/invoices', { params: { status: 'overdue' } }),
+      seesMoney ? api.get('/invoices', { params: { status: 'overdue' } }) : null,
       api.get('/quotes', { params: { status: 'sent' } }),
-      api.get('/invoices', { params: { status: 'unpaid' } }),
-      api.get('/reports/activity').catch(() => ({ data: [] })),
+      seesMoney ? api.get('/invoices', { params: { status: 'unpaid' } }) : null,
+      seesMoney ? api.get('/reports/activity').catch(() => ({ data: [] })) : null,
     ]).then(([recent, scheduled, overdue, quotes, unpaid, act]) => {
-      setActivity(act.data || []);
+      setActivity(act?.data || []);
       setRecentJobs(recent.data.jobs || []);
       setUpcomingJobs(scheduled.data.jobs || []);
-      setOverdueInvoices(overdue.data || []);
+      setOverdueInvoices(overdue?.data || []);
       setPendingQuotes(quotes.data || []);
-      const overdueTotal = (overdue.data || []).reduce((s, i) => s + (i.total || 0), 0);
-      const unpaidTotal = (unpaid.data || []).reduce((s, i) => s + (i.total || 0), 0);
+      const overdueTotal = (overdue?.data || []).reduce((s, i) => s + (i.total || 0), 0);
+      const unpaidTotal = (unpaid?.data || []).reduce((s, i) => s + (i.total || 0), 0);
       const quotesTotal = (quotes.data || []).reduce((s, q) => s + (q.total || 0), 0);
       setStats({
         open: recent.data.total,
         scheduled: scheduled.data.total,
-        overdueCount: overdue.data?.length ?? 0,
+        overdueCount: overdue?.data?.length ?? 0,
         overdueTotal,
         unpaidTotal,
         quotesCount: quotes.data?.length ?? 0,
         quotesTotal,
       });
     }).catch(() => {});
-  }, []);
+  }, [seesMoney]);
 
   return (
     <div className={styles.page}>
@@ -92,10 +99,12 @@ export default function Dashboard() {
           <div className={styles.statSub}>{stats ? fmt(stats.quotesTotal) : ''}</div>
           <div className={styles.statLabel}>Pending Quotes</div>
         </Link>
-        <Link to="/invoices" className={styles.statCard}>
-          <div className={styles.statValue} style={{ color: '#16a34a' }}>{stats ? fmt(stats.unpaidTotal) : '…'}</div>
-          <div className={styles.statLabel}>Outstanding (incl. GST)</div>
-        </Link>
+        {seesMoney && (
+          <Link to="/invoices" className={styles.statCard}>
+            <div className={styles.statValue} style={{ color: '#16a34a' }}>{stats ? fmt(stats.unpaidTotal) : '…'}</div>
+            <div className={styles.statLabel}>Outstanding (incl. GST)</div>
+          </Link>
+        )}
         {(stats?.overdueCount > 0) && (
           <Link to="/invoices?status=overdue" className={`${styles.statCard} ${styles.statCardAlert}`}>
             <div className={styles.statValue} style={{ color: '#dc2626' }}>{stats.overdueCount}</div>

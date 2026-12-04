@@ -9,6 +9,15 @@ const linePlacement = require('../services/linePlacement');
 const { looksLikeAProduct } = require('../services/priceListIntake');
 
 router.use(authenticate);
+// Admin only, the whole section. This is Operating Costs: the power bill, the
+// accountant, the insurance — what it costs to keep the doors open rather than
+// what any one job cost. Several routes below were already admin; the reads
+// were not, and the reads are the part that tells you what the business spends.
+//
+// /suppliers goes behind it too. The only screen outside this section that
+// asks for it is a job's Costs tab, where the form it feeds is admin-only
+// anyway, so nobody loses a field they could have used.
+router.use(requireRole('admin'));
 
 // The supplier names already in use, for a form to offer rather than have one
 // retyped a third way. Shared by the Costs tab and the Invoice Inbox.

@@ -50,10 +50,14 @@ export default function JobCosts({ jobId, user, readonly, onBillCosts }) {
   useEffect(() => { load(); }, [jobId]);
 
   // The names already in use, so a supplier gets picked rather than typed a
-  // third way. A failure here just means no suggestions.
+  // third way. Only asked for by somebody who can type into the field it
+  // fills: the list lives in Operating Costs, which is admin-only, and there
+  // is nothing to suggest to a reader. A failure here just means no
+  // suggestions.
   useEffect(() => {
+    if (!canEdit) return;
     api.get('/costs/suppliers').then(r => setSuppliers(r.data || [])).catch(() => {});
-  }, []);
+  }, [canEdit]);
 
   useEffect(() => () => {
     Object.values(docUrls.current).forEach(URL.revokeObjectURL);

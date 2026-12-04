@@ -13,6 +13,18 @@ const { DEFAULT_MARKUP, sellFrom } = require('../services/costsToPriceList');
 const { looksLikeAProduct } = require('../services/priceListIntake');
 const linePlacement = require('../services/linePlacement');
 
+// Admin only, the whole inbox. What is sitting in PDF Check is every supplier
+// invoice that has arrived and not yet been filed — what we are being charged,
+// before anybody has decided which job wears it. The individual routes below
+// keep their own `authenticate` / `authenticateAutomation`, which is harmless
+// repetition; this is the gate.
+//
+// authenticateAutomation rather than authenticate, because the Gmail processor
+// posts into this router with the API key and has no bearer token. It arrives
+// here as the Automation user, whose role is admin, so it passes the check
+// below on its own merits rather than by an exception carved around it.
+router.use(authenticateAutomation, requireRole('admin'));
+
 // Count unmatched (for sidebar badge)
 router.get('/count', authenticate, async (req, res) => {
   try {

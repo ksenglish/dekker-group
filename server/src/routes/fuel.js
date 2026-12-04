@@ -44,9 +44,13 @@ router.post('/receipt', authenticateAutomation, async (req, res) => {
   }
 });
 
-// Everything below is somebody looking at the figures.
+// Everything below is somebody looking at the figures. Admin only: the fuel
+// report is spending, and it is also a record of who filled up where and when,
+// which is nobody's business but the people who run the place. The receipt
+// poster above keeps its API key and is untouched — a docket still files
+// itself whoever is looking.
 router.use(authenticate);
-router.use(requireRole('admin', 'office'));
+router.use(requireRole('admin'));
 
 // ── The report ───────────────────────────────────────────────────────────────
 

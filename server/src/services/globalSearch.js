@@ -140,7 +140,10 @@ async function search(rawQuery, user) {
         LIMIT $2`,
       [like, LIMIT, allQuotes, mine, num, q.text.length >= 2]
     ),
-    can(user, 'invoices')
+    // Invoices are admin-only now, so searching them is too — otherwise a
+    // customer's balance leaks out of a search box after the section it lives
+    // in has been shut.
+    user?.role === 'admin'
       ? pool.query(
         `SELECT i.id, i.invoice_number, i.status, i.total, i.due_date,
                 c.name AS customer_name

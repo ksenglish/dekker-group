@@ -1,16 +1,18 @@
 const express = require('express');
 const router = express.Router();
 const c = require('../controllers/invoiceController');
-const { authenticate } = require('../middleware/auth');
-const { requirePermission } = require('../utils/permissions');
+const { authenticate, requireRole } = require('../middleware/auth');
 const xero = require('../utils/xero');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
 
 router.use(authenticate);
-// Raw roles only — sales/operations must NOT get in via the sales/operations
-// -> office equivalence that requireRole applies. They get in one at a time
-// instead, by being ticked for Invoices on the Users page.
-router.use(requirePermission('invoices', 'admin', 'office'));
+// Admin only. This was office plus a tick box, which let the section be opened
+// for one person at a time; it is now shut to everybody else outright. An
+// invoice is what a customer has been billed and what they still owe, and that
+// is not a thing to be handed round. requireRole('admin') is deliberate rather
+// than requireRole('admin', 'office'): 'office' would also let sales and
+// operations through, because requireRole normalises both to it.
+router.use(requireRole('admin'));
 
 router.get('/', c.list);
 router.get('/:id', c.get);
