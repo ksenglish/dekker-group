@@ -56,8 +56,13 @@ export default function OrderModal({ jobId, job, team = [], method, group, mater
     // Only ever on a depot order, where nobody is standing waiting for it.
     required_asap: false,
     deliver_to: job.site_address || '',
-    contact_name: depot ? '' : (job.contact_name || ''),
-    contact_phone: depot ? '' : (job.contact_phone || ''),
+    // Only a delivery starts with the job's own contact on it. That is the
+    // person meeting the truck, which is the point of the field there — and on
+    // the other two it is the wrong person entirely. A depot order is the
+    // office's; a collection is whoever is driving in to the trade desk, and
+    // filling the customer's name in told the branch to expect the homeowner.
+    contact_name: collect || depot ? '' : (job.contact_name || ''),
+    contact_phone: collect || depot ? '' : (job.contact_phone || ''),
     instructions: '',
   });
   const [preview, setPreview] = useState(null);

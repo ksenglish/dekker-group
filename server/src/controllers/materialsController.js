@@ -486,8 +486,14 @@ function orderEmail({ job, order, lines, theme }) {
     // it teaches the supplier that our dates are decoration.
     [collect ? 'Collection date' : 'Delivery date',
       order.required_asap ? 'As soon as possible' : fmtDate(order.required_date)],
-    collect ? null : ['Deliver to', order.deliver_to],
-    [collect ? 'Collecting' : 'Site contact',
+    // Where it goes, and only where it goes. A collection goes nowhere — they
+    // hold it at the branch. A depot order goes to our own yard, which is why
+    // this says "Send it to" there rather than labelling our address as a
+    // delivery address. The customer's address appears on neither: a supplier
+    // handing a pallet over a trade counter has no business knowing whose
+    // house it is going to, and the job number is the reference for all three.
+    collect ? null : [depot ? 'Send it to' : 'Deliver to', order.deliver_to],
+    [collect ? 'Collecting' : depot ? 'Who to ask for' : 'Site contact',
       [order.contact_name, order.contact_phone].filter(Boolean).join(' · ')],
     ['Account', theme?.accountRef || null],
   ].filter(r => r && r[1]);
@@ -529,7 +535,14 @@ function orderEmail({ job, order, lines, theme }) {
     `Please reply to confirm${collect ? ' when this is ready to collect' : depot ? ' the order' : ' the delivery'}. Thank you.`,
   ].filter(v => v !== undefined).join('\n');
 
-  const subject = `${title} — ${label}${job.site_address ? ` — ${String(job.site_address).split(',')[0]}` : ''}`;
+  // The job number is the order number, and on a collection or an order into
+  // our own yard it is the whole reference. The customer's street used to ride
+  // along in the subject of all three — handy for a driver who has to find the
+  // place, and nobody else's business. A delivery is the one that has to find
+  // the place.
+  const street = !collect && !depot && job.site_address
+    ? ` — ${String(job.site_address).split(',')[0]}` : '';
+  const subject = `${title} — ${label}${street}`;
   return { subject, html, text };
 }
 
@@ -593,9 +606,27 @@ async function createOrder(req, res) {
        // Asked for as soon as possible, so there is no date to keep — and the
        // table refuses a row that claims both.
        asap ? null : (required_date || null),
-       method === 'delivery' ? (deliver_to?.trim() || job.site_address || null) : null,
-       contact_name?.trim() || job.job_contact || null,
-       contact_phone?.trim() || job.job_contact_mobile || job.job_contact_phone || null,
+       // A delivery goes to site; an order into our own yard goes to the yard,
+       // and until now that address was thrown away here — so the preview on
+       // screen showed the depot and the email that actually went out had no
+       // address on it at all. A collection goes nowhere: they hold it.
+       //
+       // Deliberately never falls back to the job's site address on a depot
+       // order. If the yard is not known, saying nothing beats telling a
+       // supplier to deliver our stock to the customer's house.
+       method === 'delivery' ? (deliver_to?.trim() || job.site_address || null)
+         : method === 'depot' ? (deliver_to?.trim() || null)
+           : null,
+       // Only a delivery falls back to the job's own contact, because only a
+       // delivery is about somebody meeting a truck at the customer's place.
+       // Left blank on the other two it used to quietly become the customer:
+       // a branch told to expect the homeowner at the trade counter, and a
+       // depot order carrying the homeowner's mobile for a supplier to ring
+       // about our own stock.
+       contact_name?.trim() || (method === 'delivery' ? job.job_contact : null) || null,
+       contact_phone?.trim()
+         || (method === 'delivery' ? job.job_contact_mobile || job.job_contact_phone : null)
+         || null,
        instructions?.trim() || null, to, asap]
     );
     for (const [i, l] of lines.entries()) {
@@ -700,13 +731,21 @@ async function previewOrder(req, res) {
     const lines = await orderLines(req.params.id, ids);
     const type = await findJobType(job.type);
     const theme = type?.theme_id ? await getThemeById(type.theme_id) : await getDefaultTheme();
+    const method = ['collect', 'depot'].includes(req.body?.method) ? req.body.method : 'delivery';
     const order = {
-      method: ['collect', 'depot'].includes(req.body?.method) ? req.body.method : 'delivery',
+      method,
       required_date: req.body?.required_date || null,
-      required_asap: req.body?.method === 'depot' && req.body?.required_asap === true,
-      deliver_to: req.body?.deliver_to || job.site_address || '',
-      contact_name: req.body?.contact_name || job.job_contact || '',
-      contact_phone: req.body?.contact_phone || job.job_contact_mobile || job.job_contact_phone || '',
+      required_asap: method === 'depot' && req.body?.required_asap === true,
+      // The same rules the save follows, so the preview cannot promise the
+      // supplier something the email then leaves out — or show the customer's
+      // name and street on an order that is deliberately not carrying them.
+      // A delivery is the only one that falls back to the job.
+      deliver_to: method === 'delivery' ? (req.body?.deliver_to || job.site_address || '')
+        : method === 'depot' ? (req.body?.deliver_to || '') : '',
+      contact_name: req.body?.contact_name
+        || (method === 'delivery' ? job.job_contact || '' : ''),
+      contact_phone: req.body?.contact_phone
+        || (method === 'delivery' ? job.job_contact_mobile || job.job_contact_phone || '' : ''),
       instructions: req.body?.instructions || '',
       reference: 'MO-preview',
     };

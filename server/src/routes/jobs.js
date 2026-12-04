@@ -37,6 +37,13 @@ router.get('/by-number/:number', authenticateAutomation, async (req, res) => {
 // Automation: post cost items + PDF to a job (accepts X-API-Key or user JWT).
 // Must be declared before router.use(authenticate) so the global middleware
 // doesn't block API-key requests before authenticateAutomation can check them.
+//
+// Deliberately NOT admin-only, unlike the edit and delete below. This is how a
+// receipt gets onto a job at all: the Gmail processor posts emailed invoices
+// with the key, and a tech standing at a trade counter photographs the docket
+// on the Costs tab. Recording what we paid is not the same act as changing or
+// erasing the figure afterwards, and shutting this would have left paper
+// receipts with nowhere to go but somebody's glovebox.
 router.post('/:id/costs', authenticateAutomation, async (req, res) => {
   const { items, document_base64, mime_type, gst_treatment,
           invoice_number, invoice_date, document_type,
@@ -786,7 +793,12 @@ router.get('/:id/costs', async (req, res) => {
 });
 
 
-router.delete('/:id/costs/:costId', async (req, res) => {
+// Admin only, like the edit above it. Both change the numbers a job's margin
+// is worked out from, and deleting a cost line is the more final of the two:
+// there is nothing on the screen that puts it back, and nothing anywhere that
+// says it was ever there. Anybody signed in could do it, which was a wider
+// hole than the one that stopped them reading the figure in the first place.
+router.delete('/:id/costs/:costId', requireRole('admin'), async (req, res) => {
   try {
     await pool.query('DELETE FROM job_costs WHERE id=$1 AND job_id=$2', [req.params.costId, req.params.id]);
     res.json({ message: 'Deleted' });
