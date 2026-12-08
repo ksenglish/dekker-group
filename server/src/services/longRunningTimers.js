@@ -13,6 +13,20 @@
 //
 // Once per person per evening. A timer left running over a long weekend is
 // asked about each night rather than once and then forgotten.
+//
+// Two things it is deliberately not about, because being asked about either
+// teaches people to ignore the email — and an ignored nudge is worse than no
+// nudge, since the twenty-six-hour Monday comes back and nobody reads the
+// warning that was there:
+//
+//   Office work. Somebody writing quotes at ten at night with the clock
+//   running on the job they are quoting has not forgotten anything. Which
+//   rates count is a tick per rate in Settings → Billing Rates rather than a
+//   list of names in here, because the rates are the business's to name.
+//
+//   A timer that has only just been started. At 7pm or later, starting a
+//   timer is a statement that you are working now. Being told six minutes
+//   later that it "is still running" is the app not listening.
 const pool = require('../db/pool');
 const { sendMail } = require('../utils/email');
 
@@ -51,24 +65,57 @@ function runningFor(startedAt, now = Date.now()) {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
+// Which rates are not chased. A rate is chased unless somebody has said
+// otherwise, so a rate added next year and never thought about behaves like
+// labour — the safe way round, since the cost of chasing office work is an
+// email somebody shrugs at and the cost of not chasing labour is the office
+// rewriting a day they were not there for.
+//
+// A rates list we cannot read is not allowed to silence the whole thing: it
+// comes back empty, which chases everything, which is what it did before this
+// existed.
+async function unchasedRates() {
+  try {
+    const { rows } = await pool.query(`SELECT value FROM settings WHERE key='billing_rates'`);
+    const rates = Array.isArray(rows[0]?.value) ? rows[0].value : [];
+    return new Set(rates.filter(r => r?.chase_timer === false).map(r => r.id));
+  } catch (err) {
+    console.error('[timer nudge] could not read billing rates:', err.message);
+    return new Set();
+  }
+}
+
+// A timer somebody started this evening, knowing the time. Not a forgotten
+// one, and the only reason this is "today's date and the hour" rather than
+// "less than an hour old" is the morning after: a timer started at 10pm and
+// still going at 7pm the next day has been forgotten, and by then it did not
+// start today.
+function startedThisEvening(startedAt, now) {
+  return localDate(startedAt) === localDate(now) && localHour(startedAt) >= SEND_HOUR;
+}
+
 // Everyone with a timer still going who has not been asked about it today.
-async function findRunning(today = localDate()) {
-  const { rows } = await pool.query(
-    `SELECT t.user_id, t.job_id, t.started_at, t.billing_rate_id,
-            u.name AS user_name, u.email AS user_email,
-            j.job_number, j.external_ref,
-            c.name AS customer_name
-       FROM active_timers t
-       JOIN users u ON u.id = t.user_id
-       JOIN jobs j ON j.id = t.job_id
-       LEFT JOIN customers c ON c.id = j.customer_id
-      WHERE u.is_active
-        AND u.email IS NOT NULL AND u.email <> ''
-        AND (t.last_warned_on IS NULL OR t.last_warned_on <> $1::date)
-      ORDER BY t.started_at`,
-    [today]
-  );
-  return rows;
+async function findRunning(today = localDate(), now = new Date()) {
+  const [{ rows }, unchased] = await Promise.all([
+    pool.query(
+      `SELECT t.user_id, t.job_id, t.started_at, t.billing_rate_id,
+              u.name AS user_name, u.email AS user_email,
+              j.job_number, j.external_ref,
+              c.name AS customer_name
+         FROM active_timers t
+         JOIN users u ON u.id = t.user_id
+         JOIN jobs j ON j.id = t.job_id
+         LEFT JOIN customers c ON c.id = j.customer_id
+        WHERE u.is_active
+          AND u.email IS NOT NULL AND u.email <> ''
+          AND (t.last_warned_on IS NULL OR t.last_warned_on <> $1::date)
+        ORDER BY t.started_at`,
+      [today]
+    ),
+    unchasedRates(),
+  ]);
+  return rows.filter(r =>
+    !unchased.has(r.billing_rate_id) && !startedThisEvening(r.started_at, now));
 }
 
 // Marked whether or not the email got out.
@@ -118,7 +165,10 @@ function nudgeEmail(row, now = Date.now()) {
 
 async function runTimerNudge(now = new Date()) {
   const today = localDate(now);
-  const running = await findRunning(today);
+  // Only the ones being chased are marked. A timer skipped tonight — office
+  // work, or started a moment ago — has not been asked about, so tomorrow
+  // evening it is judged fresh rather than treated as already answered.
+  const running = await findRunning(today, now);
   const sent = [];
   const failed = [];
   for (const row of running) {

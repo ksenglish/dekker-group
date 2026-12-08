@@ -977,6 +977,17 @@ function BillingRatesTab() {
     setSaved(false);
   }
 
+  // Whether a timer left running on this rate is chased in the evening. On
+  // for everything unless somebody says otherwise, because the thing being
+  // caught is a tech who left the clock going on site — which becomes hours
+  // the office has to rewrite for a day they were not there for. Office work
+  // at nine at night is somebody working late, and telling them so is how an
+  // email stops being read.
+  function setChaseTimer(id, chase) {
+    setRates(rs => rs.map(r => r.id === id ? { ...r, chase_timer: chase } : r));
+    setSaved(false);
+  }
+
   function addRate() {
     setRates(rs => [...rs, { id: newRateId(), label: '', rate: 0 }]);
     setSaved(false);
@@ -1016,9 +1027,20 @@ function BillingRatesTab() {
             somebody belongs on their job, and hours against nothing are hours
             nobody can bill or check. Tick it for travel, yard time and leave.
           </p>
+          <p style={{ fontSize: 13, color: 'var(--color-text-muted)', marginBottom: 20 }}>
+            A timer still running at 7pm is emailed to whoever left it going, so
+            a day on site gets fixed while they remember it rather than by the
+            office the next morning. Tick <strong>Skip the 7pm timer
+            email</strong> on the office rates — somebody writing quotes at nine
+            at night has not forgotten anything, and an email they learn to
+            ignore is one they will also ignore the night it matters.
+          </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {rates.map(r => (
-              <div key={r.id} style={{ display: 'grid', gridTemplateColumns: '1fr 160px 1fr 32px', alignItems: 'center', gap: 16, padding: '12px 16px', background: '#f8fafc', borderRadius: 8 }}>
+              // The last column carries two tick boxes now rather than one, so
+              // it gets a floor: below about 200px their labels wrap to four
+              // lines each and every rate becomes a tall grey slab.
+              <div key={r.id} style={{ display: 'grid', gridTemplateColumns: '1fr 150px minmax(200px, 1fr) 32px', alignItems: 'center', gap: 16, padding: '12px 16px', background: '#f8fafc', borderRadius: 8 }}>
                 <input
                   value={r.label}
                   onChange={e => setLabel(r.id, e.target.value)}
@@ -1045,6 +1067,14 @@ function BillingRatesTab() {
                       onChange={e => setNeedsJob(r.id, e.target.checked ? false : undefined)}
                     />
                     Can be logged without a job
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', marginTop: 4 }}>
+                    <input
+                      type="checkbox"
+                      checked={r.chase_timer === false}
+                      onChange={e => setChaseTimer(r.id, e.target.checked ? false : undefined)}
+                    />
+                    Skip the 7pm timer email
                   </label>
                 </div>
                 <button onClick={() => deleteRate(r.id)} title="Delete rate" style={{

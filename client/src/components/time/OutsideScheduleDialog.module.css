@@ -37,9 +37,27 @@
    explanation nobody reads twice. */
 .reason { display: block; margin: 0 0 14px; }
 .reasonLabel {
-  display: block; margin-bottom: 6px;
+  display: block; margin-bottom: 8px;
   font-size: 13px; font-weight: 600; color: var(--color-text);
 }
+
+/* The handful of answers, wrapped rather than scrolled: a row that slides
+   sideways hides the option somebody wanted, and on a phone they will take
+   the first one they can see over the right one they cannot. */
+.picks {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;
+}
+.pick {
+  padding: 8px 11px; border-radius: 999px; cursor: pointer;
+  font-family: inherit; font-size: 13px; line-height: 1.3; font-weight: 500;
+  text-align: left; color: var(--color-text);
+  background: var(--color-surface); border: 1px solid var(--color-border);
+}
+.pick:hover:not(:disabled) { background: var(--color-bg); border-color: #cbd5e1; }
+.pickOn, .pickOn:hover:not(:disabled) {
+  background: #fffbeb; border-color: #b45309; color: #92400e; font-weight: 600;
+}
+.pick:disabled { opacity: 0.6; cursor: not-allowed; }
 .reasonLabel em {
   font-style: normal; font-weight: 600; color: #b45309;
 }
