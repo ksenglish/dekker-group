@@ -564,6 +564,67 @@ router.put('/timesheet-grace', authenticate, requireRole('admin', 'office'), asy
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// ── What a month is supposed to be worth ────────────────────────────────────
+//
+// Two figures, both monthly and both excluding GST. Budget is the month that
+// has to be covered — wages, the yard, the vans, the accountant. Target is the
+// month worth having. They are what turns a number on the diary into an
+// answer: $74,255 booked means nothing until somebody says what $74,255 was
+// meant to be.
+//
+// Deliberately one pair rather than a figure per month. A budget that has to
+// be filled in twelve times is one nobody fills in, and a business that wants
+// December to read differently from February can say so when that is a real
+// problem rather than now.
+//
+// Admin only, both ways. What the business has to earn to stay open is the
+// same class of fact as what it has been paid.
+const NO_TARGETS = { budget_cents: null, target_cents: null };
+
+function readTargets(value) {
+  const whole = n => (Number.isFinite(n) && n > 0 ? Math.round(n) : null);
+  return {
+    budget_cents: whole(Number(value?.budget_cents)),
+    target_cents: whole(Number(value?.target_cents)),
+  };
+}
+
+router.get('/revenue-targets', authenticate, requireRole('admin'), async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT value FROM settings WHERE key = 'revenue_targets'`);
+    res.json(rows[0]?.value ? readTargets(rows[0].value) : NO_TARGETS);
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/revenue-targets', authenticate, requireRole('admin'), async (req, res) => {
+  const next = readTargets(req.body);
+  // Either both or neither. One on its own cannot colour anything — a target
+  // with no budget has no red, a budget with no target has no green — and a
+  // half-set pair would quietly show the diary as amber all year.
+  const set = [next.budget_cents, next.target_cents].filter(v => v != null).length;
+  if (set === 1) {
+    return res.status(400).json({
+      error: 'Set both the budget and the target, or clear both. One on its own'
+        + ' cannot tell a good month from a bad one.',
+    });
+  }
+  if (set === 2 && next.target_cents < next.budget_cents) {
+    return res.status(400).json({
+      error: 'The target is what a good month looks like, so it has to be at'
+        + ' least the budget — the month that merely has to be covered.',
+    });
+  }
+  try {
+    await pool.query(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('revenue_targets', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+      [JSON.stringify(next)]
+    );
+    res.json(next);
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
 // The rates this person may log time against — which is not the same list as
 // the one above. That one is the configuration and belongs to whoever sets
 // the rates up; this one is what a picker should offer, and offering an

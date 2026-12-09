@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -9,6 +9,7 @@ import { toLocalDateStr } from '../../lib/date';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { isAdmin, canAct } from '../../lib/permissions';
+import { lightFor, prorate, LIGHT_COLOURS, LIGHT_WORDS } from '../../lib/revenueLight';
 import AssignModal from './AssignModal';
 import AddNoteModal from './AddNoteModal';
 import DayColumnsView from './DayColumnsView';
@@ -36,6 +37,10 @@ const MAX_LIGHTEN = 0.72;
 // Month-view bug fix history in this file's git log for why that matters here)
 const NOTES_WINDOW_PAST_DAYS = 60;
 const NOTES_WINDOW_FUTURE_DAYS = 180;
+
+const money = cents => (cents / 100).toLocaleString('en-NZ', {
+  style: 'currency', currency: 'NZD', minimumFractionDigits: 0, maximumFractionDigits: 0,
+});
 
 // Mix a hex colour toward white by `amt` (0 = unchanged, 1 = white)
 function lightenHex(hex, amt) {
@@ -118,6 +123,17 @@ export default function SchedulePage() {
     const saved = localStorage.getItem(dateKey);
     return saved ? new Date(`${saved}T00:00:00`) : new Date();
   });
+  // ── What the diary on screen is worth ─────────────────────────────────
+  // Admin only. Not a permission that can be ticked on: what the business is
+  // booked to earn is the same class of fact as what it has been paid, and
+  // the reports it comes from are admin's already.
+  const seesRevenue = isAdmin(user?.role);
+  const [targets, setTargets] = useState(null);
+  const [booked, setBooked] = useState(null);
+  // The period FullCalendar is showing — its real month or week, not the
+  // padded grid, so a December that borders on November is still December.
+  const [calRange, setCalRange] = useState(null);
+
   // FullCalendar only reads initialView/initialDate once, at mount
   const initialCalView = useRef(localStorage.getItem(viewKey) === 'timeGridWeek' ? 'timeGridWeek' : 'dayGridMonth').current;
   const initialCalDate = useRef(localStorage.getItem(dateKey) || undefined).current;
@@ -187,6 +203,15 @@ export default function SchedulePage() {
   // FullCalendar's own Month/Week navigation — save its view type and date
   // whenever they change, so returning to Month/Week later picks up here too
   function handleDatesSet(info) {
+    // Recorded even while Day view is up: FullCalendar is only hidden, not
+    // unmounted, and coming back to Month needs the range it already had.
+    const from = new Date(info.view.currentStart);
+    const to = new Date(info.view.currentEnd);
+    to.setDate(to.getDate() - 1); // currentEnd is exclusive
+    setCalRange({
+      from, to,
+      label: info.view.type === 'timeGridWeek' ? 'this week' : 'this month',
+    });
     if (isDayView) return;
     localStorage.setItem(viewKey, info.view.type);
     localStorage.setItem(dateKey, toDateStr(info.view.currentStart));
@@ -216,6 +241,49 @@ export default function SchedulePage() {
   }
 
   useEffect(() => { loadSchedules(); loadNotes(); }, []);
+
+  // Day view is a flag over the top of FullCalendar rather than one of its
+  // own views, so the day on screen comes from dayDate and everything else
+  // from whatever FullCalendar last told us.
+  const period = useMemo(() => {
+    if (isDayView) {
+      const d = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate());
+      return { from: d, to: d, label: 'this day' };
+    }
+    if (!calRange) return null;
+    return calRange;
+  }, [isDayView, dayDate, calRange]);
+
+  useEffect(() => {
+    if (!seesRevenue) return;
+    api.get('/settings/revenue-targets').then(r => setTargets(r.data)).catch(() => {});
+  }, [seesRevenue]);
+
+  // The same arithmetic the Forecast report runs, over the dates on screen —
+  // asked of the server rather than added up from the appointments here,
+  // because a job's price is spread across every day it is booked, including
+  // days off this screen. Two days of a five-day job are worth two fifths of
+  // it whether or not the other three are in view.
+  const periodKey = period ? toDateStr(period.from) + ':' + toDateStr(period.to) : '';
+
+  useEffect(() => {
+    if (!seesRevenue || !periodKey) { setBooked(null); return; }
+    let live = true;
+    const [from, to] = periodKey.split(':');
+    api.get('/reports/forecast', { params: { from, to, group: 'day' } })
+      .then(r => { if (live) setBooked(r.data?.totals || null); })
+      .catch(() => { if (live) setBooked(null); });
+    return () => { live = false; };
+  }, [seesRevenue, periodKey]);
+
+  // A monthly budget judging a Tuesday has to be cut down to a Tuesday first.
+  const hasTargets = targets?.budget_cents > 0 && targets?.target_cents > 0;
+  const against = useMemo(() => {
+    if (!period || !booked) return null;
+    const budget = prorate(targets?.budget_cents, period.from, period.to);
+    const target = prorate(targets?.target_cents, period.from, period.to);
+    return { budget, target, light: lightFor(booked.revenue_cents, budget, target) };
+  }, [period, booked, targets]);
 
   // Diary filter — a person (and their appointments/notes) shows under a diary
   // if that diary is ticked for them in Users admin
@@ -474,6 +542,62 @@ export default function SchedulePage() {
                 onClick={() => setFilterDiary(d)}
               >{DIARY_LABEL[d]}</button>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* What the diary on screen is worth, and whether that is enough.
+          Admin only, and it sits above the calendar rather than inside it so
+          the answer is the first thing read and does not move as the month
+          is scrolled. */}
+      {seesRevenue && booked && period && (
+        <div
+          className={styles.revenue}
+          style={against?.light ? {
+            background: LIGHT_COLOURS[against.light].background,
+            borderColor: LIGHT_COLOURS[against.light].border,
+          } : undefined}
+        >
+          <div className={styles.revenueFig}>
+            <span>Booked {period.label}</span>
+            <strong style={against?.light ? { color: LIGHT_COLOURS[against.light].text } : undefined}>
+              {money(booked.revenue_cents)}
+            </strong>
+            <em>excl. GST</em>
+          </div>
+
+          {against?.light ? (
+            <>
+              <span
+                className={styles.revenueVerdict}
+                style={{
+                  borderColor: LIGHT_COLOURS[against.light].border,
+                  color: LIGHT_COLOURS[against.light].text,
+                }}
+              >
+                {LIGHT_WORDS[against.light]}
+              </span>
+              <div className={styles.revenueAgainst}>
+                <span>Budget {money(against.budget)}</span>
+                <span>Target {money(against.target)}</span>
+                {period.label !== 'this month' && <em>this period&rsquo;s share of the month</em>}
+              </div>
+            </>
+          ) : hasTargets ? (
+            // A weekend, or a week of them. The budget is built around Monday
+            // to Friday, so there is nothing here to be behind.
+            <span className={styles.revenueNone}>
+              No budget falls on {period.label === 'this day' ? 'this day' : 'these days'}
+            </span>
+          ) : (
+            <Link to="/reports/forecast" className={styles.revenueSet}>
+              Set a monthly budget and target to colour this
+            </Link>
+          )}
+
+          <div className={styles.revenueJobs}>
+            {booked.jobs} {booked.jobs === 1 ? 'job' : 'jobs'} &middot; {booked.days}{' '}
+            {booked.days === 1 ? 'day' : 'days'} booked
           </div>
         </div>
       )}

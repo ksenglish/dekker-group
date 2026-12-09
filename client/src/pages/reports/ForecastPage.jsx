@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
+import { lightFor, LIGHT_COLOURS, LIGHT_WORDS } from '../../lib/revenueLight';
 import styles from './Reports.module.css';
 import own from './Forecast.module.css';
+import TargetsPanel from './TargetsPanel';
 
 // What the diary is worth.
 //
@@ -37,6 +39,16 @@ function windowFor(span) {
   const today = new Date();
   const start = new Date(today);
   const end = new Date(today);
+  // The month we are standing in, whole — the 1st to the 31st, not the next
+  // thirty days. Every other period here runs forward from today because a
+  // forecast is about what is coming; this one is the month being worked, and
+  // the days already behind us are most of what says whether it is a good one.
+  if (span === 'this') {
+    return {
+      from: toLocalDateStr(new Date(today.getFullYear(), today.getMonth(), 1)),
+      to: toLocalDateStr(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
+    };
+  }
   if (span === 'month') { end.setMonth(end.getMonth() + 1); }
   else if (span === 'quarter') { end.setMonth(end.getMonth() + 3); }
   else if (span === 'year') { end.setMonth(end.getMonth() + 12); }
@@ -45,6 +57,7 @@ function windowFor(span) {
 }
 
 const SPANS = [
+  { value: 'this', label: 'This month' },
   { value: 'month', label: 'Next month' },
   { value: 'quarter', label: 'Next 3 months' },
   { value: 'year', label: 'Next 12 months' },
@@ -61,6 +74,13 @@ export default function ForecastPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [targets, setTargets] = useState(null);
+
+  useEffect(() => {
+    api.get('/settings/revenue-targets')
+      .then(r => setTargets(r.data))
+      .catch(() => setTargets(null));
+  }, []);
 
   // Moving the period moves the dates; picking Date range leaves them alone so
   // whatever was typed stays typed.
@@ -88,6 +108,15 @@ export default function ForecastPage() {
     () => Math.max(1, ...rows.map(r => r.revenue_cents)),
     [rows]);
   const showsCost = !!data?.shows_cost;
+
+  // Only the month rows are judged. A week or a day here is a slice of a month
+  // whose own budget is a fifth of something, and a column of mostly-red days
+  // would say nothing except that a day is not a month — which is why the
+  // Schedule, where a day genuinely is the thing being looked at, pro-rates
+  // instead. Here the whole month either made it or did not.
+  const monthLight = row => (group === 'month'
+    ? lightFor(row.revenue_cents, targets?.budget_cents, targets?.target_cents)
+    : null);
 
   return (
     <div className={styles.page}>
@@ -132,6 +161,8 @@ export default function ForecastPage() {
 
       {error && <div className={styles.card}><p className={own.note}>{error}</p></div>}
       {loading && !data && <div className={styles.card}><p className={own.note}>Loading…</p></div>}
+
+      <TargetsPanel targets={targets} onSaved={setTargets} />
 
       {data && (
         <>
@@ -189,7 +220,20 @@ export default function ForecastPage() {
               <p className={own.note}>Nothing booked in the diary for this period.</p>
             ) : rows.map(r => (
               <div key={r.key} className={showsCost ? `${own.row} ${own.rowCost}` : own.row}>
-                <div className={own.label}>{r.label}</div>
+                <div className={own.label}>
+                  {r.label}
+                  {monthLight(r) && (
+                    <span className={own.light}
+                      title={`${LIGHT_WORDS[monthLight(r)]} — budget ${money(targets.budget_cents)}, target ${money(targets.target_cents)}`}
+                      style={{
+                        background: LIGHT_COLOURS[monthLight(r)].background,
+                        borderColor: LIGHT_COLOURS[monthLight(r)].border,
+                        color: LIGHT_COLOURS[monthLight(r)].text,
+                      }}>
+                      {LIGHT_WORDS[monthLight(r)]}
+                    </span>
+                  )}
+                </div>
                 <div className={own.num}><strong>{money(r.revenue_cents)}</strong></div>
                 {showsCost && <div className={own.num}>{money(r.cost_cents)}</div>}
                 {showsCost && (
