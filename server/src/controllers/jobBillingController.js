@@ -2,6 +2,7 @@ const pool = require('../db/pool');
 const { seesCosts } = require('../utils/money');
 const { findJobType } = require('../services/jobTypes');
 const { getDefaultTheme } = require('../utils/documentThemes');
+const { withoutCost, costedSummary } = require('../services/lineCost');
 
 // Turning a job's costs and hours into things you can charge for, and turning
 // the resulting line items into an invoice.
@@ -155,9 +156,20 @@ async function addToLineItems(req, res) {
         if (!cost) continue;
         const qty = parseFloat(cost.quantity) || 1;
         const unit = sellPriceFromCost(cost.unit_price, sel);
+        // The docket's own figure is the cost of this line, and it goes on the
+        // line rather than being left to be typed in again. The sell price was
+        // just worked out from it — a markup on a cost is a statement about
+        // what the cost is — so a job billed from dockets had every line of it
+        // reading as uncosted and a margin block saying 100% against a pile of
+        // supplier invoices that say otherwise.
+        //
+        // Recorded as somebody's own figure, because it is: this docket, for
+        // this job, not whatever the product is on the Price List at today.
         await client.query(
-          `INSERT INTO line_items (job_id, description, quantity, unit_price) VALUES ($1,$2,$3,$4)`,
-          [jobId, (sel.description || cost.description || '').trim() || cost.description, qty, unit]
+          `INSERT INTO line_items (job_id, description, quantity, unit_price, unit_cost_cents, unit_cost_overridden)
+           VALUES ($1,$2,$3,$4,$5,TRUE)`,
+          [jobId, (sel.description || cost.description || '').trim() || cost.description, qty, unit,
+           cost.unit_price]
         );
         added.push({ kind: 'cost', id: cost.id, unit_price: unit, quantity: qty });
       }
@@ -220,10 +232,22 @@ async function addToLineItems(req, res) {
     const { rows: items } = await pool.query(
       'SELECT * FROM line_items WHERE job_id=$1 AND quote_id IS NULL ORDER BY created_at', [jobId]
     );
+    // Costs resolved onto the rows and summarised, the same as a hand save.
+    // Adding a day's dockets to the line items changes what the job is worth
+    // and what it cost, and the margin block underneath has to follow — it was
+    // still answering with whatever was true when the page was opened.
+    //
+    // And stripped for anybody who is not an admin. SELECT * carries
+    // unit_cost_cents, and this route admits the office; the cost column has
+    // always been admin-only on screen, which is not the same thing as absent
+    // from the response behind it.
+    const admin = req.user?.role === 'admin';
+    const costing = admin ? await costedSummary(items) : null;
     res.status(201).json({
       added_costs: added.filter(a => a.kind === 'cost').length,
       added_time: added.filter(a => a.kind === 'time').length,
-      line_items: items,
+      line_items: admin ? items : withoutCost(items),
+      costing,
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

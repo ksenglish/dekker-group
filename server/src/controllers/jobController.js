@@ -6,7 +6,7 @@ const { buildElectricalCocPDF } = require('../utils/electricalCocPdf');
 const { sendMail } = require('../utils/email');
 const { OFFICE_RECORDS_EMAIL } = require('../utils/recordsEmail');
 const { quoteDeliveredSql } = require('../utils/quoteDelivery');
-const { costOfLines, summarise, withoutCost } = require('../services/lineCost');
+const { costedSummary, withoutCost } = require('../services/lineCost');
 const { sanitizeHtml, htmlToText } = require('../utils/sanitizeHtml');
 const { attachDefaultForms } = require('./jobFormController');
 const { notifyJobNote, notifyTargets } = require('../utils/jobNoteNotify');
@@ -166,18 +166,7 @@ async function get(req, res) {
     let lines = withoutCost(items.rows);
     if (req.user?.role === 'admin') {
       lines = items.rows;
-      const costs = await costOfLines(items.rows.map(i => i.id));
-      items.rows.forEach(i => {
-        const found = costs.get(i.id);
-        if (found) {
-          i.cost_cents = found.cents;
-          i.cost_source = found.source;
-          // What the Price List says, even where it lost, so the screen can
-          // show what was overridden and hand it back.
-          i.list_cost_cents = found.listCents;
-        }
-      });
-      costing = summarise(items.rows, costs);
+      costing = await costedSummary(items.rows);
     }
     const notes = await pool.query(
       `SELECT n.*, u.name AS author_name FROM job_notes n JOIN users u ON u.id = n.user_id
@@ -387,17 +376,15 @@ async function updateLineItems(req, res) {
     // Without them a cost typed into the column disappeared off the screen the
     // moment it saved — the row came back with nothing on it to read, so the
     // box re-seeded itself empty over a figure that was safely in the database.
-    if (!admin) return res.json(withoutCost(rows));
-    const costs = await costOfLines(rows.map(i => i.id));
-    rows.forEach(i => {
-      const found = costs.get(i.id);
-      if (found) {
-        i.cost_cents = found.cents;
-        i.cost_source = found.source;
-        i.list_cost_cents = found.listCents;
-      }
-    });
-    res.json(rows);
+    //
+    // And the summary goes back with them, for the same reason one step up.
+    // The margin block is the one place that says what is left on the job, and
+    // it was reading a figure worked out when the page was opened: type a cost
+    // into a line and the line said 50% while the block underneath it still
+    // said 100% and "1 line has no cost against it". Two answers to one
+    // question on one screen, and the wrong one in the larger type.
+    const costing = admin ? await costedSummary(rows) : null;
+    res.json({ line_items: admin ? rows : withoutCost(rows), costing });
   } catch (err) {
     await client.query('ROLLBACK');
     res.status(500).json({ error: 'Server error' });
@@ -784,6 +771,7 @@ async function deleteElectricalCoc(req, res) {
 }
 
 module.exports = {
-  list, get, create, update, updateStatus, remove, updateLineItems, listNotes, createNote, updateNote, deleteNote,
+  list, get, create, update, updateStatus, remove, updateLineItems,
+  listNotes, createNote, updateNote, deleteNote,
   getOpForm, saveOpForm, getQuoteDelivery, getNotifyTargets, getElectricalCoc, saveElectricalCoc, downloadElectricalCocPdf, emailElectricalCoc, deleteElectricalCoc,
 };

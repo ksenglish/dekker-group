@@ -143,6 +143,33 @@ function summarise(items, costs) {
 }
 
 /**
+ * Resolve each line's cost onto the row, and summarise the lot.
+ *
+ * The rows are mutated, which is what every caller wants: they are rows on
+ * their way out of a handler, and the screen reads cost_cents off them.
+ *
+ * Both halves together, deliberately. A handler that sent the lines and not
+ * the summary left the margin block answering with whatever was true when the
+ * page was opened — a line reading 50% above a block reading 100%, which is
+ * two answers to one question on one screen with the wrong one in the larger
+ * type.
+ */
+async function costedSummary(rows) {
+  const costs = await costOfLines(rows.map(i => i.id));
+  rows.forEach(i => {
+    const found = costs.get(i.id);
+    if (found) {
+      i.cost_cents = found.cents;
+      i.cost_source = found.source;
+      // What the Price List says, even where it lost, so the screen can show
+      // what was overridden and hand it back.
+      i.list_cost_cents = found.listCents;
+    }
+  });
+  return summarise(rows, costs);
+}
+
+/**
  * Cost per job, for the jobs given.
  *
  * The job's own line items — the ones that get invoiced — not any quote's
@@ -189,4 +216,7 @@ async function costOfJobs(jobIds) {
   return out;
 }
 
-module.exports = { costOfLines, summarise, costOfJobs, centsOf, withoutCost, FROM_LIST, TYPED, OVERRIDE };
+module.exports = {
+  costOfLines, summarise, costedSummary, costOfJobs, centsOf, withoutCost,
+  FROM_LIST, TYPED, OVERRIDE,
+};

@@ -1717,15 +1717,18 @@ export default function JobDetail() {
     }
   }
 
+  // The margin block below the lines is worked out on the server, so it has
+  // to come back with every save. Taking the lines and leaving the summary is
+  // how the line said 50% while the block under it said 100%.
   async function handleSaveLineItems(items) {
     const { data } = await api.put(`/jobs/${id}/line-items`, { items });
-    setJob(j => ({ ...j, line_items: data }));
+    setJob(j => ({ ...j, line_items: data.line_items, costing: data.costing ?? j.costing }));
   }
 
   // The picker appends server-side and hands back the whole list, so the
   // editor is re-seeded rather than merged — no chance of the two disagreeing.
   function handleBillablesAdded(res) {
-    setJob(j => ({ ...j, line_items: res.line_items }));
+    setJob(j => ({ ...j, line_items: res.line_items, costing: res.costing ?? j.costing }));
     setAddBillables(null);
     const bits = [];
     if (res.added_costs) bits.push(`${res.added_costs} cost${res.added_costs === 1 ? '' : 's'}`);
