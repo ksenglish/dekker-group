@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { formatJobNumber } from '../../lib/formatJobNumber';
-import { toLocalDateStr } from '../../lib/date';
+import { windowFor } from '../../lib/forecastWindow';
 import { lightFor, LIGHT_COLOURS, LIGHT_WORDS } from '../../lib/revenueLight';
 import styles from './Reports.module.css';
 import own from './Forecast.module.css';
@@ -34,28 +34,6 @@ const GROUPS = [
   { value: 'month', label: 'By month' },
 ];
 
-// Where the window starts and ends for each way of looking at it. A forecast
-// is about what is coming, so these run forwards from today rather than back.
-function windowFor(span) {
-  const today = new Date();
-  const start = new Date(today);
-  const end = new Date(today);
-  // The month we are standing in, whole — the 1st to the 31st, not the next
-  // thirty days. Every other period here runs forward from today because a
-  // forecast is about what is coming; this one is the month being worked, and
-  // the days already behind us are most of what says whether it is a good one.
-  if (span === 'this') {
-    return {
-      from: toLocalDateStr(new Date(today.getFullYear(), today.getMonth(), 1)),
-      to: toLocalDateStr(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
-    };
-  }
-  if (span === 'month') { end.setMonth(end.getMonth() + 1); }
-  else if (span === 'quarter') { end.setMonth(end.getMonth() + 3); }
-  else if (span === 'year') { end.setMonth(end.getMonth() + 12); }
-  else if (span === 'back') { start.setMonth(start.getMonth() - 3); end.setMonth(end.getMonth() + 3); }
-  return { from: toLocalDateStr(start), to: toLocalDateStr(end) };
-}
 
 const SPANS = [
   { value: 'this', label: 'This month' },
