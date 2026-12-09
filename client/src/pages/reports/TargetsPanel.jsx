@@ -152,10 +152,13 @@ export default function TargetsPanel({ targets, onSaved }) {
           {error && <p className={own.targetsErr}>{error}</p>}
           <p className={own.note}>
             A week or a day on the Schedule is judged against its share of the
-            month, worked out across that month’s weekdays — so a five-day week
-            is a fifth of a twenty-one-day month, not a quarter of it. Work
-            booked at the weekend is revenue with no budget against it rather
-            than a Saturday that is always behind.
+            month, worked out across that month’s working days — weekdays, less
+            the public holidays and anything the yard is shut for, which is set
+            just below. The monthly figure itself stays whole for a short month,
+            so a December with half its days gone has each remaining day
+            carrying twice the weight. Weekends, holidays and shutdown days
+            carry no budget at all, so work booked on one is revenue with
+            nothing against it rather than a day that is always behind.
           </p>
         </div>
       )}

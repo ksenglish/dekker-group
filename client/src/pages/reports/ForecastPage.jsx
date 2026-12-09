@@ -7,6 +7,7 @@ import { lightFor, LIGHT_COLOURS, LIGHT_WORDS } from '../../lib/revenueLight';
 import styles from './Reports.module.css';
 import own from './Forecast.module.css';
 import TargetsPanel from './TargetsPanel';
+import WorkingDaysPanel from './WorkingDaysPanel';
 
 // What the diary is worth.
 //
@@ -75,11 +76,15 @@ export default function ForecastPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [targets, setTargets] = useState(null);
+  const [closures, setClosures] = useState([]);
 
   useEffect(() => {
     api.get('/settings/revenue-targets')
       .then(r => setTargets(r.data))
       .catch(() => setTargets(null));
+    api.get('/settings/business-closures')
+      .then(r => setClosures(Array.isArray(r.data) ? r.data : []))
+      .catch(() => setClosures([]));
   }, []);
 
   // Moving the period moves the dates; picking Date range leaves them alone so
@@ -163,6 +168,7 @@ export default function ForecastPage() {
       {loading && !data && <div className={styles.card}><p className={own.note}>Loading…</p></div>}
 
       <TargetsPanel targets={targets} onSaved={setTargets} />
+      <WorkingDaysPanel from={from} to={to} closures={closures} onSaved={setClosures} />
 
       {data && (
         <>

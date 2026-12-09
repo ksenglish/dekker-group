@@ -625,6 +625,70 @@ router.put('/revenue-targets', authenticate, requireRole('admin'), async (req, r
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// ── When the yard is shut ───────────────────────────────────────────────────
+//
+// Public holidays are worked out from the rules and need nobody's help. This
+// is the rest of it: the fortnight over Christmas, the day everyone is at a
+// funeral, the week the yard is being re-concreted. They come off the working
+// days a month is spread across, so a December the business is closed for
+// half of is read as a short month rather than a bad one.
+//
+// Stored as ranges rather than single days, because that is how a shutdown is
+// actually decided — "we're closed from the 24th to the 5th", not thirteen
+// separate entries. A range is kept whole so it can be read back and edited
+// as the one decision it was.
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+function readClosures(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(c => DATE_ONLY.test(c?.from || '') && DATE_ONLY.test(c?.to || '') && c.to >= c.from)
+    .map(c => ({
+      id: String(c.id || '').slice(0, 40) || Math.random().toString(36).slice(2, 10),
+      from: c.from,
+      to: c.to,
+      note: String(c.note || '').slice(0, 120),
+    }))
+    .sort((a, b) => (a.from < b.from ? -1 : 1));
+}
+
+router.get('/business-closures', authenticate, requireRole('admin'), async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT value FROM settings WHERE key = 'business_closures'`);
+    res.json(readClosures(rows[0]?.value));
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/business-closures', authenticate, requireRole('admin'), async (req, res) => {
+  const sent = Array.isArray(req.body) ? req.body : req.body?.closures;
+  if (!Array.isArray(sent)) {
+    return res.status(400).json({ error: 'Send the list of closures.' });
+  }
+  // Said rather than silently dropped. A date typed the wrong way round, or a
+  // range running backwards, would otherwise vanish on save and leave a month
+  // quietly counting days the yard is shut for.
+  const bad = sent.find(c =>
+    !DATE_ONLY.test(c?.from || '') || !DATE_ONLY.test(c?.to || '') || c.to < c.from);
+  if (bad) {
+    return res.status(400).json({
+      error: 'Each closure needs a first and last day, with the last on or after the first.',
+    });
+  }
+  if (sent.length > 100) {
+    return res.status(400).json({ error: 'That is more closures than a calendar can hold.' });
+  }
+  const next = readClosures(sent);
+  try {
+    await pool.query(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('business_closures', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+      [JSON.stringify(next)]
+    );
+    res.json(next);
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
 // The rates this person may log time against — which is not the same list as
 // the one above. That one is the configuration and belongs to whoever sets
 // the rates up; this one is what a picker should offer, and offering an

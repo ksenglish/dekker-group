@@ -9,7 +9,7 @@ import { toLocalDateStr } from '../../lib/date';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { isAdmin, canAct } from '../../lib/permissions';
-import { lightFor, prorate, LIGHT_COLOURS, LIGHT_WORDS } from '../../lib/revenueLight';
+import { lightFor, prorate, closedDays, LIGHT_COLOURS, LIGHT_WORDS } from '../../lib/revenueLight';
 import AssignModal from './AssignModal';
 import AddNoteModal from './AddNoteModal';
 import DayColumnsView from './DayColumnsView';
@@ -129,6 +129,7 @@ export default function SchedulePage() {
   // the reports it comes from are admin's already.
   const seesRevenue = isAdmin(user?.role);
   const [targets, setTargets] = useState(null);
+  const [closures, setClosures] = useState([]);
   const [booked, setBooked] = useState(null);
   // The period FullCalendar is showing — its real month or week, not the
   // padded grid, so a December that borders on November is still December.
@@ -257,7 +258,14 @@ export default function SchedulePage() {
   useEffect(() => {
     if (!seesRevenue) return;
     api.get('/settings/revenue-targets').then(r => setTargets(r.data)).catch(() => {});
+    api.get('/settings/business-closures')
+      .then(r => setClosures(Array.isArray(r.data) ? r.data : []))
+      .catch(() => {});
   }, [seesRevenue]);
+
+  // Built once from the ranges rather than per day, because this is asked of
+  // every day on the calendar every time the month is moved.
+  const closed = useMemo(() => closedDays(closures), [closures]);
 
   // The same arithmetic the Forecast report runs, over the dates on screen —
   // asked of the server rather than added up from the appointments here,
@@ -280,10 +288,10 @@ export default function SchedulePage() {
   const hasTargets = targets?.budget_cents > 0 && targets?.target_cents > 0;
   const against = useMemo(() => {
     if (!period || !booked) return null;
-    const budget = prorate(targets?.budget_cents, period.from, period.to);
-    const target = prorate(targets?.target_cents, period.from, period.to);
+    const budget = prorate(targets?.budget_cents, period.from, period.to, closed);
+    const target = prorate(targets?.target_cents, period.from, period.to, closed);
     return { budget, target, light: lightFor(booked.revenue_cents, budget, target) };
-  }, [period, booked, targets]);
+  }, [period, booked, targets, closed]);
 
   // Diary filter — a person (and their appointments/notes) shows under a diary
   // if that diary is ticked for them in Users admin
@@ -587,7 +595,8 @@ export default function SchedulePage() {
             // A weekend, or a week of them. The budget is built around Monday
             // to Friday, so there is nothing here to be behind.
             <span className={styles.revenueNone}>
-              No budget falls on {period.label === 'this day' ? 'this day' : 'these days'}
+              No working days {period.label === 'this day' ? 'here' : 'in this period'} —
+              {' '}no budget falls on a weekend, a public holiday or a day the yard is shut
             </span>
           ) : (
             <Link to="/reports/forecast" className={styles.revenueSet}>
