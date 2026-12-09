@@ -367,18 +367,29 @@ async function create(req, res) {
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 }
 
-// Once a quote is accepted it's the agreed scope of work, so the job's own
-// line items are replaced with that quote's — the job (and the invoice raised
-// from it) then reflects only what the customer actually signed off.
+// Once a quote is accepted it's agreed work, so it goes onto the job — the
+// job, and the invoice raised from it, then reflect what the customer signed.
+//
+// This quote's work, put onto the job beside everyone else's. A job is quoted
+// one scope at a time — the pad, the deck, the retaining wall — and the
+// customer accepts them as they decide; what the job is worth is all of them
+// added up. This used to delete every line on the job before inserting, so
+// accepting the second quote took the first one's work off the job and the
+// job went DOWN in value. Only the lines this quote put there are replaced
+// now, the way the materials sync has always worked: another accepted quote's
+// lines stay, and so does anything added on the job by hand or off a docket.
 async function syncJobLineItemsFromQuote(quoteId, jobId) {
   if (!jobId) return;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('DELETE FROM line_items WHERE job_id=$1 AND quote_id IS NULL', [jobId]);
     await client.query(
-      `INSERT INTO line_items (job_id, quote_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden)
-       SELECT $1, NULL, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden
+      'DELETE FROM line_items WHERE job_id=$1 AND quote_id IS NULL AND source_quote_id=$2',
+      [jobId, quoteId]
+    );
+    await client.query(
+      `INSERT INTO line_items (job_id, quote_id, source_quote_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden)
+       SELECT $1, NULL, $2, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden
        FROM line_items WHERE quote_id=$2 ORDER BY created_at`,
       [jobId, quoteId]
     );

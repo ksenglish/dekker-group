@@ -338,10 +338,16 @@ async function updateLineItems(req, res) {
     // row is put back rather than taken from a payload that never had it.
     const admin = req.user?.role === 'admin';
     const { rows: before } = await pool.query(
-      'SELECT id, unit_cost_cents, unit_cost_overridden FROM line_items WHERE job_id=$1 AND quote_id IS NULL',
+      'SELECT id, unit_cost_cents, unit_cost_overridden, source_quote_id FROM line_items WHERE job_id=$1 AND quote_id IS NULL',
       [req.params.id]);
     const wasCosted = new Map(before.map(
       r => [r.id, { cents: r.unit_cost_cents, overridden: r.unit_cost_overridden }]));
+    // Which quote each line came from, carried across the rewrite. Every save
+    // here deletes the lot and re-inserts, so a stamp not carried is a stamp
+    // erased — and re-accepting that quote would then add its work to the job
+    // a second time instead of replacing it. Never taken from the payload:
+    // the screen has no business saying which quote a line was signed on.
+    const cameFrom = new Map(before.map(r => [r.id, r.source_quote_id]));
     const NO_COST = { cents: null, overridden: false };
     const costFor = item => {
       const carried = (item.id ? wasCosted.get(item.id) : null) || NO_COST;
@@ -365,9 +371,9 @@ async function updateLineItems(req, res) {
       if (!item.description) continue;
       const cost = costFor(item);
       await client.query(
-        'INSERT INTO line_items (job_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        'INSERT INTO line_items (job_id, description, quantity, unit_price, product_id, product_name, unit_cost_cents, unit_cost_overridden, source_quote_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
         [req.params.id, item.description, item.quantity || 1, Math.round((item.unit_price || 0) * 100), item.product_id || null, item.product_name || null,
-         cost.cents, cost.overridden]
+         cost.cents, cost.overridden, (item.id ? cameFrom.get(item.id) : null) || null]
       );
     }
     await client.query('COMMIT');
