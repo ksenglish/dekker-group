@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
 import ProductImage from './ProductImage';
+import StockBadge from './StockBadge';
 import { loadAuthedFile } from './authedFile';
 import { htmlToText } from '../../lib/richText';
 import { browseView, LEVELS, showsGstInclusive } from './priceListTree';
@@ -124,6 +125,10 @@ function ProductTile({ product, onOpen }) {
           {product.unit && product.unit !== 'each' && (
             <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>per {product.unit}</span>
           )}
+          {/* The same figure the Manage table carries. Browsing is where
+              somebody asks "can they have it this week", and the tile can
+              answer without anybody opening the Stock report. */}
+          <StockBadge quantity={product.stock_on_hand} unit={product.unit} />
           {product.has_brochure && (
             <span style={{ fontSize: 11, color: 'var(--color-text-muted)', marginLeft: 'auto' }}>📄</span>
           )}
@@ -208,6 +213,10 @@ function ProductDetail({ product, onClose, onPick, picking }) {
                 of customers and by the sales team. */}
             <div style={{ fontSize: 12.5, color: 'var(--color-text-muted)', marginBottom: 16 }}>
               {priceOf(product).label}{product.unit && product.unit !== 'each' ? ` · per ${product.unit}` : ''}
+              {/* Sits on the price line rather than in a block of its own:
+                  it is absent for most products, and a block that is usually
+                  empty leaves a hole under the price. */}
+              <StockBadge quantity={product.stock_on_hand} unit={product.unit} />
             </div>
 
             {description && (
