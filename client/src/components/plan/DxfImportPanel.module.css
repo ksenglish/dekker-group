@@ -1,0 +1,73 @@
+.sheet {
+  position: fixed; inset: 0; z-index: 400;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.panel {
+  background: var(--color-surface); border-radius: var(--radius);
+  box-shadow: var(--shadow-lg); width: 100%; max-width: 520px;
+  max-height: 90vh; display: flex; flex-direction: column;
+}
+
+.head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; padding: 16px 18px 12px; border-bottom: 1px solid var(--color-border);
+}
+.title { margin: 0; font-size: 16px; font-weight: 700; }
+.from {
+  margin: 2px 0 0; font-size: 12px; color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+.x {
+  background: none; border: none; font-size: 20px; line-height: 1; cursor: pointer;
+  color: var(--color-text-muted); padding: 2px 4px; flex-shrink: 0;
+}
+
+.unit, .unitGuess {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 10px 18px; font-size: 13px; border-bottom: 1px solid var(--color-border);
+}
+.unit { background: #f8fafc; }
+/* A unit nobody stated is the one thing here that can be silently wrong, so
+   it does not look like the rest of the panel. */
+.unitGuess { background: #fffbeb; border-bottom-color: #fde68a; }
+.unit label, .unitGuess label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.unit select, .unitGuess select {
+  font: inherit; padding: 4px 8px; border: 1px solid var(--color-border);
+  border-radius: 6px; background: var(--color-surface);
+}
+.unitGuess em { font-style: normal; font-size: 12px; color: #92400e; }
+
+.list { list-style: none; margin: 0; padding: 8px; overflow-y: auto; flex: 1; }
+.row, .rowOn {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  border: 1px solid transparent;
+}
+.row:hover, .rowOn:hover { background: #f8fafc; }
+.rowOn { background: #eff6ff; border-color: #bfdbfe; }
+.thumb {
+  width: 44px; height: 44px; flex-shrink: 0;
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 6px;
+}
+.what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.what strong { font-size: 13px; font-weight: 600; }
+.what em { font-style: normal; font-size: 12px; color: var(--color-text-muted); }
+
+.nothing, .ignored {
+  margin: 0; padding: 14px 18px; font-size: 12.5px; line-height: 1.6;
+  color: var(--color-text-muted);
+}
+.ignored { border-top: 1px solid var(--color-border); }
+
+.foot {
+  display: flex; justify-content: flex-end; gap: 8px;
+  padding: 12px 18px; border-top: 1px solid var(--color-border);
+}
+.ghost, .go {
+  font: inherit; font-size: 13px; font-weight: 600; padding: 9px 16px;
+  border-radius: 8px; cursor: pointer;
+}
+.ghost { background: none; border: 1px solid var(--color-border); color: var(--color-text); }
+.go { background: var(--color-primary); border: none; color: #fff; }
+.go:disabled { opacity: 0.5; cursor: default; }

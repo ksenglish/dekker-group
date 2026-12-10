@@ -3,7 +3,9 @@ import api from '../../lib/api';
 import RunPlanner from '../../components/plan/RunPlanner';
 import { planToDataUrl } from '../../components/plan/planSvg';
 import { perimeterOf, areaOf } from '../../components/plan/planGeometry';
-import { shapesOf, activeIdOf, withShapes } from '../../components/plan/planShapes';
+import { shapesOf, activeIdOf, withShapes, newShape } from '../../components/plan/planShapes';
+import { readArcSiteDxf } from '../../components/plan/dxfImport';
+import DxfImportPanel from '../../components/plan/DxfImportPanel';
 import CompositeDeckCalculator from '../presenter/CompositeDeckCalculator';
 import UrbanFenceCalculator from '../presenter/UrbanFenceCalculator';
 import PalingFenceTakeoff from '../presenter/PalingFenceTakeoff';
@@ -63,6 +65,11 @@ const tidyName = (name, fallback) => {
 
 const HISTORY_MAX = 60;
 
+// A floor plan is a few hundred lines of text. Anything approaching this is a
+// whole-building CAD file somebody has picked by mistake, and reading it would
+// lock the phone up rather than fail.
+const MAX_DXF_BYTES = 8 * 1024 * 1024;
+
 export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
   // An existing drawing opens on what it was; a new one opens empty. Either
   // way it is normalised to shapes straight away, so there is one shape of
@@ -91,6 +98,10 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
   // is something unsaved — having undone back past it included.
   const [savedAt, setSavedAt] = useState(0);
   const [showCalcs, setShowCalcs] = useState(false);
+  // A file somebody has chosen, read but not yet brought in. Kept as the text
+  // as well, so changing the unit re-reads it rather than asking for the file
+  // again.
+  const [importing, setImporting] = useState(null); // { name, text, read }
 
   const dirty = hist.at !== savedAt;
   const canUndo = hist.at > 0;
@@ -277,6 +288,51 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
     }
   }
 
+  // ── A drawing measured somewhere else ─────────────────────────────────────
+
+  async function chooseFile(e) {
+    const file = e.target.files?.[0];
+    // Cleared straight away, so picking the same file twice in a row still
+    // fires — the input holds its value otherwise and the second pick is
+    // silently nothing happening.
+    e.target.value = '';
+    if (!file) return;
+    setErr('');
+    if (file.size > MAX_DXF_BYTES) {
+      setErr('That file is too big to be a floor plan — check it is the right one.');
+      return;
+    }
+    setBusy('import');
+    try {
+      const text = await file.text();
+      setImporting({ name: file.name, text, read: readArcSiteDxf(text) });
+    } catch (ex) {
+      setErr(ex.message || 'Could not read that file.');
+    } finally { setBusy(''); }
+  }
+
+  // Re-read at a unit somebody has corrected by hand.
+  function rereadAs(metresPerUnit) {
+    setImporting(was => (was
+      ? { ...was, read: readArcSiteDxf(was.text, { metresPerUnit }) }
+      : was));
+  }
+
+  // The outlines land as shapes of their own, alongside whatever was already
+  // drawn rather than over the top of it. It goes on the undo stack like any
+  // other change, which is what makes bringing in the wrong file a press of
+  // Undo rather than a lost afternoon.
+  function bringIn(outlines) {
+    setPlan(now => {
+      const kept = shapesOf(now).filter(sh => sh.points.length > 0);
+      const added = outlines.map(o => ({
+        ...newShape(), points: o.points, closed: o.closed,
+      }));
+      return withShapes(now, [...kept, ...added], added[added.length - 1].id);
+    });
+    setImporting(null);
+  }
+
   function leave() {
     if (dirty && !window.confirm('Close without saving? The drawing will be lost.')) return;
     onClose?.();
@@ -348,6 +404,9 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
             path="M9 7.5 L15 7.5 A5 5 0 1 1 15 17.5 L8.5 17.5 M9 7.5 L12.2 4.4 M9 7.5 L12.2 10.6" />
           <HeadBtn label="Redo" disabled={!canRedo} onClick={redo}
             path="M15 7.5 L9 7.5 A5 5 0 1 0 9 17.5 L15.5 17.5 M15 7.5 L11.8 4.4 M15 7.5 L11.8 10.6" />
+          <HeadBtn label="Import" disabled={busy !== ''} busy={busy === 'import'}
+            onClick={() => document.getElementById('dxf-file')?.click()}
+            path="M12 3 v10 M12 13 L8.5 9.5 M12 13 L15.5 9.5 M4.5 15 v4 h15 v-4" />
           <HeadBtn label="Calculator" on={showCalcs || calculator !== 'none'}
             onClick={() => setShowCalcs(v => !v)}
             path="M6 3.5 h12 v17 h-12 z M8.5 7 h7 M8.5 11 h2 M13.5 11 h2 M8.5 15 h2 M13.5 15 h2" />
@@ -359,6 +418,21 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
             path="M5 5 h11 l3 3 v11 h-14 z M8.5 5 v5 h7 v-5 M8 19 v-5 h8 v5" />
         </div>
       </header>
+
+      {/* Hidden, because a bare file input in a toolbar of drawn icons looks
+          like something has gone wrong with the page. */}
+      <input id="dxf-file" type="file" accept=".dxf,.DXF,text/plain"
+        style={{ display: 'none' }} onChange={chooseFile} />
+
+      {importing && (
+        <DxfImportPanel
+          read={importing.read}
+          fileName={importing.name}
+          onUnit={rereadAs}
+          onCancel={() => setImporting(null)}
+          onBringIn={bringIn}
+        />
+      )}
 
       {picked.length > 0 && (
         <div className={styles.pickedBar}>
