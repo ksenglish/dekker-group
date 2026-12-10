@@ -11,6 +11,7 @@ import CategoryFields from '../../components/products/CategoryFields';
 import useTaxonomy from '../../components/products/useTaxonomy';
 import KitBuilder, { rollUp } from '../../components/products/KitBuilder';
 import StockBadge from '../../components/products/StockBadge';
+import ProductImage from '../../components/products/ProductImage';
 import FromInvoicesTab from '../../components/products/FromInvoicesTab';
 import { fetchAsDataUrl } from '../../components/products/authedFile';
 
@@ -720,8 +721,14 @@ export default function ProductList() {
                   <div key={p.id} className={`${styles.tableRow} ${!p.is_active ? styles.inactive : ''} ${selected.has(p.id) ? styles.rowSelected : ''}`}>
                     <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggleSelect(p.id)} onClick={e => e.stopPropagation()} />
                     <div className={styles.thumbCell}>
-                      {p.media_base64
-                        ? <img src={p.media_base64} alt="" className={styles.thumb} onClick={() => setLightbox(p.media_base64)} />
+                      {/* has_image, not the bytes: the list endpoint leaves
+                          the picture out on purpose, because a price list of
+                          thousands cannot carry an image apiece. The row asks
+                          for its own thumbnail, which is cached per page. */}
+                      {p.has_image
+                        ? <ProductImage productId={p.id} alt="" className={styles.thumb}
+                            onClick={() => setLightbox(p)}
+                            fallback={<div className={styles.thumbPlaceholder}>📦</div>} />
                         : <div className={styles.thumbPlaceholder}>📦</div>
                       }
                     </div>
@@ -784,9 +791,12 @@ export default function ProductList() {
       )}
       {importing && <ImportModal onDone={load} onClose={() => setImporting(false)} />}
 
+      {/* The product, not a URL — the full picture is fetched by id the same
+          way the thumbnail is, rather than being held in the row. */}
       {lightbox && (
         <div className={styles.lightbox} onClick={() => setLightbox(null)}>
-          <img src={lightbox} alt="Product" className={styles.lightboxImg} />
+          <ProductImage productId={lightbox.id} size="full" alt={lightbox.name}
+            className={styles.lightboxImg} />
           <button className={styles.lightboxClose}>✕</button>
         </div>
       )}

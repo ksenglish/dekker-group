@@ -5,7 +5,9 @@ import { loadAuthedFile, cachedAuthedFile } from './authedFile';
 // `fallback` is rendered whenever there's nothing to show — a missing file, a
 // failed request, or bytes the browser can't decode — so a tile shows its
 // placeholder rather than a broken-image glyph.
-export default function ProductImage({ productId, size = 'thumb', alt = '', className, style, fallback = null }) {
+// `onClick` lands on the picture alone, never on the placeholder or the
+// fallback: a row holding no image should not open a viewer onto nothing.
+export default function ProductImage({ productId, size = 'thumb', alt = '', className, style, fallback = null, onClick }) {
   const path = size === 'full' ? `/products/${productId}/media` : `/products/${productId}/thumb`;
   const [url, setUrl] = useState(() => cachedAuthedFile(path)?.url || null);
   const [failed, setFailed] = useState(false);
@@ -34,6 +36,7 @@ export default function ProductImage({ productId, size = 'thumb', alt = '', clas
       alt={alt}
       className={className}
       style={style}
+      onClick={onClick}
       // Bytes that arrived but won't decode land here rather than leaving the
       // browser's broken-image icon sitting in the grid.
       onError={() => setFailed(true)}
