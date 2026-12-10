@@ -514,14 +514,45 @@ function PhotoLightbox({ photos, fileUrls, openId, onChange, onClose }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [go, onClose]);
 
-  // Swipe, which is how anyone on site will actually move between photos
-  const touchX = useRef(null);
-  function onTouchStart(e) { touchX.current = e.changedTouches[0].clientX; }
+  // Swipe, which is how anyone on site will actually move between photos.
+  //
+  // A pinch is two fingers, and it ends with each of them lifting separately.
+  // Reading whichever lifted first as a one-finger swipe is what made zooming
+  // in on a photo jump to the next one: the fingers of a pinch travel far
+  // further apart than the fifty pixels asked for here. So a gesture that ever
+  // had a second finger in it is not a swipe, however it looks by the end —
+  // and nor is a drag that pans a photo already zoomed into.
+  const touch = useRef(null);
+
+  // The browser's own zoom, not the image's. The page allows pinching (there
+  // is no user-scalable=no on it), so this is what a pinch actually moves.
+  function zoomed() {
+    const scale = window.visualViewport?.scale;
+    return typeof scale === 'number' && scale > 1.01;
+  }
+
+  function onTouchStart(e) {
+    if (e.touches.length > 1 || zoomed()) { touch.current = null; return; }
+    const t = e.changedTouches[0];
+    touch.current = { x: t.clientX, y: t.clientY };
+  }
+
+  // A second finger landing part way through ends it there, rather than
+  // leaving a pinch to be judged on how it finished.
+  function onTouchMove(e) {
+    if (e.touches.length > 1) touch.current = null;
+  }
+
   function onTouchEnd(e) {
-    if (touchX.current === null) return;
-    const dx = e.changedTouches[0].clientX - touchX.current;
-    touchX.current = null;
-    if (Math.abs(dx) > 50) go(dx > 0 ? -1 : 1);
+    const from = touch.current;
+    touch.current = null;
+    // Fingers still down means this is one lifting out of several.
+    if (!from || e.touches.length > 0 || zoomed()) return;
+    const dx = e.changedTouches[0].clientX - from.x;
+    const dy = e.changedTouches[0].clientY - from.y;
+    // Sideways, and decidedly so. A drag that is mostly up or down is somebody
+    // scrolling past the photo, not asking for the next one.
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx > 0 ? -1 : 1);
   }
 
   if (!current) return null;
@@ -538,7 +569,11 @@ function PhotoLightbox({ photos, fileUrls, openId, onChange, onClose }) {
     <div
       onClick={e => e.target === e.currentTarget && onClose()}
       onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
+      // The browser taking the gesture over for itself — the usual way a
+      // pinch-zoom begins — leaves nothing to answer at the end.
+      onTouchCancel={() => { touch.current = null; }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.9)', zIndex: 9999,
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
     >
