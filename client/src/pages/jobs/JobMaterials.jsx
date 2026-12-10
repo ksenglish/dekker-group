@@ -4,6 +4,7 @@ import { isAdmin } from '../../lib/permissions';
 import OrderModal from './MaterialOrderModal';
 import { overlayClose } from '../../lib/overlayClose';
 import ProductSearch from '../../components/products/ProductSearch';
+import StockBadge from '../../components/products/StockBadge';
 import NewProductModal from '../../components/products/NewProductModal';
 import styles from './Materials.module.css';
 
@@ -169,6 +170,17 @@ function Row({ jobId, item, checked, onToggle, onChanged, canEdit, canUndo }) {
       <span className={styles.what}>
         {item.description}
         {SOURCE_NOTE[item.source] && <em className={styles.src}>{SOURCE_NOTE[item.source]}</em>}
+        {/* How many of these we already hold, and so how many are actually
+            left to buy. A line reading "8 needed" with three on the shelf
+            gets eight ordered, every time, by whoever is doing the ordering
+            that day — they have no way of knowing from this screen.
+
+            Only while it is still a line to arrange: once it is ordered or
+            received the question has been answered and the shelf is not
+            part of it any more. */}
+        {item.status === 'needed' && !item.pickup_user_id && (
+          <StockBadge quantity={item.stock_on_hand} needed={item.quantity} unit={item.unit} />
+        )}
       </span>
       <span className={styles.qty}>{qty(item.quantity)}{item.unit ? ` ${item.unit}` : ''}</span>
       {arranged ? (

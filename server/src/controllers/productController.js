@@ -43,8 +43,23 @@ async function list(req, res) {
               unit, unit_price, cost_price, supplier, is_active, created_at, updated_at,
               stock_kind,
               (media_key IS NOT NULL OR media_base64 IS NOT NULL)       AS has_image,
-              (brochure_key IS NOT NULL OR brochure_base64 IS NOT NULL) AS has_brochure
-       FROM products p WHERE ${conditions.join(' AND ')}
+              (brochure_key IS NOT NULL OR brochure_base64 IS NOT NULL) AS has_brochure,
+              -- What is already on the shelf and in the vans, so the price
+              -- list can say so before anybody orders another one.
+              --
+              -- Grouped once and joined rather than asked per row: this is the
+              -- whole price list, thousands of products, while stock_levels
+              -- only holds a row per thing actually held. One pass of a small
+              -- table beats a subquery per product — and that table's key is
+              -- (location, product), so a lookup by product alone would have
+              -- no index to use anyway.
+              COALESCE(sl.on_hand, 0) AS stock_on_hand
+       FROM products p
+       LEFT JOIN (
+         SELECT product_id, SUM(quantity) AS on_hand
+           FROM stock_levels GROUP BY product_id
+       ) sl ON sl.product_id = p.id
+       WHERE ${conditions.join(' AND ')}
        ORDER BY p.category, p.subcategory_1, p.subcategory_2, p.subcategory_3, p.subcategory_4, p.name`,
       params
     );

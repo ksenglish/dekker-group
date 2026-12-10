@@ -10,6 +10,7 @@ import PickOrAdd from '../../components/products/PickOrAdd';
 import CategoryFields from '../../components/products/CategoryFields';
 import useTaxonomy from '../../components/products/useTaxonomy';
 import KitBuilder, { rollUp } from '../../components/products/KitBuilder';
+import StockBadge from '../../components/products/StockBadge';
 import FromInvoicesTab from '../../components/products/FromInvoicesTab';
 import { fetchAsDataUrl } from '../../components/products/authedFile';
 
@@ -730,6 +731,11 @@ export default function ProductList() {
                         {/* A tool is priced and listed like anything else, so
                             without this the only way to tell is to open it. */}
                         {p.stock_kind === 'tool' && <span className={styles.toolBadge}>Tool</span>}
+                        {/* Held already, so it does not have to be ordered.
+                            Beside the name rather than in a column of its
+                            own: the row's columns differ by who is looking,
+                            and most of the price list holds none of this. */}
+                        <StockBadge quantity={p.stock_on_hand} unit={p.unit} />
                         {!p.is_active && <span className={styles.inactiveBadge}>Inactive</span>}
                       </div>
                       {p.description && <div className={styles.productDesc}>{p.description}</div>}

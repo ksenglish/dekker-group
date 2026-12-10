@@ -294,6 +294,15 @@ async function listForJob(jobId) {
   const { rows } = await pool.query(
     `SELECT m.*, s.email AS supplier_email, s.account_ref AS supplier_account,
             s.order_emails AS supplier_order_emails, p.sku,
+            -- How many of this we already hold. The question a materials list
+            -- is really asking is how many to buy, and that is what is needed
+            -- less what is already in the warehouse or on a van. Without it
+            -- the list says "8 needed" and somebody orders eight with three
+            -- of them sitting on the shelf.
+            --
+            -- On hand, not available: nothing here is set aside, so two jobs
+            -- needing the same three all see the same three.
+            COALESCE(sl.on_hand, 0) AS stock_on_hand,
             pu.name AS pickup_name,
             ord.method AS order_method, ord.required_date AS order_date,
             ord.required_asap AS order_asap,
@@ -301,6 +310,10 @@ async function listForJob(jobId) {
        FROM job_materials m
        LEFT JOIN suppliers s ON LOWER(s.name) = LOWER(m.supplier)
        LEFT JOIN products p ON p.id = m.product_id
+       LEFT JOIN (
+         SELECT product_id, SUM(quantity) AS on_hand
+           FROM stock_levels GROUP BY product_id
+       ) sl ON sl.product_id = m.product_id
        LEFT JOIN users pu ON pu.id = m.pickup_user_id
        -- The order this line is actually on, latest first, ignoring any that
        -- have been undone — an undone order is one the line is free of.
@@ -333,6 +346,7 @@ async function listForJob(jobId) {
     groups.get(key).items.push({
       ...m,
       quantity: num(m.quantity),
+      stock_on_hand: num(m.stock_on_hand),
       arrangement: arrangementFor({
         pickupName: m.pickup_name,
         order: m.order_method

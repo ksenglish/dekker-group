@@ -70,6 +70,23 @@
   border-radius: 99px; background: #e0f2fe; color: #0369a1;
   margin-left: 6px; vertical-align: middle;
 }
+/* What is on the shelf and in the vans. Green because it is the answer
+   somebody wants to see — this one does not have to be bought. A product
+   that is not held says nothing at all rather than "0 in stock": most of a
+   price list of thousands is bought in per job, and a column of noughts
+   down the whole page would say nothing and hide the rows that matter. */
+.stockBadge {
+  display: inline-block; font-size: 10px; font-weight: 600; padding: 1px 6px;
+  border-radius: 99px; background: #f0fdf4; color: #166534;
+  border: 1px solid #bbf7d0; margin-left: 6px; vertical-align: middle;
+  white-space: nowrap;
+}
+/* Below nought is a count that has gone wrong — somebody took stock without
+   recording it, or recorded the same use twice. Said rather than hidden,
+   because it is the row a stock take has to start at. */
+.stockBadgeNeg {
+  background: #fef2f2; color: #991b1b; border-color: #fecaca;
+}
 .rowActions { display: flex; gap: 4px; justify-content: flex-end; }
 .btnIcon {
   background: none; border: none; cursor: pointer; padding: 4px 8px;
