@@ -1,6 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../../lib/api';
+import ProductImage from './ProductImage';
 import styles from '../../pages/products/Products.module.css';
+
+// Nothing to show: no picture on the product, or one that would not load.
+//
+// The same box either way, so the list does not change height as pictures
+// arrive and move the row somebody was about to click.
+const noPicture = <div className={styles.productOptionImgPlaceholder}>📦</div>;
 
 const fmt = cents => '$' + (cents / 100).toLocaleString('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -99,11 +106,25 @@ export default function ProductSearch({ value, onChange, placeholder }) {
         }}>
           {results.map(p => (
             <div key={p.id} className={styles.productOption} onMouseDown={() => select(p)}>
+              {/* "90 x 45mm SG8 H1.2 KD Treated Radiata Timber Framing - 6m"
+                  and the next four lines of it are the same sentence to read
+                  and a different thing to pick up. The picture is the fastest
+                  way to tell them apart, and it was already in the app — the
+                  price list grid has shown it for a while.
+
+                  Through /products/:id/thumb rather than off the row: the
+                  search deliberately leaves the image bytes out of the list so
+                  a price list of thousands is not carried on every keystroke.
+                  It sends has_image instead, which says whether there is
+                  anything worth asking for. The thumbnail is a 400px WebP the
+                  server made once and kept, each one asked for once per page
+                  however many times it appears, and at most ten rows show at
+                  a time — the grid already asks for forty. */}
               <div className={styles.productOptionThumb}>
-                {p.media_base64
-                  ? <img src={p.media_base64} alt="" className={styles.productOptionImg} />
-                  : <div className={styles.productOptionImgPlaceholder}>📦</div>
-                }
+                {p.has_image
+                  ? <ProductImage productId={p.id} alt="" className={styles.productOptionImg}
+                      fallback={noPicture} />
+                  : noPicture}
               </div>
               <div style={{ flex: 1 }}>
                 <div className={styles.productOptionName}>{p.name}</div>
