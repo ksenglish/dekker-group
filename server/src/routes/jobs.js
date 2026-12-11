@@ -466,6 +466,10 @@ async function relinkArcsiteProject(pool, job) {
 const SOFT_DRAWING_BYTES = 4 * 1024 * 1024;
 const MAX_DRAWING_DB_BYTES = 8 * 1024 * 1024;
 const MAX_DRAWING_BYTES = 50 * 1024 * 1024;
+// A floor plan as text is tens of kilobytes. This is a sanity check against a
+// whole-site CAD export, not a limit anybody should ever meet.
+const MAX_DXF_BYTES = 8 * 1024 * 1024;
+const DXF_CONTENT_TYPE = 'application/dxf';
 
 const asMb = bytes => `${(bytes / 1024 / 1024).toFixed(1)}MB`;
 
@@ -543,33 +547,85 @@ router.post('/:id/arcsite-pull-drawings', requireRole('admin', 'office'), async 
         const ext = isPng ? 'png' : 'pdf';
         const filename = `${drawing.name || 'Drawing'}.${ext}`;
 
+        // And the same drawing as measurements rather than as a picture of
+        // them. The PNG is what goes on a quote; the DXF is the only one of
+        // the two the drawing tool can price, and ArcSite hands over its URL
+        // in the same response the picture came from — so taking it now costs
+        // one more download and saves somebody exporting the file by hand and
+        // then hunting for it in a file picker.
+        //
+        // Not every drawing has one. It is null until the app has finished
+        // uploading, and exporting DXF is a paid ArcSite feature, so an
+        // account without it simply never sees the field. Nothing here
+        // depends on it arriving.
+        let dxf = null;
+        if (drawing.dxf_url) {
+          try {
+            const got = await arcsite.downloadFile(drawing.dxf_url);
+            if (got.buffer.length > MAX_DXF_BYTES) {
+              console.warn(`ArcSite DXF for "${label}" is ${asMb(got.buffer.length)} — left behind`);
+            } else {
+              dxf = got.buffer;
+            }
+          } catch (err) {
+            // The picture is what was asked for. A drawing that arrives
+            // without its measurements is still the drawing, so this is noted
+            // and the pull carries on rather than failing the lot.
+            console.warn(`ArcSite DXF for "${label}" could not be fetched:`, err.message);
+          }
+        }
+
         // The bucket holds the bytes where it can; the row keeps the record.
         const storageKey = fileStore.isConfigured()
           ? await fileStore.putObject({ prefix: `jobs/${job.id}/drawings`, filename, buffer, contentType })
           : null;
         const dataUrl = storageKey ? null : `data:${contentType};base64,${buffer.toString('base64')}`;
 
+        const dxfKey = dxf && fileStore.isConfigured()
+          ? await fileStore.putObject({
+            prefix: `jobs/${job.id}/drawings`,
+            filename: `${drawing.name || 'Drawing'}.dxf`,
+            buffer: dxf,
+            contentType: DXF_CONTENT_TYPE,
+          })
+          : null;
+        const dxfInline = dxf && !dxfKey
+          ? `data:${DXF_CONTENT_TYPE};base64,${dxf.toString('base64')}`
+          : null;
+
         // Re-pulling a drawing replaces the row, which would leave the file it
         // used to point at orphaned in the bucket. The old key has to be read
         // before the upsert overwrites it.
         const { rows: [existing] } = await pool.query(
-          'SELECT storage_key FROM job_attachments WHERE job_id=$1 AND arcsite_drawing_id=$2',
+          'SELECT storage_key, dxf_storage_key FROM job_attachments WHERE job_id=$1 AND arcsite_drawing_id=$2',
           [job.id, drawing.id]
         );
 
         await queryRetryingDroppedConnection(
           pool,
           `INSERT INTO job_attachments
-             (job_id, uploaded_by, filename, mime_type, data_base64, arcsite_drawing_id, storage_key, size_bytes)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+             (job_id, uploaded_by, filename, mime_type, data_base64, arcsite_drawing_id, storage_key, size_bytes,
+              dxf_storage_key, dxf_base64, dxf_bytes)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
            ON CONFLICT (job_id, arcsite_drawing_id) WHERE arcsite_drawing_id IS NOT NULL DO UPDATE
              SET filename=EXCLUDED.filename, mime_type=EXCLUDED.mime_type,
                  data_base64=EXCLUDED.data_base64, storage_key=EXCLUDED.storage_key,
-                 size_bytes=EXCLUDED.size_bytes, created_at=NOW()`,
-          [job.id, req.user.id, filename, contentType, dataUrl, drawing.id, storageKey, buffer.length]
+                 size_bytes=EXCLUDED.size_bytes, created_at=NOW(),
+                 -- A re-pull that could not get the DXF keeps the one already
+                 -- held. Dropping measurements because ArcSite happened to be
+                 -- slow to upload them this time would be a strange way to
+                 -- repay somebody for pressing the button twice.
+                 dxf_storage_key=COALESCE(EXCLUDED.dxf_storage_key, job_attachments.dxf_storage_key),
+                 dxf_base64=COALESCE(EXCLUDED.dxf_base64, job_attachments.dxf_base64),
+                 dxf_bytes=COALESCE(EXCLUDED.dxf_bytes, job_attachments.dxf_bytes)`,
+          [job.id, req.user.id, filename, contentType, dataUrl, drawing.id, storageKey, buffer.length,
+            dxfKey, dxfInline, dxf ? dxf.length : null]
         );
         if (existing?.storage_key && existing.storage_key !== storageKey) {
           await fileStore.deleteObject(existing.storage_key);
+        }
+        if (existing?.dxf_storage_key && dxfKey && existing.dxf_storage_key !== dxfKey) {
+          await fileStore.deleteObject(existing.dxf_storage_key);
         }
         pulled.push(filename);
       } catch (err) {
@@ -609,13 +665,40 @@ router.get('/:id/attachments', async (req, res) => {
       // rows are drawings in order to offer to open them, and the drawing tool
       // needs the corners themselves the moment one is picked.
       `SELECT a.id, a.filename, a.mime_type, a.created_at, a.arcsite_drawing_id, a.category,
-              a.plan_json, u.name AS uploader_name
+              a.plan_json, u.name AS uploader_name,
+              -- Whether the measurements came down with the picture, so the
+              -- drawing tool can offer this drawing by name instead of
+              -- sending somebody to a file picker. The text itself stays
+              -- behind its own request: it is the one part of an attachment
+              -- that nothing on the tab needs until somebody asks to price it.
+              (a.dxf_storage_key IS NOT NULL OR a.dxf_base64 IS NOT NULL) AS has_dxf
        FROM job_attachments a LEFT JOIN users u ON u.id = a.uploaded_by
        WHERE a.job_id=$1${filter} ORDER BY a.created_at DESC`,
       params
     );
     res.json(rows);
   } catch { res.status(500).json({ error: 'Server error' }); }
+});
+// The DXF that came down with a pulled ArcSite drawing, as text, for the
+// drawing tool to read its outlines out of.
+router.get('/:id/attachments/:attId/dxf', async (req, res) => {
+  try {
+    const { rows: [row] } = await pool.query(
+      'SELECT dxf_storage_key, dxf_base64 FROM job_attachments WHERE id=$1 AND job_id=$2',
+      [req.params.attId, req.params.id]);
+    if (!row) return res.status(404).json({ error: 'Not found' });
+    if (!row.dxf_storage_key && !row.dxf_base64) {
+      return res.status(404).json({ error: 'No measurements came with this drawing' });
+    }
+    const buf = await fileStore.readBytes({ key: row.dxf_storage_key, inline: row.dxf_base64 });
+    // Sent as text, which is what it is and what the reader wants. Labelling
+    // it as DXF here only persuades the browser to download it instead.
+    res.set('Content-Type', 'text/plain; charset=utf-8');
+    res.send(buf.toString('utf8'));
+  } catch (err) {
+    console.error('Attachment DXF read failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
 });
 router.get('/:id/attachments/:attId/data', async (req, res) => {
   try {

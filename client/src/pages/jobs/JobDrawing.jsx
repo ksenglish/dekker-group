@@ -5,7 +5,7 @@ import { planToDataUrl } from '../../components/plan/planSvg';
 import { perimeterOf, areaOf } from '../../components/plan/planGeometry';
 import { shapesOf, activeIdOf, withShapes, newShape } from '../../components/plan/planShapes';
 import { readArcSiteDxf } from '../../components/plan/dxfImport';
-import DxfImportPanel from '../../components/plan/DxfImportPanel';
+import DxfImportPanel, { DxfSourcePanel } from '../../components/plan/DxfImportPanel';
 import CompositeDeckCalculator from '../presenter/CompositeDeckCalculator';
 import UrbanFenceCalculator from '../presenter/UrbanFenceCalculator';
 import PalingFenceTakeoff from '../presenter/PalingFenceTakeoff';
@@ -102,6 +102,12 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
   // as well, so changing the unit re-reads it rather than asking for the file
   // again.
   const [importing, setImporting] = useState(null); // { name, text, read }
+  // Drawings already on this job that arrived from ArcSite with their
+  // measurements. Asked for once when the tool opens rather than when Import
+  // is pressed, so the button knows straight away whether it has anything to
+  // offer or should go to the file picker.
+  const [sources, setSources] = useState([]);
+  const [choosing, setChoosing] = useState(false);
 
   const dirty = hist.at !== savedAt;
   const canUndo = hist.at > 0;
@@ -138,6 +144,20 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
   const undo = useCallback(() => setHist(h => (h.at > 0 ? { ...h, at: h.at - 1 } : h)), []);
   const redo = useCallback(
     () => setHist(h => (h.at < h.list.length - 1 ? { ...h, at: h.at + 1 } : h)), []);
+
+  useEffect(() => {
+    let dropped = false;
+    api.get(`/jobs/${jobId}/attachments`)
+      .then(r => {
+        if (dropped) return;
+        setSources((r.data || []).filter(a => a.has_dxf));
+      })
+      // Nothing to say if this fails: the file picker still works, and a
+      // drawing tool that will not open because a list could not be fetched
+      // is worse than one with a shorter menu.
+      .catch(() => {});
+    return () => { dropped = true; };
+  }, [jobId]);
 
   useEffect(() => {
     const key = e => {
@@ -290,6 +310,29 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
 
   // ── A drawing measured somewhere else ─────────────────────────────────────
 
+  // The Import button. It goes straight to the file picker when there is
+  // nothing of the job's own to offer, because a menu of one item called
+  // "choose a file" is a menu nobody wanted.
+  function startImport() {
+    setErr('');
+    if (sources.length) setChoosing(true);
+    else document.getElementById('dxf-file')?.click();
+  }
+
+  // A drawing ArcSite already sent. The bytes are on the job, so this is a
+  // request rather than a trip through the file system.
+  async function pickSource(src) {
+    setErr(''); setBusy('import:' + src.id);
+    try {
+      const { data } = await api.get(`/jobs/${jobId}/attachments/${src.id}/dxf`);
+      const text = typeof data === 'string' ? data : String(data ?? '');
+      setChoosing(false);
+      setImporting({ name: src.filename, text, read: readArcSiteDxf(text) });
+    } catch (ex) {
+      setErr(ex.response?.data?.error || ex.message || 'Could not read that drawing.');
+    } finally { setBusy(''); }
+  }
+
   async function chooseFile(e) {
     const file = e.target.files?.[0];
     // Cleared straight away, so picking the same file twice in a row still
@@ -298,6 +341,7 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
     e.target.value = '';
     if (!file) return;
     setErr('');
+    setChoosing(false);
     if (file.size > MAX_DXF_BYTES) {
       setErr('That file is too big to be a floor plan — check it is the right one.');
       return;
@@ -404,8 +448,8 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
             path="M9 7.5 L15 7.5 A5 5 0 1 1 15 17.5 L8.5 17.5 M9 7.5 L12.2 4.4 M9 7.5 L12.2 10.6" />
           <HeadBtn label="Redo" disabled={!canRedo} onClick={redo}
             path="M15 7.5 L9 7.5 A5 5 0 1 0 9 17.5 L15.5 17.5 M15 7.5 L11.8 4.4 M15 7.5 L11.8 10.6" />
-          <HeadBtn label="Import" disabled={busy !== ''} busy={busy === 'import'}
-            onClick={() => document.getElementById('dxf-file')?.click()}
+          <HeadBtn label="Import" disabled={busy !== ''} busy={busy.startsWith('import')}
+            onClick={startImport}
             path="M12 3 v10 M12 13 L8.5 9.5 M12 13 L15.5 9.5 M4.5 15 v4 h15 v-4" />
           <HeadBtn label="Calculator" on={showCalcs || calculator !== 'none'}
             onClick={() => setShowCalcs(v => !v)}
@@ -423,6 +467,16 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
           like something has gone wrong with the page. */}
       <input id="dxf-file" type="file" accept=".dxf,.DXF,text/plain"
         style={{ display: 'none' }} onChange={chooseFile} />
+
+      {choosing && (
+        <DxfSourcePanel
+          sources={sources}
+          busyId={busy.startsWith('import:') ? busy.slice(7) : null}
+          onPick={pickSource}
+          onChooseFile={() => document.getElementById('dxf-file')?.click()}
+          onCancel={() => setChoosing(false)}
+        />
+      )}
 
       {importing && (
         <DxfImportPanel

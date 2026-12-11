@@ -160,3 +160,51 @@ function Thumb({ outline }) {
     </svg>
   );
 }
+
+// Where the measurements are coming from.
+//
+// The file picker is the fallback, not the front door. A drawing scanned in
+// ArcSite has already been pulled onto this job — picture and measurements
+// together — so asking somebody to go and find the same file again in Windows
+// Explorer is asking them to do by hand what the job already did for them.
+export function DxfSourcePanel({ sources, onPick, onChooseFile, onCancel, busyId }) {
+  return (
+    <div className={styles.sheet} role="dialog" aria-label="Where from">
+      <div className={styles.panel}>
+        <header className={styles.head}>
+          <div>
+            <h2 className={styles.title}>Bring in a drawing</h2>
+            <p className={styles.from}>
+              {sources.length === 1
+                ? 'One drawing came from ArcSite with its measurements'
+                : `${sources.length} drawings came from ArcSite with their measurements`}
+            </p>
+          </div>
+          <button type="button" className={styles.x} onClick={onCancel} aria-label="Cancel">✕</button>
+        </header>
+
+        <ul className={styles.list}>
+          {sources.map(src => (
+            <li key={src.id}>
+              <button type="button" className={styles.source}
+                disabled={!!busyId} onClick={() => onPick(src)}>
+                <span className={styles.sourceIcon} aria-hidden="true">📐</span>
+                <span className={styles.what}>
+                  <strong>{src.filename}</strong>
+                  <em>{busyId === src.id ? 'Reading…' : 'From ArcSite'}</em>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <footer className={styles.foot}>
+          <button type="button" className={styles.ghost} onClick={onChooseFile}>
+            Choose a file instead
+          </button>
+          <button type="button" className={styles.ghost} onClick={onCancel}>Cancel</button>
+        </footer>
+      </div>
+    </div>
+  );
+}

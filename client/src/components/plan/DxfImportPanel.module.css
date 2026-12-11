@@ -71,3 +71,17 @@
 .ghost { background: none; border: 1px solid var(--color-border); color: var(--color-text); }
 .go { background: var(--color-primary); border: none; color: #fff; }
 .go:disabled { opacity: 0.5; cursor: default; }
+
+/* ── Picking which drawing ──────────────────────────────────────────────── */
+.source {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 10px; border-radius: 8px; cursor: pointer;
+  border: 1px solid transparent; background: none; font: inherit;
+}
+.source:hover:not(:disabled) { background: #eff6ff; border-color: #bfdbfe; }
+.source:disabled { opacity: 0.6; cursor: default; }
+.sourceIcon {
+  width: 40px; height: 40px; flex-shrink: 0; font-size: 20px;
+  display: flex; align-items: center; justify-content: center;
+  background: #f1f5f9; border-radius: 8px;
+}
