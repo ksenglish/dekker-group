@@ -139,17 +139,43 @@ async function addItem(req, res) {
   if (!String(description || '').trim()) return res.status(400).json({ error: 'Give the material a description' });
   const q = Number(quantity === undefined ? 1 : quantity);
   if (!Number.isFinite(q) || q <= 0) return res.status(400).json({ error: 'Quantity must be more than zero' });
+  const client = await pool.connect();
   try {
-    const { rows: [row] } = await pool.query(
-      `INSERT INTO job_materials (job_id, product_id, description, supplier, unit, quantity, source, notes, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,'manual',$7,
-               (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM job_materials WHERE job_id = $1))
-       RETURNING *`,
-      [req.params.id, product_id || null, String(description).trim(),
-       supplier?.trim() || null, unit?.trim() || null, q, notes?.trim() || null]
+    await client.query('BEGIN');
+    // Split the same way a quote's lines are: three in the warehouse and a
+    // line for five lands as three to collect and two to buy, however the
+    // line got here. Typed in by hand is not a reason to order what is
+    // already on the shelf.
+    const parts = await materials.splitAgainstStock(client, req.params.id, [{
+      product_id: product_id || null,
+      description: String(description).trim(),
+      supplier: supplier?.trim() || null,
+      unit: unit?.trim() || null,
+      quantity: q,
+      notes: notes?.trim() || null,
+    }]);
+    const { rows: [{ next }] } = await client.query(
+      'SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM job_materials WHERE job_id = $1',
+      [req.params.id]
     );
-    res.status(201).json(row);
-  } catch (err) { console.error('[materials]', err.message); res.status(500).json({ error: 'Server error' }); }
+    const written = [];
+    for (const [i, part] of parts.entries()) {
+      const { rows: [row] } = await client.query(
+        `INSERT INTO job_materials (job_id, product_id, description, supplier, unit, quantity,
+                                    source, notes, sort_order, stock_source, stock_location_id)
+         VALUES ($1,$2,$3,$4,$5,$6,'manual',$7,$8,$9,$10)
+         RETURNING *`,
+        [req.params.id, part.product_id, part.description, part.supplier, part.unit,
+         part.quantity, part.notes, Number(next) + i, part.stock_source, part.stock_location_id]
+      );
+      written.push(row);
+    }
+    await client.query('COMMIT');
+    res.status(201).json(written[0]);
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[materials]', err.message); res.status(500).json({ error: 'Server error' });
+  } finally { client.release(); }
 }
 
 async function updateItem(req, res) {

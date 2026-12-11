@@ -378,3 +378,26 @@
   color: #3730a3; text-align: left; cursor: pointer;
 }
 .addToList:hover { background: #e0e7ff; }
+
+/* Our own shelf, set apart from the suppliers above and below it. Green
+   rather than the supplier grey: this part of the list is already paid for
+   and already here, and that is the whole point of separating it out. */
+.groupStock {
+  border-color: #bbf7d0;
+}
+.groupStock .groupHead {
+  background: #f0fdf4;
+}
+.supplierStock {
+  color: #166534;
+}
+.stockWhere {
+  margin-left: 8px;
+  font-style: normal;
+  font-size: 12px;
+  color: #166534;
+  white-space: nowrap;
+}
+/* Not "To order", which is what it would otherwise say about something that
+   is already ours and already here. */
+.stCollect { background: #dcfce7; color: #166534; }

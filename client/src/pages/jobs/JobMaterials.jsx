@@ -103,7 +103,7 @@ function PickupModal({ jobId, team, items, onClose, onDone }) {
   );
 }
 
-function Row({ jobId, item, checked, onToggle, onChanged, canEdit, canUndo }) {
+function Row({ jobId, item, checked, onToggle, onChanged, canEdit, canUndo, fromStock }) {
   const [editing, setEditing] = useState(false);
   const [f, setF] = useState({ description: '', quantity: '', supplier: '', unit: '' });
   const [busy, setBusy] = useState(false);
@@ -147,7 +147,11 @@ function Row({ jobId, item, checked, onToggle, onChanged, canEdit, canUndo }) {
     );
   }
 
-  const st = STATUS[item.status] || STATUS.needed;
+  // "To order" is wrong for something already on our own shelf: there is
+  // nothing to order, and a list that says there is will have it ordered.
+  const st = item.status === 'needed' && fromStock
+    ? { label: 'To collect', cls: 'stCollect' }
+    : STATUS[item.status] || STATUS.needed;
   // What has been arranged for this line, in the words a crew needs: who is
   // picking it up, or what was ordered and when. Said instead of "To order",
   // which answered none of the questions anybody standing on site has.
@@ -177,9 +181,19 @@ function Row({ jobId, item, checked, onToggle, onChanged, canEdit, canUndo }) {
 
             Only while it is still a line to arrange: once it is ordered or
             received the question has been answered and the shelf is not
-            part of it any more. */}
-        {item.status === 'needed' && !item.pickup_user_id && (
+            part of it any more.
+
+            Not on a line that is already coming off the shelf, and not on the
+            remainder of one that was split: the heading above says where the
+            held ones are, and the badge would be counting the same shelf a
+            second time — "7 in stock" beside the one that is left to buy,
+            when all seven are the line above. */}
+        {item.status === 'needed' && !item.pickup_user_id && !fromStock && !item.stock_already_taken && (
           <StockBadge quantity={item.stock_on_hand} needed={item.quantity} unit={item.unit} />
+        )}
+        {/* Which van. "Van Stock · 1 each" is not an instruction on its own. */}
+        {fromStock && item.stock_location_name && (
+          <em className={styles.stockWhere}>from {item.stock_location_name}</em>
         )}
       </span>
       <span className={styles.qty}>{qty(item.quantity)}{item.unit ? ` ${item.unit}` : ''}</span>
@@ -439,15 +453,23 @@ export default function JobMaterials({ jobId, user }) {
         // "what is outstanding here" is nothing. Undoing a line puts them
         // back, because then there is something to arrange again.
         const allSorted = group.items.length > 0 && !group.items.some(waiting);
+        // Our own shelf. There is nothing to order, so none of the ways of
+        // ordering are offered — only somebody to go and get it.
+        const fromStock = !!group.stock_source;
         return (
-          <div key={group.supplier || 'none'} className={styles.group}>
+          <div key={group.stock_source ? `stock:${group.stock_source}` : group.supplier || 'none'}
+            className={fromStock ? `${styles.group} ${styles.groupStock}` : styles.group}>
             <div className={styles.groupHead}>
               <input type="checkbox" disabled={needed.length === 0 || allSorted}
                 checked={needed.length > 0 && pickedHere === needed.length}
                 onChange={() => toggleGroup(group)} />
-              <span className={styles.supplier}>
-                {group.supplier || 'No supplier set'}
-                {group.supplier_account && <em className={styles.account}>acct {group.supplier_account}</em>}
+              <span className={fromStock ? `${styles.supplier} ${styles.supplierStock}` : styles.supplier}>
+                {fromStock
+                  ? (group.stock_source === 'warehouse' ? '🏠 Warehouse Stock' : '🚐 Van Stock')
+                  : group.supplier || 'No supplier set'}
+                {!fromStock && group.supplier_account
+                  && <em className={styles.account}>acct {group.supplier_account}</em>}
+                {fromStock && <em className={styles.account}>already held · nothing to order</em>}
               </span>
               <span className={styles.groupCount}>
                 {group.items.length} item{group.items.length === 1 ? '' : 's'}
@@ -455,7 +477,7 @@ export default function JobMaterials({ jobId, user }) {
               </span>
               {/* Said once, instead of a row of buttons that can do nothing. */}
               {allSorted && <span className={styles.groupSorted}>✓ All sorted</span>}
-              {canOrder && !allSorted && (
+              {canOrder && !allSorted && !fromStock && (
                 <span className={styles.groupActions}>
                   <button className={styles.btnCollect} disabled={pickedHere === 0}
                     onClick={() => setOrdering({ method: 'collect', group })}>
@@ -488,7 +510,7 @@ export default function JobMaterials({ jobId, user }) {
                 </span>
               )}
             </div>
-            {!group.supplier && !allSorted && (
+            {!group.supplier && !fromStock && !allSorted && (
               <p className={styles.noSupplier}>
                 These have no supplier on the price list, so they cannot be ordered from here yet.
                 Set one on the product, or edit the line below.
@@ -506,7 +528,7 @@ export default function JobMaterials({ jobId, user }) {
                 <span />
               </div>
               {group.items.map(item => (
-                <Row key={item.id} jobId={jobId} item={item}
+                <Row key={item.id} jobId={jobId} item={item} fromStock={fromStock}
                   checked={picked.includes(item.id)} onToggle={toggle}
                   onChanged={load} canEdit={canEdit} canUndo={canOrder} />
               ))}
