@@ -92,7 +92,10 @@ async function completeLogin(user, res) {
   res.cookie('refreshToken', refreshToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict',
+    // 'none' dated from the app living on pages.dev and calling Render across
+    // sites. It is served from the same site as the API now, so the cookie has
+    // no reason to travel on another site's requests.
+    sameSite: 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
   res.json({ accessToken, user: { id: user.id, name: user.name, email: user.email, role: user.role, permissions: user.permissions || {}, licence_number: user.licence_number, mobile: user.mobile, mobile_nav: user.mobile_nav || 'rail', default_billing_rate_id: user.default_billing_rate_id } });

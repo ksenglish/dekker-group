@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
 import 'react-pdf/dist/esm/Page/TextLayer.css';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import api from '../../lib/api';
 import styles from './SalesPresenter.module.css';
 import { overlayClose } from '../../lib/overlayClose';
@@ -39,8 +40,9 @@ function useReportRecommendation(onRecommend, recommendedKey, priceProduct) {
   }, [onRecommend, recommendedKey, priceProduct?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-// Use CDN worker so Vite doesn't need to bundle it
-pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.js`;
+// Bundled with the app rather than fetched from unpkg: code from a CDN runs
+// with the app's full access, so a compromised or hijacked CDN would too.
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 // ── Calculators ───────────────────────────────────────────────────────────────
 

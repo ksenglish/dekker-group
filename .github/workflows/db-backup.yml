@@ -1,0 +1,133 @@
+# Nightly backup of the Dekker App, kept outside Render.
+#
+# Every night this:
+#   1. dumps the whole Postgres database,
+#   2. restores that dump into a throwaway database and checks the main tables
+#      came back — a backup nobody has restored is a guess,
+#   3. encrypts it, so a leaked backup file is useless without the passphrase,
+#   4. uploads it to a backup bucket in Cloudflare R2 (daily, plus a monthly
+#      copy on the 1st),
+#   5. copies any new job attachments from the live bucket into the backup
+#      bucket. Nothing is ever deleted from the backup copy.
+#
+# A failed run emails the repository owner (GitHub does this by default).
+# Setup, retention and restore steps: docs/BACKUP_AND_RESTORE.md
+#
+# Cost: GitHub's free Actions minutes (a run is a few minutes) and R2's free
+# tier (10 GB stored, no egress fees).
+
+name: Nightly database backup
+
+on:
+  schedule:
+    # 14:00 UTC = 2am NZST / 3am NZDT
+    - cron: '0 14 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      BACKUP_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+      ATTACHMENTS_BUCKET: ${{ secrets.R2_ATTACHMENTS_BUCKET }}
+    steps:
+      - name: Check the secrets are set
+        run: |
+          missing=0
+          for v in DATABASE_URL BACKUP_PASSPHRASE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY BACKUP_BUCKET; do
+            if [ -z "${!v}" ]; then echo "::error::Secret for $v is not set"; missing=1; fi
+          done
+          [ "$R2_ENDPOINT" = "https://.r2.cloudflarestorage.com" ] && { echo "::error::R2_ACCOUNT_ID is not set"; missing=1; }
+          exit $missing
+
+      - name: Install a Postgres client matching the server
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          # Any client can ask the version; pg_dump itself must be at least as
+          # new as the server, so install the matching major version.
+          sudo apt-get install -y -qq postgresql-client >/dev/null
+          major=$(psql "$DATABASE_URL" -Atc "SELECT current_setting('server_version_num')::int / 10000")
+          echo "Server is Postgres $major"
+          sudo apt-get install -y -qq "postgresql-client-$major" >/dev/null
+          echo "PG_MAJOR=$major" >> "$GITHUB_ENV"
+          echo "PG_BIN=/usr/lib/postgresql/$major/bin" >> "$GITHUB_ENV"
+
+      - name: Dump the database
+        run: |
+          stamp=$(date -u +%Y-%m-%d)
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          "$PG_BIN/pg_dump" "$DATABASE_URL" --format=custom --compress=9 \
+            --no-owner --no-privileges --file="dekker-$stamp.dump"
+          ls -lh "dekker-$stamp.dump"
+          # Row counts at dump time, compared after the test restore below.
+          psql "$DATABASE_URL" -Atc "
+            SELECT 'customers', count(*) FROM customers UNION ALL
+            SELECT 'jobs', count(*) FROM jobs UNION ALL
+            SELECT 'quotes', count(*) FROM quotes UNION ALL
+            SELECT 'users', count(*) FROM users" | sort > counts-live.txt
+          cat counts-live.txt
+
+      - name: Test-restore into a throwaway database
+        run: |
+          docker run -d --name restore-test -e POSTGRES_PASSWORD=test -p 5433:5432 "postgres:$PG_MAJOR" >/dev/null
+          for i in $(seq 1 30); do
+            docker exec restore-test pg_isready -U postgres >/dev/null 2>&1 && break; sleep 2
+          done
+          export PGPASSWORD=test
+          "$PG_BIN/pg_restore" -h localhost -p 5433 -U postgres -d postgres \
+            --no-owner --no-privileges --exit-on-error "dekker-$STAMP.dump"
+          psql -h localhost -p 5433 -U postgres -d postgres -Atc "
+            SELECT 'customers', count(*) FROM customers UNION ALL
+            SELECT 'jobs', count(*) FROM jobs UNION ALL
+            SELECT 'quotes', count(*) FROM quotes UNION ALL
+            SELECT 'users', count(*) FROM users" | sort > counts-restored.txt
+          cat counts-restored.txt
+          # Rows can be added between the dump and the count query, so the
+          # restored count may trail the live one slightly. What must never
+          # happen is a table that had rows coming back empty.
+          if ! join -t'|' counts-live.txt counts-restored.txt \
+               | awk -F'|' '$2 > 0 && $3 == 0 { print "::error::" $1 " restored empty"; bad=1 } END { exit bad }'; then
+            exit 1
+          fi
+          docker rm -f restore-test >/dev/null
+
+      - name: Encrypt
+        run: |
+          gpg --batch --yes --symmetric --cipher-algo AES256 \
+            --passphrase-fd 0 --output "dekker-$STAMP.dump.gpg" "dekker-$STAMP.dump" <<< "$BACKUP_PASSPHRASE"
+          rm "dekker-$STAMP.dump"
+          ls -lh "dekker-$STAMP.dump.gpg"
+
+      - name: Upload to R2
+        run: |
+          aws s3 cp "dekker-$STAMP.dump.gpg" "s3://$BACKUP_BUCKET/db/daily/dekker-$STAMP.dump.gpg" \
+            --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          if [ "$(date -u +%d)" = "01" ]; then
+            aws s3 cp "dekker-$STAMP.dump.gpg" "s3://$BACKUP_BUCKET/db/monthly/dekker-$STAMP.dump.gpg" \
+              --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          fi
+          echo "Uploaded db/daily/dekker-$STAMP.dump.gpg"
+
+      - name: Copy new attachments to the backup bucket
+        if: env.ATTACHMENTS_BUCKET != ''
+        run: |
+          # No --delete: a file removed from the live bucket, by accident or
+          # by an intruder, stays in the backup.
+          aws s3 sync "s3://$ATTACHMENTS_BUCKET" "s3://$BACKUP_BUCKET/files/" \
+            --endpoint-url "$R2_ENDPOINT" --only-show-errors

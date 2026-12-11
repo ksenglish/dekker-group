@@ -45,23 +45,35 @@ const app = express();
 // Render only ever sets PORT, so production is unaffected.
 const PORT = process.env.SERVER_PORT || process.env.PORT || 3001;
 
+const { securityHeaders, authLimiter, webhookLimiter, publicLimiter } = require('./middleware/security');
+
+app.use(securityHeaders);
 app.use(compression()); // gzip all responses — cuts bandwidth 60-80%
+// Exact addresses only. This used to accept anything ending in .pages.dev or
+// .onrender.com — but anyone can put a page on either for free, and with
+// credentials allowed such a page could call /api/auth/refresh with a
+// logged-in person's cookie and read back a working access token. Add another
+// address with CORS_EXTRA_ORIGINS (comma-separated, full https:// origins).
+function withProtocol(raw) {
+  // CLIENT_URL from Render's fromService may come without protocol — normalise
+  return raw.startsWith('http') ? raw : `https://${raw}`;
+}
+const allowedOrigins = new Set([
+  'http://localhost:5173',
+  'http://localhost:3001',
+  'https://app.dekkerair.co.nz',
+  'https://dekker-group.onrender.com',
+  ...[process.env.CLIENT_URL, ...(process.env.CORS_EXTRA_ORIGINS || '').split(',')]
+    .map(s => (s || '').trim().replace(/\/+$/, ''))
+    .filter(Boolean)
+    .map(withProtocol),
+]);
 const restrictedCors = cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true); // same-origin / non-browser requests
-    const raw = process.env.CLIENT_URL || '';
-    // CLIENT_URL from Render's fromService may come without protocol — normalise
-    const allowed = raw.startsWith('http') ? raw : raw ? `https://${raw}` : null;
-    if (
-      origin === 'http://localhost:5173' ||
-      origin === 'http://localhost:3001' ||
-      (allowed && origin === allowed) ||
-      origin.endsWith('.pages.dev') ||
-      origin.endsWith('.onrender.com')
-    ) {
-      return callback(null, true);
-    }
-    callback(new Error('Not allowed by CORS'));
+    // false rather than an error: the browser gets no CORS headers and refuses
+    // to hand the response to the page, without the request turning into a 500.
+    callback(null, allowedOrigins.has(origin));
   },
   credentials: true,
 });
@@ -84,6 +96,16 @@ app.use('/api/xero/webhook', express.raw({ type: 'application/json' }), xeroWebh
 // Before the body parsers, so a request that dies parsing a large upload is
 // still counted among what was in flight when memory went up.
 app.use(trackRequests());
+
+// Rate limits on everything that answers without a login. Signed-in routes
+// are left alone: the whole office shares one address, and a token is
+// already needed to reach them.
+['/api/auth/login', '/api/auth/verify-otp', '/api/auth/resend-otp',
+  '/api/auth/forgot-password', '/api/auth/set-password', '/api/auth/reset-token']
+  .forEach(p => app.use(p, authLimiter));
+app.use('/api/leads/webhook', webhookLimiter);
+app.use(['/api/public', '/api/quotes/public', '/api/jobs/service-report/public',
+  '/api/jobs/work-programme/public'], publicLimiter);
 
 app.use(express.json({ limit: '15mb' }));
 app.use(cookieParser());
@@ -174,7 +196,14 @@ async function start() {
 app.use((err, req, res, next) => {
   console.error('Unhandled route error:', err);
   if (res.headersSent) return next(err);
-  res.status(500).json({ error: err.message || 'Server error' });
+  // Errors deliberately raised with a status (bad JSON, a body too large)
+  // carry a message meant for the caller. Anything else is a crash, and its
+  // message can name tables, columns or file paths — that stays in the log.
+  const status = err.status || err.statusCode;
+  if (status && status >= 400 && status < 500) {
+    return res.status(status).json({ error: err.expose ? err.message : 'Bad request' });
+  }
+  res.status(500).json({ error: 'Server error' });
 });
 
 start().catch(err => { console.error('Startup failed:', err); process.exit(1); });
