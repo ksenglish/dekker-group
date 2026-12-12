@@ -13,9 +13,10 @@
 Each night's database copy is **restored into a throwaway database and
 checked** before it is uploaded, so a run that goes green has produced a backup
 that is known to restore. A failed run emails the GitHub repository owner.
-A run GitHub never starts sends nothing, so glance at the Actions page now and
-then: there should be at least one green run of several minutes every night.
-Runs of a few seconds are the retries finding nothing to do.
+A run GitHub never starts sends nothing, so the app checks too: if no backup
+has succeeded for 32 hours it emails kyle@dekkergroup.co.nz, daily until one does
+(change the address with `BACKUP_ALERT_EMAIL` on Render). On the Actions page,
+runs of a few seconds are the retries finding nothing to do.
 
 Backup files are encrypted (AES-256, gpg). **Without the passphrase they cannot
 be opened, by anyone, including us.**

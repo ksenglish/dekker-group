@@ -186,6 +186,7 @@ async function start() {
     require('./services/siteVisitSweep').startSiteVisitSweep();
     require('./services/stalledJobSweep').startStalledJobSweep();
     require('./services/longRunningTimers').startTimerNudge();
+    require('./services/backupWatch').startBackupWatch();
   });
   // A deploy or a restart should finish what it is serving first — being cut
   // off mid-response is what the team sees as the app "crashing".

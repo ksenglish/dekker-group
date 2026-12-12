@@ -120,6 +120,19 @@ async function headContentType(key) {
   }
 }
 
+// When an object was last written, or null if there isn't one. Unlike the
+// helpers above, any other failure throws: "not there" and "could not look"
+// mean different things to the caller.
+async function lastModified(key) {
+  try {
+    const res = await s3().send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }));
+    return res.LastModified || null;
+  } catch (err) {
+    if (err.$metadata?.httpStatusCode === 404) return null;
+    throw err;
+  }
+}
+
 async function getObjectBuffer(key) {
   return (await getObject(key)).buffer;
 }
@@ -193,6 +206,7 @@ module.exports = {
   getObject,
   getObjectBuffer,
   headContentType,
+  lastModified,
   deleteObject,
   readAttachmentBuffer,
   readAttachmentDataUrl,

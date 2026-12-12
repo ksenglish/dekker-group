@@ -201,3 +201,9 @@ jobs:
           date -u +%Y-%m-%dT%H:%M:%SZ > last-success
           aws s3 cp last-success "s3://$BACKUP_BUCKET/state/last-success" \
             --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          # And where the app can see it: server/src/services/backupWatch.js
+          # emails if this stops being updated.
+          if [ -n "$ATTACHMENTS_BUCKET" ]; then
+            aws s3 cp last-success "s3://$ATTACHMENTS_BUCKET/backup-status/last-success" \
+              --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          fi
