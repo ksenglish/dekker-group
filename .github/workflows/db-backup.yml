@@ -20,8 +20,13 @@ name: Nightly database backup
 
 on:
   schedule:
-    # 14:00 UTC = 2am NZST / 3am NZDT
-    - cron: '0 14 * * *'
+    # Three chances a night, because GitHub does not promise to start a
+    # scheduled run: it delays or drops them when busy, worst on the hour, and
+    # a dropped run sends no email. The later two stop straight away if a
+    # backup has already succeeded.
+    - cron: '17 13 * * *' # 1:17am NZST / 2:17am NZDT
+    - cron: '43 15 * * *' # 3:43am NZST / 4:43am NZDT
+    - cron: '23 18 * * *' # 6:23am NZST / 7:23am NZDT
   workflow_dispatch: {}
 
 permissions:
@@ -32,7 +37,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.recent.outputs.needed }}
+    steps:
+      - name: Is a backup still needed?
+        id: recent
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          BACKUP_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+        run: |
+          # Any doubt at all (no marker, no answer, odd date) means back up.
+          needed=true
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            last=$(aws s3api head-object --bucket "$BACKUP_BUCKET" --key state/last-success \
+              --endpoint-url "$R2_ENDPOINT" --query LastModified --output text 2>/dev/null || true)
+            then=$(date -d "${last:-invalid}" +%s 2>/dev/null || echo 0)
+            hours=$(( ($(date +%s) - then) / 3600 ))
+            if [ "$hours" -lt 8 ]; then needed=false; echo "Last success was ${hours}h ago, nothing to do"; fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
   backup:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -159,3 +192,12 @@ jobs:
             --stats 30s --stats-one-line --stats-log-level NOTICE
           echo "Live attachments:";   rclone size "r2:$ATTACHMENTS_BUCKET"
           echo "Backup attachments:"; rclone size "r2:$BACKUP_BUCKET/files"
+
+      - name: Record the success
+        run: |
+          # Reached only if every step above worked, so a run that failed part
+          # way is tried again at the next time. Outside db/, which is locked
+          # against overwriting.
+          date -u +%Y-%m-%dT%H:%M:%SZ > last-success
+          aws s3 cp last-success "s3://$BACKUP_BUCKET/state/last-success" \
+            --endpoint-url "$R2_ENDPOINT" --only-show-errors

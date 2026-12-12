@@ -4,7 +4,7 @@
 
 | What | How | Where | Kept |
 |---|---|---|---|
-| Database (everything: customers, jobs, quotes, invoices, users, settings) | Nightly GitHub Action (`.github/workflows/db-backup.yml`), 2am NZ | R2 backup bucket, `db/daily/` | 30 days |
+| Database (everything: customers, jobs, quotes, invoices, users, settings) | Nightly GitHub Action (`.github/workflows/db-backup.yml`), first try about 2am NZ, retried about 4:45am and 7:20am if needed | R2 backup bucket, `db/daily/` | 30 days |
 | Database, monthly | Same run, on the 1st | R2 backup bucket, `db/monthly/` | 13 months |
 | Job attachments (drawings, photos) | Same run copies new files across; never deletes | R2 backup bucket, `files/` | Forever |
 | Render's own database backups | Render, if on a paid plan | Render dashboard | Per plan |
@@ -13,6 +13,9 @@
 Each night's database copy is **restored into a throwaway database and
 checked** before it is uploaded, so a run that goes green has produced a backup
 that is known to restore. A failed run emails the GitHub repository owner.
+A run GitHub never starts sends nothing, so glance at the Actions page now and
+then: there should be at least one green run of several minutes every night.
+Runs of a few seconds are the retries finding nothing to do.
 
 Backup files are encrypted (AES-256, gpg). **Without the passphrase they cannot
 be opened, by anyone, including us.**
