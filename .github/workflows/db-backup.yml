@@ -35,12 +35,19 @@ jobs:
   backup:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    defaults:
+      run:
+        # Naming bash turns on pipefail, so a failed psql isn't hidden by `| sort`.
+        shell: bash
     env:
       DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
       BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
       AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
+      # R2 does not support every checksum newer AWS CLIs add by default.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
       R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
       BACKUP_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
       ATTACHMENTS_BUCKET: ${{ secrets.R2_ATTACHMENTS_BUCKET }}
@@ -70,7 +77,9 @@ jobs:
 
       - name: Dump the database
         run: |
-          stamp=$(date -u +%Y-%m-%d)
+          # Time included: the bucket lock refuses overwrites, so a second run
+          # on the same day needs a name of its own.
+          stamp=$(date -u +%Y-%m-%d-%H%M)
           echo "STAMP=$stamp" >> "$GITHUB_ENV"
           "$PG_BIN/pg_dump" "$DATABASE_URL" --format=custom --compress=9 \
             --no-owner --no-privileges --file="dekker-$stamp.dump"
@@ -87,7 +96,9 @@ jobs:
         run: |
           docker run -d --name restore-test -e POSTGRES_PASSWORD=test -p 5433:5432 "postgres:$PG_MAJOR" >/dev/null
           for i in $(seq 1 30); do
-            docker exec restore-test pg_isready -U postgres >/dev/null 2>&1 && break; sleep 2
+            # Over TCP: while the image is still initialising it runs a
+            # temporary server that answers on the socket only.
+            docker exec restore-test pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 2
           done
           export PGPASSWORD=test
           "$PG_BIN/pg_restore" -h localhost -p 5433 -U postgres -d postgres \
@@ -128,6 +139,7 @@ jobs:
         if: env.ATTACHMENTS_BUCKET != ''
         run: |
           # No --delete: a file removed from the live bucket, by accident or
-          # by an intruder, stays in the backup.
-          aws s3 sync "s3://$ATTACHMENTS_BUCKET" "s3://$BACKUP_BUCKET/files/" \
+          # by an intruder, stays in the backup. --copy-props none: R2 has no
+          # object tags, and the CLI asks for them when copying large files.
+          aws s3 sync "s3://$ATTACHMENTS_BUCKET" "s3://$BACKUP_BUCKET/files/" --copy-props none \
             --endpoint-url "$R2_ENDPOINT" --only-show-errors

@@ -21,18 +21,23 @@ be opened, by anyone, including us.**
 
 ### 1. A read-only database login for backups
 
-The backup only needs to read. In the Render dashboard, open the database,
-copy the **External Database URL**, and run this against it (from any psql,
-e.g. `"C:\Program Files\PostgreSQL\17\bin\psql.exe" "<external url>"`).
-Pick a long random password:
+The backup only needs to read, so it gets a login that can do nothing else.
 
-```sql
-CREATE ROLE backup_reader LOGIN PASSWORD '<long random password>';
-GRANT pg_read_all_data TO backup_reader;
-```
+1. Render → **dekker-group-db** → **Connect** (top right) → **External** →
+   copy the **External Database URL**.
+2. In the project folder, run:
+   ```powershell
+   node server/scripts/setup-backup-login.js
+   ```
+   It reads the URL from the clipboard, creates the `backup_reader` login,
+   checks it can read every table and change none, and puts the finished
+   `BACKUP_DATABASE_URL` on the clipboard. It never prints either.
+3. Paste that straight into the GitHub secret (step 4).
 
-The backup URL is the external URL with `backup_reader:<password>` in place of
-the user and password.
+Running it again gives the login a new password, so update the secret too.
+
+**Don't use "+ New default credential" in Render for this.** That creates a
+full-access login and makes it the database's main one.
 
 ### 2. A separate backup bucket in Cloudflare R2
 
@@ -79,7 +84,7 @@ Actions → New repository secret:
 ### 5. Run it once
 
 GitHub → Actions → **Nightly database backup** → **Run workflow**. It should go
-green in a few minutes, and `db/daily/dekker-<date>.dump.gpg` should appear in
+green in a few minutes, and `db/daily/dekker-<date>-<time>.dump.gpg` should appear in
 the bucket.
 
 ## Restoring
@@ -87,7 +92,7 @@ the bucket.
 ### Get a backup file
 
 Cloudflare → R2 → `dekker-backups` → `db/daily/` → download the newest
-`dekker-YYYY-MM-DD.dump.gpg` (or an older one, if the newest already contains
+`dekker-YYYY-MM-DD-HHMM.dump.gpg` (or an older one, if the newest already contains
 the damage).
 
 ### Decrypt it
@@ -95,7 +100,7 @@ the damage).
 Git Bash (comes with Git for Windows):
 
 ```bash
-gpg --decrypt --output dekker.dump dekker-YYYY-MM-DD.dump.gpg
+gpg --decrypt --output dekker.dump dekker-YYYY-MM-DD-HHMM.dump.gpg
 ```
 
 It asks for the passphrase.
@@ -107,9 +112,11 @@ It asks for the passphrase.
    version.
 2. Restore into it:
    ```bash
-   "/c/Program Files/PostgreSQL/17/bin/pg_restore" --no-owner --no-privileges -d "<new database external URL>" dekker.dump
+   "/c/Program Files/PostgreSQL/18/bin/pg_restore" --no-owner --no-privileges -d "<new database external URL>" dekker.dump
    ```
-   Use a `pg_restore` at least as new as the Postgres version the backup came from.
+   The live database is **PostgreSQL 18**, so this needs the version 18 tools;
+   17 may refuse the file. Install them from
+   postgresql.org/download/windows (only "Command Line Tools" is needed).
 3. Render → the `dekker-group` web service → Environment → set `DATABASE_URL`
    to the new database's **internal** URL. The service redeploys.
 4. Sign in and check recent jobs, quotes and invoices.
@@ -117,7 +124,7 @@ It asks for the passphrase.
 ### Option B: Render is gone or locked out
 
 1. New Postgres anywhere (Render on a new account, Neon, Supabase, Railway,
-   AWS RDS), Postgres 16 or newer. Restore as in A.2.
+   AWS RDS), Postgres 18 or newer. Restore as in A.2.
 2. Deploy the app from GitHub. `render.yaml` (Render) and `railway.json`
    (Railway) both describe the build. Set the environment variables:
    `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET` (new random values, which
