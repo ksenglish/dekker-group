@@ -137,9 +137,25 @@ jobs:
 
       - name: Copy new attachments to the backup bucket
         if: env.ATTACHMENTS_BUCKET != ''
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ENV_AUTH: 'true'
+          RCLONE_CONFIG_R2_REGION: auto
+          RCLONE_CONFIG_R2_ENDPOINT: ${{ env.R2_ENDPOINT }}
+          # The key may read and write files, not create or inspect buckets.
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
         run: |
-          # No --delete: a file removed from the live bucket, by accident or
-          # by an intruder, stays in the backup. --copy-props none: R2 has no
-          # object tags, and the CLI asks for them when copying large files.
-          aws s3 sync "s3://$ATTACHMENTS_BUCKET" "s3://$BACKUP_BUCKET/files/" --copy-props none \
-            --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          # rclone rather than `aws s3 sync`: the AWS CLI puts tagging (and
+          # lately annotation) headers on bucket-to-bucket copies, and R2
+          # answers the tagging one with NotImplemented.
+          sudo apt-get install -y -qq rclone >/dev/null
+          rclone version | head -1
+          # "copy", never "sync": a file removed from the live bucket, by
+          # accident or by an intruder, stays in the backup. --checksum
+          # compares from the listing instead of asking about every file.
+          rclone copy "r2:$ATTACHMENTS_BUCKET" "r2:$BACKUP_BUCKET/files" \
+            --checksum --transfers 16 --checkers 16 \
+            --stats 30s --stats-one-line --stats-log-level NOTICE
+          echo "Live attachments:";   rclone size "r2:$ATTACHMENTS_BUCKET"
+          echo "Backup attachments:"; rclone size "r2:$BACKUP_BUCKET/files"
