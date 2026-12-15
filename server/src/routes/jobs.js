@@ -676,7 +676,10 @@ router.get('/:id/attachments', async (req, res) => {
               -- sending somebody to a file picker. The text itself stays
               -- behind its own request: it is the one part of an attachment
               -- that nothing on the tab needs until somebody asks to price it.
-              (a.dxf_storage_key IS NOT NULL OR a.dxf_base64 IS NOT NULL) AS has_dxf
+              (a.dxf_storage_key IS NOT NULL OR a.dxf_base64 IS NOT NULL) AS has_dxf,
+              -- Whether this one is on the customer's service report, so the
+              -- tab can draw the tick already ticked.
+              a.show_on_report
        FROM job_attachments a LEFT JOIN users u ON u.id = a.uploaded_by
        WHERE a.job_id=$1${filter} ORDER BY a.created_at DESC`,
       params
@@ -845,6 +848,30 @@ router.put('/:id/attachments/:attId', async (req, res) => {
     res.json(rows[0]);
   } catch (err) {
     console.error('Drawing save failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Whether this photo goes on the service report the customer is sent.
+//
+// Only a post-install image can be ticked: the Pre-Install tab is the office's
+// own working material, and a PDF on the tab is a COC or a producer statement,
+// sent as its own document rather than drawn on the report.
+router.put('/:id/attachments/:attId/report', async (req, res) => {
+  const show = req.body?.show_on_report === true;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE job_attachments SET show_on_report = $1
+        WHERE id = $2 AND job_id = $3
+          AND category = 'post_install'
+          AND mime_type LIKE 'image/%'
+        RETURNING id, show_on_report`,
+      [show, req.params.attId, req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Not a post-install photo on this job' });
+    res.json(rows[0]);
+  } catch (err) {
+    console.error('Report photo toggle failed:', err.message);
     res.status(500).json({ error: 'Server error' });
   }
 });

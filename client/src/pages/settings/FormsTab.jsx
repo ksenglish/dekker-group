@@ -3,8 +3,7 @@ import api from '../../lib/api';
 import { FIELD_TYPES, STAGES, typeLabel, stageLabel, newFieldId } from '../../lib/formFields';
 import styles from './Settings.module.css';
 
-const EMPTY = { name: '', description: '', stage: 'post_install', fields: [],
-  show_photos_on_report: true };
+const EMPTY = { name: '', description: '', stage: 'post_install', fields: [] };
 
 function FieldEditor({ field, onChange, onRemove, onMove, isFirst, isLast }) {
   const needsOptions = field.type === 'select';
@@ -80,10 +79,7 @@ function TemplateEditor({ template, onSave, onCancel }) {
     if (unlabelled) return setError(`${unlabelled} field${unlabelled === 1 ? ' has' : 's have'} no label`);
     setSaving(true); setError('');
     try {
-      const payload = {
-        name: form.name, description: form.description, stage: form.stage, fields: form.fields,
-        show_photos_on_report: form.stage === 'post_install' && form.show_photos_on_report !== false,
-      };
+      const payload = { name: form.name, description: form.description, stage: form.stage, fields: form.fields };
       const { data } = form.id
         ? await api.put(`/forms/templates/${form.id}`, payload)
         : await api.post('/forms/templates', payload);
@@ -114,23 +110,6 @@ function TemplateEditor({ template, onSave, onCancel }) {
               {STAGES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
           </div>
-          {form.stage === 'post_install' && (
-            <div className={styles.field} style={{ gridColumn: '1/-1' }}>
-              <label>The customer's report</label>
-              <label className={styles.hint}
-                style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                <input type="checkbox"
-                  checked={form.show_photos_on_report !== false}
-                  onChange={e => set('show_photos_on_report', e.target.checked)} />
-                Show this form's photos on the Job Service Report
-              </label>
-              <p className={styles.hint} style={{ marginTop: 4 }}>
-                {form.show_photos_on_report !== false
-                  ? 'Photos the crew take on this form appear on the report shared with the customer.'
-                  : 'This form stays internal — its photos are never shown to the customer.'}
-              </p>
-            </div>
-          )}
           <div className={styles.field} style={{ gridColumn: '1/-1' }}>
             <label>Description</label>
             <input value={form.description || ''} onChange={e => set('description', e.target.value)}
@@ -240,11 +219,6 @@ export default function FormsTab() {
                       <div className={styles.templateName}>
                         {t.name}
                         {t.archived && <span className={styles.archivedTag}>Archived</span>}
-                        {t.stage === 'post_install' && t.show_photos_on_report && !t.archived && (
-                          <span className={styles.customerTag} title="Photos from this form appear on the Job Service Report shared with the customer">
-                            📷 On the customer's report
-                          </span>
-                        )}
                       </div>
                       <div className={styles.templateMeta}>
                         {(t.fields || []).filter(f => f.type !== 'section').length} fields

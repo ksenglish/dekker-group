@@ -48,7 +48,7 @@ router.get('/templates', async (req, res) => {
 });
 
 router.post('/templates', requireRole('admin', 'office'), async (req, res) => {
-  const { name, description, stage, fields, show_photos_on_report } = req.body;
+  const { name, description, stage, fields } = req.body;
   if (!String(name || '').trim()) return res.status(400).json({ error: 'Name is required' });
   if (!STAGES.includes(stage)) return res.status(400).json({ error: 'Invalid stage' });
   const fieldError = validateFields(fields || []);
@@ -58,19 +58,16 @@ router.post('/templates', requireRole('admin', 'office'), async (req, res) => {
       'SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order FROM form_templates'
     );
     const { rows } = await pool.query(
-      `INSERT INTO form_templates (name, description, stage, fields, sort_order, show_photos_on_report)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [name.trim(), description || null, stage, JSON.stringify(fields || []), next_order,
-        // A pre-install form is never drawn on the customer's report, so the
-        // switch is off there whatever was sent.
-        stage === 'post_install' && show_photos_on_report !== false]
+      `INSERT INTO form_templates (name, description, stage, fields, sort_order)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [name.trim(), description || null, stage, JSON.stringify(fields || []), next_order]
     );
     res.status(201).json(rows[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 });
 
 router.put('/templates/:id', requireRole('admin', 'office'), async (req, res) => {
-  const { name, description, stage, fields, archived, sort_order, show_photos_on_report } = req.body;
+  const { name, description, stage, fields, archived, sort_order } = req.body;
   if (name !== undefined && !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
   if (stage !== undefined && !STAGES.includes(stage)) return res.status(400).json({ error: 'Invalid stage' });
   if (fields !== undefined) {
@@ -86,15 +83,11 @@ router.put('/templates/:id', requireRole('admin', 'office'), async (req, res) =>
          fields = COALESCE($4, fields),
          archived = COALESCE($5, archived),
          sort_order = COALESCE($6, sort_order),
-         show_photos_on_report = COALESCE($8, show_photos_on_report),
          updated_at = NOW()
        WHERE id = $7 RETURNING *`,
       [name ?? null, description ?? null, stage ?? null,
        fields !== undefined ? JSON.stringify(fields) : null,
-       archived ?? null, sort_order ?? null, req.params.id,
-       // A pre-install form never shows on the customer's report, so moving a
-       // form to that stage takes the switch off with it.
-       stage === 'pre_install' ? false : (show_photos_on_report ?? null)]
+       archived ?? null, sort_order ?? null, req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Form not found' });
     res.json(rows[0]);

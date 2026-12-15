@@ -98,78 +98,49 @@ const centsFromRate = (hours, rate) => Math.round(hours * (parseFloat(rate) || 0
 // rather than by its storage key. The key never leaves the server and is
 // never accepted from a caller, so the photo route cannot be talked into
 // fetching a file belonging to another job.
-const PHOTO_ID_SEP = '~';
-
+// The photos the crew put on the job's Post Install Forms tab, of which the
+// customer sees the ones somebody ticked. Everything lands on that tab — the
+// before shots, the muddy path, the close-up of a fault — so the tick is what
+// separates a record of the job from a thing to show the person who paid for
+// it. PDFs on the tab are a COC or a producer statement; they are sent as
+// their own document and are not drawn on the report.
 async function listPostInstallPhotos(jobId) {
   const { rows } = await pool.query(
-    `SELECT s.id, s.fields_snapshot, s.answers, s.completed_at, t.name AS form_name
-       FROM job_form_submissions s
-       JOIN form_templates t ON t.id = s.template_id
-      WHERE s.job_id = $1
-        AND s.status = 'completed'
-        AND t.stage = 'post_install'
-        AND t.show_photos_on_report
-      ORDER BY s.completed_at NULLS LAST, t.sort_order, t.name`,
+    `SELECT a.id, a.filename, a.created_at
+       FROM job_attachments a
+      WHERE a.job_id = $1
+        AND a.category = 'post_install'
+        AND a.show_on_report
+        AND a.mime_type LIKE 'image/%'
+      ORDER BY a.created_at`,
     [jobId]
   );
-
-  const out = [];
-  for (const sub0 of rows) {
-    const fields = Array.isArray(sub0.fields_snapshot) ? sub0.fields_snapshot : [];
-    const answers = sub0.answers || {};
-    for (const f of fields.filter(x => x.type === 'photo')) {
-      const items = Array.isArray(answers[f.id]) ? answers[f.id] : [];
-      items.forEach((item, i) => {
-        if (!item || (!item.key && !item.inline)) return;
-        out.push({
-          id: [sub0.id, f.id, i].join(PHOTO_ID_SEP),
-          // What the crew were asked for, which is the caption that means
-          // something to a customer: "Finished fence", not "photo_3.jpg".
-          caption: f.label || '',
-          form: sub0.form_name || '',
-          taken_at: sub0.completed_at,
-        });
-      });
-    }
-  }
-  return out;
+  // Oldest first, so the report reads in the order the work was done rather
+  // than the newest-first order the tab is browsed in.
+  return rows.map(r => ({ id: r.id, taken_at: r.created_at }));
 }
 
-// The bytes behind one of those ids, or null. Re-reads the submission rather
-// than trusting anything the caller sent, and re-checks the job, the stage and
-// the status every time — this is the only gate on a page with no login.
+// The bytes behind one of those ids, or null. Re-reads the row rather than
+// trusting anything the caller sent, and re-checks the job, the tab, the tick
+// and the type every time — this is the only gate on a page with no login.
 async function readPhoto(jobId, photoId) {
-  const [submissionId, fieldId, idxRaw] = String(photoId || '').split(PHOTO_ID_SEP);
-  const idx = Number(idxRaw);
-  if (!submissionId || !fieldId || !Number.isInteger(idx) || idx < 0) return null;
+  const id = String(photoId || '');
   // A malformed uuid would otherwise throw out of the query rather than 404.
-  if (!/^[0-9a-f-]{36}$/i.test(submissionId)) return null;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
 
-  const { rows: [sub0] } = await pool.query(
-    `SELECT s.fields_snapshot, s.answers
-       FROM job_form_submissions s
-       JOIN form_templates t ON t.id = s.template_id
-      WHERE s.id = $1 AND s.job_id = $2
-        AND s.status = 'completed' AND t.stage = 'post_install'
-        AND t.show_photos_on_report`,
-    [submissionId, jobId]
+  const { rows: [att] } = await pool.query(
+    `SELECT * FROM job_attachments
+      WHERE id = $1 AND job_id = $2
+        AND category = 'post_install'
+        AND show_on_report
+        AND mime_type LIKE 'image/%'`,
+    [id, jobId]
   );
-  if (!sub0) return null;
+  if (!att) return null;
 
-  const field = (Array.isArray(sub0.fields_snapshot) ? sub0.fields_snapshot : [])
-    .find(f => f.id === fieldId && f.type === 'photo');
-  if (!field) return null;
-
-  const item = (Array.isArray((sub0.answers || {})[fieldId]) ? sub0.answers[fieldId] : [])[idx];
-  if (!item || (!item.key && !item.inline)) return null;
-
-  if (item.inline) {
-    const m = /^data:([\w/+.-]+);base64,(.*)$/.exec(item.inline);
-    if (!m) return null;
-    return { buffer: Buffer.from(m[2], 'base64'), contentType: m[1] };
-  }
-  const { buffer, contentType } = await fileStore.getObject(item.key);
-  return { buffer, contentType: contentType || 'image/jpeg' };
+  const buffer = await fileStore.readAttachmentBuffer(att);
+  if (!buffer || !buffer.length) return null;
+  return { buffer, contentType: att.mime_type || 'image/jpeg' };
 }
 
 async function buildReport(jobId) {
@@ -651,7 +622,7 @@ async function renderPdf(report) {
   for (const ph of report.photos || []) {
     try {
       const found = await readPhoto(report.job.id, ph.id);
-      if (found) photoPages.push({ buffer: found.buffer, caption: ph.caption });
+      if (found) photoPages.push({ buffer: found.buffer });
     } catch { /* a photo that cannot be read is not worth a failed download */ }
   }
 

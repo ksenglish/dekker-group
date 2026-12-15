@@ -618,6 +618,24 @@ function JobAttachments({ jobId, user, category = 'pre_install', onDraw }) {
   const [fileUrls, setFileUrls] = useState({}); // attachment id -> blob object URL
   const [uploadProgress, setUploadProgress] = useState(null); // { done, total }
 
+  // Which photos the customer's service report shows. Only offered on the
+  // Post Install tab: the Pre-Install tab is the office's own working
+  // material, and the report is the customer's copy of the finished job.
+  const picking = category === 'post_install';
+  const onReport = attachments.filter(a => a.show_on_report).length;
+
+  async function toggleReport(a, next) {
+    // Drawn as ticked straight away — the tick is the whole interaction, and
+    // waiting on the server for it feels broken on a phone.
+    setAttachments(list => list.map(x => (x.id === a.id ? { ...x, show_on_report: next } : x)));
+    try {
+      await api.put(`/jobs/${jobId}/attachments/${a.id}/report`, { show_on_report: next });
+    } catch {
+      setAttachments(list => list.map(x => (x.id === a.id ? { ...x, show_on_report: !next } : x)));
+      alert('Could not change that photo. Try again.');
+    }
+  }
+
   useEffect(() => {
     api.get(`/jobs/${jobId}/attachments`, { params: { category } })
       .then(r => setAttachments(r.data))
@@ -716,6 +734,13 @@ function JobAttachments({ jobId, user, category = 'pre_install', onDraw }) {
           </button>
         )}
         <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>Photos (JPG, PNG, WebP, iPhone HEIC) or PDFs · select several at once</span>
+        {picking && (
+          <span style={{ fontSize: 12, marginLeft: 'auto', color: onReport ? '#047857' : 'var(--color-text-muted)' }}>
+            {onReport
+              ? `📷 ${onReport} on the customer's service report`
+              : 'Tick a photo to put it on the customer\u2019s service report'}
+          </span>
+        )}
       </div>
       {loading ? <div className={styles.emptySmall}>Loading…</div> :
        attachments.length === 0 ? <div className={styles.emptySmall}>No photos uploaded yet.</div> : (
@@ -751,6 +776,22 @@ function JobAttachments({ jobId, user, category = 'pre_install', onDraw }) {
                 <div style={{ padding: '4px 6px', fontSize: 10, color: 'var(--color-text-muted)', background: 'white' }}>
                   {a.uploader_name} · {new Date(a.created_at).toLocaleDateString('en-NZ')}
                 </div>
+                {/* A PDF on this tab is a COC or a producer statement, sent as
+                    its own document rather than drawn on the report, so only a
+                    photograph is offered. */}
+                {picking && isImage && (
+                  <label
+                    title="Show this photo on the service report the customer is sent"
+                    style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+                      padding: '5px 6px', fontSize: 11, fontWeight: 500,
+                      borderTop: '1px solid var(--color-border)',
+                      background: a.show_on_report ? '#ecfdf5' : 'white',
+                      color: a.show_on_report ? '#047857' : 'var(--color-text-muted)' }}>
+                    <input type="checkbox" checked={!!a.show_on_report}
+                      onChange={e => toggleReport(a, e.target.checked)} />
+                    On the report
+                  </label>
+                )}
                 {/* A drawing has a plan behind it, so it can be opened and
                     the walls moved. A photograph cannot, so it is not
                     offered. */}
