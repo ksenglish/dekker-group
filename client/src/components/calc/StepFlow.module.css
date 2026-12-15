@@ -10,6 +10,13 @@
   background: #f8fafc;
 }
 .panel {
+  /* Without this the padding is added to the 100%, making every screen
+     taller than the window it is snapping inside. The scroll then has no
+     position that satisfies the snap, so answering a question appears to do
+     nothing: the browser pulls the page back to where it was. On a page of
+     its own there is slack to hide it; inside the Sales Presenter's
+     full-page shell, which is the window minus a header, there is not. */
+  box-sizing: border-box;
   min-height: 100%;
   scroll-snap-align: start;
   display: flex;

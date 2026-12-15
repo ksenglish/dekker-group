@@ -190,14 +190,19 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
     ? `Paling fence — ${plan.fenceMetres}m at ${(plan.heightMm / 1000).toFixed(1)}m`
     : 'Paling fence';
 
-  async function raiseQuote() {
+  // asQuote false stops at the proposal, so a job being priced scope by scope
+  // ends up with one quote rather than one per calculator run.
+  async function raiseQuote(asQuote) {
     if (!total || !jobId) return;
-    setBusy('quote'); setErr('');
+    setBusy(asQuote ? 'quote' : 'proposal'); setErr('');
     try {
-      const quote = await quoteFromBom(api, { jobId, name, lines: total.lines, labour });
-      window.location.href = `/quotes/${quote.id}`;
+      const made = await quoteFromBom(api, { asQuote, jobId, name, lines: total.lines, labour });
+      if (asQuote && made.quote?.id) { window.location.href = `/quotes/${made.quote.id}`; return; }
+      setMade({ kind: 'proposal', name });
+      setBusy('');
     } catch (e) {
-      setErr(e.response?.data?.error || 'Could not raise a quote from this');
+      setErr(e.response?.data?.error
+        || (asQuote ? 'Could not raise a quote from this' : 'Could not save this as a proposal'));
       setBusy('');
     }
   }
@@ -223,7 +228,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
         <Result
           plan={plan} total={total} labour={labour} name={name}
           jobId={jobId} busy={busy} err={err} made={made}
-          onQuote={raiseQuote} onKit={saveKit}
+          onQuote={() => raiseQuote(true)} onProposal={() => raiseQuote(false)} onKit={saveKit}
           onPickAll={onPick && (() => {
             for (const l of total.lines) {
               if (l.product && l.qty > 0) onPick({ ...l.product, quantity: l.qty });
@@ -338,7 +343,7 @@ function TypedRuns({ value, set }) {
 }
 
 /** What it comes to, and the two things worth doing with it. */
-function Result({ plan, total, labour, name, jobId, busy, err, made, onQuote, onKit, onPickAll }) {
+function Result({ plan, total, labour, name, jobId, busy, err, made, onQuote, onProposal, onKit, onPickAll }) {
   if (!plan || !total) {
     return <p className={styles.waiting}>Answer the questions above and the price lands here.</p>;
   }
@@ -390,12 +395,27 @@ function Result({ plan, total, labour, name, jobId, busy, err, made, onQuote, on
       {made?.kind === 'kit' && (
         <p className={styles.ok}>Saved to the Price List as “{made.name}”.</p>
       )}
+      {made?.kind === 'proposal' && (
+        <p className={styles.ok}>
+          Saved to this job as a proposal. Raise it as a quote from the job&rsquo;s
+          Proposals, together with anything else being priced for the same job.
+        </p>
+      )}
 
       <div className={styles.actions}>
         {jobId ? (
-          <button type="button" className={styles.primary} disabled={!!busy} onClick={onQuote}>
-            {busy === 'quote' ? 'Raising…' : 'Add to the quote'}
-          </button>
+          made?.kind !== 'proposal' && (
+            <>
+              <button type="button" className={styles.primary} disabled={!!busy} onClick={onQuote}>
+                {busy === 'quote' ? 'Raising…' : 'Add to the job as a quote'}
+              </button>
+              {onProposal && (
+                <button type="button" className={styles.secondary} disabled={!!busy} onClick={onProposal}>
+                  {busy === 'proposal' ? 'Saving…' : 'Keep as a proposal'}
+                </button>
+              )}
+            </>
+          )
         ) : (
           onPickAll && (
             <button type="button" className={styles.primary} onClick={onPickAll}>

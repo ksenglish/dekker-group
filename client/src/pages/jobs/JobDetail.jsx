@@ -5,7 +5,7 @@ import api from '../../lib/api';
 import OutsideScheduleDialog from '../../components/time/OutsideScheduleDialog';
 import RunningTimers from '../../components/time/RunningTimers';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin, canAct, canSeeCosts } from '../../lib/permissions';
+import { isAdmin, canAct, canSeeCosts, canPresent } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
 import { isHtml, safeHtml, renderHtml, textToHtml, hasWords } from '../../lib/richText';
@@ -20,6 +20,8 @@ import JobDrawing from './JobDrawing';
 import JobCosts from './JobCosts';
 import AddBillablesModal from './AddBillablesModal';
 import JobProposals from './JobProposals';
+import SalesPresenter from '../presenter/SalesPresenter';
+import PresenterBasket from './PresenterBasket';
 import AssignModal from '../schedule/AssignModal';
 import JobFormsTab from './JobFormsTab';
 import JobServiceReport from './JobServiceReport';
@@ -1563,6 +1565,11 @@ export default function JobDetail() {
   const isNew = id === 'new';
 
   const [job, setJob] = useState(null);
+  // What was picked out in the Sales Presenter, waiting to be turned into
+  // something. Held here rather than written on each pick so a session in
+  // front of a customer becomes one proposal, not one per product.
+  const [showPresenter, setShowPresenter] = useState(false);
+  const [picked, setPicked] = useState([]);
   const [loading, setLoading] = useState(!isNew);
   const [editMode, setEditMode] = useState(isNew);
   const [noteText, setNoteText] = useState('');
@@ -1887,6 +1894,11 @@ export default function JobDetail() {
               {user?.role !== 'field_tech' && user?.role !== 'operations' && job.arcsite_project_id && (
                 <button className={styles.btnSecondary} onClick={handlePullDrawings} disabled={pullingDrawings}>
                   {pullingDrawings ? 'Pulling…' : '📥 Pull Drawing'}
+                </button>
+              )}
+              {canPresent(user?.role) && (
+                <button className={styles.btnSecondary} onClick={() => setShowPresenter(true)}>
+                  📊 Sales Presenter
                 </button>
               )}
               {isAdmin(user?.role) && (
@@ -2368,6 +2380,46 @@ export default function JobDetail() {
           </div>
         </div>
       </div>
+
+      {/* The Sales Presenter, over the job. A calculator inside it that
+          raises its own quote navigates away by itself; everything else
+          lands in the basket below to be dealt with in one go. */}
+      {showPresenter && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 300 }}>
+          <SalesPresenter
+            jobId={id}
+            onPick={product => {
+              if (!product) { setShowPresenter(false); return; }
+              const unit = product.unit_price != null ? product.unit_price
+                : product.price_from > 0 ? product.price_from : 0;
+              setPicked(ps => [...ps, {
+                key: `${product.id || product.name}-${ps.length}`,
+                product: {
+                  id: product.id,
+                  name: product.description || product.name,
+                  unit_price: unit,
+                  cost_price: product.cost_price || 0,
+                },
+                qty: Number(product.quantity) > 0 ? Number(product.quantity) : 1,
+              }]);
+            }}
+          />
+        </div>
+      )}
+
+      {!showPresenter && picked.length > 0 && (
+        <PresenterBasket
+          jobId={id}
+          lines={picked}
+          onDiscard={() => setPicked([])}
+          onReopen={() => setShowPresenter(true)}
+          onDone={async () => {
+            setPicked([]);
+            const { data: updated } = await api.get(`/jobs/${id}`);
+            setJob(updated);
+          }}
+        />
+      )}
 
       {/* New Appointment modal */}
       {showAppointmentModal && (

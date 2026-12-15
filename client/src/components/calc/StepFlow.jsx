@@ -69,6 +69,8 @@ export default function StepFlow({
 
   const panels = useRef({});
   const lastDown = useRef(null);
+  const pending = useRef(null);
+  useEffect(() => () => clearTimeout(pending.current), []);
 
   const goTo = useCallback(id => {
     const el = panels.current[id];
@@ -83,12 +85,15 @@ export default function StepFlow({
     const target = done ? '__result__' : shown[Math.min(reached, shown.length - 1)]?.id;
     if (!target || target === lastDown.current) return;
     // First paint is the top of the form, not a scroll to it.
-    if (lastDown.current !== null) {
-      const t = setTimeout(() => goTo(target), 60);
-      lastDown.current = target;
-      return () => clearTimeout(t);
-    }
+    if (lastDown.current === null) { lastDown.current = target; return; }
     lastDown.current = target;
+    // The timer is deliberately not cleared when this effect re-runs. It
+    // re-runs on every render, and answering a question causes several; a
+    // cleanup that cancelled the pending scroll would never reschedule it,
+    // because lastDown already names the target and the next run returns
+    // early. The question appeared and the page simply stayed put.
+    clearTimeout(pending.current);
+    pending.current = setTimeout(() => goTo(target), 60);
   }, [reached, done, shown, goTo]);
 
   function answer(step, value) {

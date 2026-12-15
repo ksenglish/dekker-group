@@ -35,6 +35,12 @@ export function can(user, key) {
   return user.permissions?.[key] === true;
 }
 
+// Who may stand in front of a customer and price work: the Sales Presenter
+// and the calculators behind it. Admin and sales. Deliberately narrower than
+// isOfficeLevel — operations and office schedule and invoice the work, they
+// do not sit at the kitchen table selling it.
+export function canPresent(role) { return role === 'admin' || role === 'sales'; }
+
 // What things cost us: what was paid for a job's materials, what the stock on
 // a van is worth, what a tool cost. Admin always, anybody else by a tick on
 // the Users page.

@@ -38,7 +38,7 @@ const c = n => Math.max(0, Math.round(Number(n) || 0));
  *
  * Returns the created quote.
  */
-export async function quoteFromBom(api, { jobId, name, lines, labour = [], quotePrice = null }) {
+export async function proposalFromBom(api, { jobId, name, lines, labour = [], quotePrice = null }) {
   const products = lines
     .filter(l => l.product && Number(l.qty) > 0)
     .map(l => ({
@@ -49,7 +49,11 @@ export async function quoteFromBom(api, { jobId, name, lines, labour = [], quote
       description: l.product.name,
       product_name: l.product.name,
       quantity: l.qty,
-      cost_price: c(l.product.cost_price),
+      // No cost on the product means cost = charge, the same rule as labour
+      // below: a product whose cost nobody has filled in should show no
+      // margin, not all of it. A proposal that overstates margin is one
+      // somebody discounts against.
+      cost_price: c(l.product.cost_price) || c(l.product.unit_price),
       charge_price: c(l.product.unit_price),
     }));
 
@@ -66,7 +70,7 @@ export async function quoteFromBom(api, { jobId, name, lines, labour = [], quote
     }));
 
   const { data: proposal } = await api.post(`/jobs/${jobId}/proposals`, { name });
-  await api.put(`/jobs/${jobId}/proposals/${proposal.id}`, {
+  const { data: filled } = await api.put(`/jobs/${jobId}/proposals/${proposal.id}`, {
     name,
     products: products.length ? products : [],
     labour: labourLines,
@@ -74,11 +78,26 @@ export async function quoteFromBom(api, { jobId, name, lines, labour = [], quote
     // the proposal adds its lines up, which is the same number.
     quote_price: quotePrice == null ? '' : c(quotePrice),
   });
+  return filled || proposal;
+}
 
-  const { data } = await api.post(`/jobs/${jobId}/proposals/to-quote`, {
+/**
+ * The same take-off, straight onto a quote.
+ *
+ * Stops at the proposal when `asQuote` is false, which is what the job page
+ * offers: priced work can sit with the job's other proposals and be raised as
+ * one quote later. Quoting each scope the moment it is worked out is how a
+ * customer ends up with four quotes for one job.
+ *
+ * Returns { quote } when it quoted, { proposal } when it did not.
+ */
+export async function quoteFromBom(api, { asQuote = true, ...opts }) {
+  const proposal = await proposalFromBom(api, opts);
+  if (!asQuote) return { proposal };
+  const { data } = await api.post(`/jobs/${opts.jobId}/proposals/to-quote`, {
     proposal_ids: [proposal.id],
   });
-  return data;
+  return { ...data, proposal };
 }
 
 /**
