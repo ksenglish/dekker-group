@@ -4,6 +4,9 @@
    and changed, instead of being somewhere a Back button has to go and find. */
 .flow {
   height: 100%;
+  /* Up and down only. Anything too wide should wrap or shrink, never put the
+     form on rails the thumb has to drag sideways. */
+  overflow-x: hidden;
   overflow-y: auto;
   scroll-snap-type: y mandatory;
   scroll-behavior: smooth;
@@ -100,10 +103,14 @@
 .numberRow {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 .number {
+  /* An input will not shrink past the width of its size attribute unless it
+     is told it may. */
   flex: 0 1 220px;
+  min-width: 0;
   padding: 14px 16px;
   font-size: 28px;
   font-weight: 650;

@@ -1649,12 +1649,12 @@ function SubcategoryGrid({ subcategories, section, onPick: onPickSubcat }) {
   return (
     <div className={styles.productGrid}>
       {subcategories.map(sc => (
-        <button key={sc.id} className={styles.productCard} onClick={() => onPickSubcat(sc)}>
+        <button key={sc.id} className={`${styles.productCard} ${styles.subcatCard}`} onClick={() => onPickSubcat(sc)}>
           {sc.image_base64 ? (
             <img src={sc.image_base64} alt={sc.name} className={styles.productImage} />
           ) : (
             <div className={styles.productImagePlaceholder} style={{ background: (section?.color || '#1e40af') + '22' }}>
-              <span style={{ fontSize: 40 }}>📁</span>
+              <span className={styles.folderIcon}>📁</span>
             </div>
           )}
           <div className={styles.productInfo}>
