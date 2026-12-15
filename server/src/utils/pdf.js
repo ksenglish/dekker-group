@@ -228,7 +228,11 @@ const STATUS_COLOURS = {
 // appendixPdfs are whole documents (a spec sheet, a council form) merged in
 // after the quote; appendixImages are drawn onto their own Proposal page.
 // They're separate because pdfkit's doc.image() only understands JPEG and PNG.
-async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, subtotal, gst, total, status, dueDate, expiresAt, notes, terms, paymentTerms, issuedAt, theme = {}, appendixImages = [], appendixPdfs = [], partyLabel = 'BILL TO' }) {
+//
+// photoPages are site photographs — [{ buffer, caption }] — laid two to a row
+// on pages of their own after the document body. Used by the service report to
+// carry the crew's post-install photos to the customer.
+async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, subtotal, gst, total, status, dueDate, expiresAt, notes, terms, paymentTerms, issuedAt, theme = {}, appendixImages = [], appendixPdfs = [], photoPages = [], photoPagesTitle = 'Photos', partyLabel = 'BILL TO' }) {
   const t = { ...DEFAULT_THEME, ...theme };
   t.companyName = stripDiacritics(t.companyName);
   t.contactDetails = stripDiacritics(t.contactDetails);
@@ -269,6 +273,11 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
   const readyImages = await toPdfImages(items.map(i => i.media_base64));
   items = items.map((i, n) => ({ ...i, pdfImage: readyImages[n] }));
   const readyAppendix = await toPdfImages(appendixImages);
+  // Same conversion as the drawings: doc.image() understands JPEG and PNG and
+  // nothing else, and a phone may well have produced something else.
+  const readyPhotos = (await toPdfImages((photoPages || []).map(x => x.buffer)))
+    .map((buffer, i) => ({ buffer, caption: (photoPages[i] || {}).caption || '' }))
+    .filter(x => x.buffer);
 
   // Whether to make room for a thumbnail column — asked of the converted
   // image, not the stored one, so a row whose picture could not be used does
@@ -641,6 +650,43 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
       doc.fontSize(8).font('Helvetica').fillColor(MID_GREY)
         .text(t.footerLine1, 50, footY + 8,  { width: W, align: 'center' })
         .text(t.footerLine2, 50, footY + 20, { width: W, align: 'center' });
+    }
+
+    // ── Photos ───────────────────────────────────────────────────────────
+    // After everything else, on their own pages, two to a row with the
+    // caption the crew were asked for underneath. A photo nobody can draw is
+    // skipped rather than taking the document down with it.
+    if (readyPhotos.length) {
+      const PM = 50;
+      const PW = doc.page.width - PM * 2;
+      const gap = 16;
+      const cellW = (PW - gap) / 2;
+      const imgH = cellW * 0.75;
+      const capH = 22;
+      const rowH = imgH + capH + gap;
+
+      doc.addPage();
+      doc.fontSize(18).font('Helvetica-Bold').fillColor(BRAND)
+        .text(stripDiacritics(photoPagesTitle), PM, PM);
+      let py = PM + 30;
+
+      for (let i = 0; i < readyPhotos.length; i += 2) {
+        if (py + rowH > doc.page.height - PM) { doc.addPage(); py = PM; }
+        for (let col = 0; col < 2; col++) {
+          const ph = readyPhotos[i + col];
+          if (!ph) break;
+          const x = PM + col * (cellW + gap);
+          try {
+            doc.image(ph.buffer, x, py, { fit: [cellW, imgH], align: 'center', valign: 'center' });
+          } catch { continue; }
+          if (ph.caption) {
+            doc.fontSize(8).font('Helvetica').fillColor(MID_GREY)
+              .text(stripDiacritics(ph.caption), x, py + imgH + 5,
+                { width: cellW, align: 'center', height: capH, ellipsis: true });
+          }
+        }
+        py += rowH;
+      }
     }
 
     doc.end();

@@ -91,7 +91,12 @@ export default function PublicServiceReport() {
         </button>
       </div>
       <div className={styles.publicSheet}>
-        <ServiceReportView report={report} />
+        <ServiceReportView
+          report={report}
+          // The token in the URL is what lets this page see anything, so it
+          // is what the photos are fetched with too.
+          photoUrl={ph => `${API}/jobs/service-report/public/${token}/photo/${encodeURIComponent(ph.id)}`}
+        />
       </div>
     </div>
   );

@@ -13,6 +13,7 @@
 const pool = require('../db/pool');
 const { buildPDF } = require('../utils/pdf');
 const { getDefaultTheme, getThemeForJob } = require('../utils/documentThemes');
+const fileStore = require('../services/fileStore');
 
 const GST_RATE = 0.15;
 const DEFAULT_MARKUP_PCT = 30;
@@ -82,6 +83,95 @@ function scopeToText(html) {
 // of what is printed rather than a number nobody can reproduce.
 const centsFromRate = (hours, rate) => Math.round(hours * (parseFloat(rate) || 0) * 100);
 
+// ── Photos off the post-install forms ────────────────────────────────────────
+//
+// The crew photograph the finished work on their forms, and until now the
+// customer reading the report had no way to see any of it. Completed forms
+// only: a half-filled one is a job still in progress, and its photos are not
+// a record of anything yet.
+//
+// What comes back is a list, not the pictures. The public page polls this
+// every minute, and a dozen site photos inlined into that response would be
+// megabytes a minute to say nothing new.
+//
+// Each photo is identified by where it sits — submission, field, position —
+// rather than by its storage key. The key never leaves the server and is
+// never accepted from a caller, so the photo route cannot be talked into
+// fetching a file belonging to another job.
+const PHOTO_ID_SEP = '~';
+
+async function listPostInstallPhotos(jobId) {
+  const { rows } = await pool.query(
+    `SELECT s.id, s.fields_snapshot, s.answers, s.completed_at, t.name AS form_name
+       FROM job_form_submissions s
+       JOIN form_templates t ON t.id = s.template_id
+      WHERE s.job_id = $1
+        AND s.status = 'completed'
+        AND t.stage = 'post_install'
+        AND t.show_photos_on_report
+      ORDER BY s.completed_at NULLS LAST, t.sort_order, t.name`,
+    [jobId]
+  );
+
+  const out = [];
+  for (const sub0 of rows) {
+    const fields = Array.isArray(sub0.fields_snapshot) ? sub0.fields_snapshot : [];
+    const answers = sub0.answers || {};
+    for (const f of fields.filter(x => x.type === 'photo')) {
+      const items = Array.isArray(answers[f.id]) ? answers[f.id] : [];
+      items.forEach((item, i) => {
+        if (!item || (!item.key && !item.inline)) return;
+        out.push({
+          id: [sub0.id, f.id, i].join(PHOTO_ID_SEP),
+          // What the crew were asked for, which is the caption that means
+          // something to a customer: "Finished fence", not "photo_3.jpg".
+          caption: f.label || '',
+          form: sub0.form_name || '',
+          taken_at: sub0.completed_at,
+        });
+      });
+    }
+  }
+  return out;
+}
+
+// The bytes behind one of those ids, or null. Re-reads the submission rather
+// than trusting anything the caller sent, and re-checks the job, the stage and
+// the status every time — this is the only gate on a page with no login.
+async function readPhoto(jobId, photoId) {
+  const [submissionId, fieldId, idxRaw] = String(photoId || '').split(PHOTO_ID_SEP);
+  const idx = Number(idxRaw);
+  if (!submissionId || !fieldId || !Number.isInteger(idx) || idx < 0) return null;
+  // A malformed uuid would otherwise throw out of the query rather than 404.
+  if (!/^[0-9a-f-]{36}$/i.test(submissionId)) return null;
+
+  const { rows: [sub0] } = await pool.query(
+    `SELECT s.fields_snapshot, s.answers
+       FROM job_form_submissions s
+       JOIN form_templates t ON t.id = s.template_id
+      WHERE s.id = $1 AND s.job_id = $2
+        AND s.status = 'completed' AND t.stage = 'post_install'
+        AND t.show_photos_on_report`,
+    [submissionId, jobId]
+  );
+  if (!sub0) return null;
+
+  const field = (Array.isArray(sub0.fields_snapshot) ? sub0.fields_snapshot : [])
+    .find(f => f.id === fieldId && f.type === 'photo');
+  if (!field) return null;
+
+  const item = (Array.isArray((sub0.answers || {})[fieldId]) ? sub0.answers[fieldId] : [])[idx];
+  if (!item || (!item.key && !item.inline)) return null;
+
+  if (item.inline) {
+    const m = /^data:([\w/+.-]+);base64,(.*)$/.exec(item.inline);
+    if (!m) return null;
+    return { buffer: Buffer.from(m[2], 'base64'), contentType: m[1] };
+  }
+  const { buffer, contentType } = await fileStore.getObject(item.key);
+  return { buffer, contentType: contentType || 'image/jpeg' };
+}
+
 async function buildReport(jobId) {
   const { rows: [job] } = await pool.query(
     `SELECT j.id, j.job_number, j.external_ref, j.description, j.status, j.type,
@@ -100,7 +190,7 @@ async function buildReport(jobId) {
   );
   if (!job) return null;
 
-  const [theme, rates, timeRes, costRes, personRes] = await Promise.all([
+  const [theme, rates, timeRes, costRes, personRes, photos] = await Promise.all([
     themeForJob(job),
     getBillingRates(),
     pool.query(
@@ -122,6 +212,7 @@ async function buildReport(jobId) {
       [jobId]
     ),
     pool.query('SELECT * FROM job_service_report_rates WHERE job_id = $1', [jobId]),
+    listPostInstallPhotos(jobId),
   ]);
 
   // ── Labour ────────────────────────────────────────────────────────────────
@@ -286,6 +377,9 @@ async function buildReport(jobId) {
     },
     labour,
     materials,
+    // The finished work, off the crew's post-install forms. Captions and ids
+    // only; the pictures come one request at a time from the photo route.
+    photos,
     markup_pct: markupPct,
     totals: {
       labour_hours: Math.round(labour.reduce((s, l) => s + l.hours, 0) * 100) / 100,
@@ -510,6 +604,37 @@ async function publicGet(req, res) {
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 }
 
+// One photo off a shared report. The token is the whole of the access check,
+// the same as the report itself, and readPhoto re-proves the photo belongs to
+// that job before a byte is sent.
+async function publicPhoto(req, res) {
+  try {
+    const { rows: [j] } = await pool.query(
+      'SELECT id FROM jobs WHERE service_report_token = $1', [req.params.token]);
+    if (!j) return res.status(404).json({ error: 'This report is no longer available' });
+    const photo = await readPhoto(j.id, req.params.photoId);
+    if (!photo) return res.status(404).json({ error: 'Photo not found' });
+    res.set({
+      'Content-Type': photo.contentType,
+      // A site photo does not change once the form is completed, and the page
+      // draws several of them on every poll.
+      'Cache-Control': 'private, max-age=3600',
+    });
+    res.send(photo.buffer);
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
+}
+
+// The same photo for the office, which reaches it by job rather than by token
+// — the report does not have to be shared for staff to look at it.
+async function photo(req, res) {
+  try {
+    const found = await readPhoto(req.params.id, req.params.photoId);
+    if (!found) return res.status(404).json({ error: 'Photo not found' });
+    res.set({ 'Content-Type': found.contentType, 'Cache-Control': 'private, max-age=3600' });
+    res.send(found.buffer);
+  } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
+}
+
 // ── The PDF ──────────────────────────────────────────────────────────────────
 //
 // Built through the same branded document builder the quotes and invoices use,
@@ -519,6 +644,16 @@ async function publicGet(req, res) {
 async function renderPdf(report) {
   const theme = report._theme || await getDefaultTheme();
   const items = [];
+
+  // The pictures themselves, which the report body deliberately does not
+  // carry. One that will not read is left out rather than losing the document.
+  const photoPages = [];
+  for (const ph of report.photos || []) {
+    try {
+      const found = await readPhoto(report.job.id, ph.id);
+      if (found) photoPages.push({ buffer: found.buffer, caption: ph.caption });
+    } catch { /* a photo that cannot be read is not worth a failed download */ }
+  }
 
   const fmtDate = d => (d
     ? new Date(d).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -581,6 +716,8 @@ async function renderPdf(report) {
     terms: '',
     issuedAt: report.generated_at,
     theme,
+    photoPages,
+    photoPagesTitle: 'Photos from site',
   });
 }
 
@@ -618,5 +755,6 @@ async function publicPdf(req, res) {
 
 module.exports = {
   get, share, unshare, setMarkup, setPersonRates, setRates, downloadPdf, publicGet, publicPdf,
-  buildReport, buildMargin, DEFAULT_MARKUP_PCT,
+  photo, publicPhoto,
+  buildReport, buildMargin, listPostInstallPhotos, readPhoto, DEFAULT_MARKUP_PCT,
 };

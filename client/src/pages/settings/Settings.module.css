@@ -147,6 +147,9 @@
 .templateRow { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px; background: #f8fafc; border: 1px solid var(--color-border); border-radius: 6px; margin-bottom: 8px; }
 .templateName { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
 .templateMeta { font-size: 12px; color: var(--color-text-muted); margin-top: 3px; }
+/* Says, without opening the form, that the customer sees photos from it. */
+.customerTag { font-size: 10px; font-weight: 600; letter-spacing: 0.02em; padding: 1px 7px; border-radius: 99px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; margin-left: 6px; }
+
 .archivedTag { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 99px; background: #e2e8f0; color: var(--color-text-muted); }
 
 .fieldList { display: flex; flex-direction: column; gap: 8px; }

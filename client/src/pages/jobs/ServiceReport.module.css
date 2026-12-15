@@ -294,3 +294,48 @@ p.scope { white-space: pre-wrap; }
   .personName { min-width: 100%; }
   .personCharge { margin-left: 0; }
 }
+
+/* ── Photos from site ────────────────────────────────────────────────────────
+   The crew's post-install photos, on the customer's copy. Sized so a page of
+   them stays a report rather than becoming a gallery: two or three to a row on
+   a laptop, two on a phone, and every tile the same height whatever shape the
+   phone that took it was held in. */
+.photoGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px;
+}
+.photoFigure { margin: 0; }
+.photoFigure a { display: block; }
+.photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+.photoCaption {
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #64748b;
+}
+.photoLoading {
+  display: flex; align-items: center; justify-content: center;
+  aspect-ratio: 4 / 3;
+  background: #f8fafc; border: 1px dashed #e2e8f0; border-radius: 8px;
+  font-size: 12px; color: #94a3b8;
+}
+@media (max-width: 600px) {
+  .photoGrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+}
+/* A report printed or saved as PDF from the browser should not break a photo
+   across a page. */
+@media print {
+  .photoFigure { break-inside: avoid; page-break-inside: avoid; }
+}
+/* The totals block above has no margin of its own, so the photos would
+   otherwise start the moment the grand total ends. */
+.photoSection { margin-top: 26px; }

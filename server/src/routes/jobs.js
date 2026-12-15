@@ -131,6 +131,10 @@ router.post('/:id/costs', authenticateAutomation, async (req, res) => {
 const publicServiceReport = require('../controllers/serviceReportController');
 router.get('/service-report/public/:token', publicServiceReport.publicGet);
 router.get('/service-report/public/:token/pdf', publicServiceReport.publicPdf);
+// A photo off the job's completed post-install forms. The id names where the
+// photo sits rather than where it is stored, and the controller re-proves it
+// belongs to this token's job before sending anything.
+router.get('/service-report/public/:token/photo/:photoId', publicServiceReport.publicPhoto);
 
 // A subcontractor's copy of the work programme, on the same terms: the token is the
 // authentication, it is only minted when the office makes a share, and it
@@ -240,6 +244,7 @@ router.post('/:id/materials/orders/:orderId/undo', requireRole('admin'), jobMate
 const serviceReport = require('../controllers/serviceReportController');
 router.get('/:id/service-report', requireRole('admin', 'office'), serviceReport.get);
 router.get('/:id/service-report/pdf', requireRole('admin', 'office'), serviceReport.downloadPdf);
+router.get('/:id/service-report/photo/:photoId', requireRole('admin', 'office'), serviceReport.photo);
 router.post('/:id/service-report/share', requireRole('admin', 'office'), serviceReport.share);
 router.delete('/:id/service-report/share', requireRole('admin', 'office'), serviceReport.unshare);
 // What the customer pays over the supplier price is a commercial decision, and

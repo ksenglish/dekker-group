@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { safeHtml, isHtml } from '../../lib/richText';
+import api from '../../lib/api';
 import styles from './ServiceReport.module.css';
 
 // The report itself, drawn the same way whether the office is looking at it on
@@ -70,8 +72,45 @@ export function Letterhead({ company }) {
   return <div className={styles.letterhead}>{[logoBlock, contactBlock]}</div>;
 }
 
-export default function ServiceReportView({ report, heading = 'Job Service Report' }) {
+// One site photo.
+//
+// Two ways in, because the two pages that draw this report are let in by
+// different means. The customer's copy is opened by a token in the URL, so an
+// <img src> carrying that token is enough. The office's copy is behind a
+// bearer token in a header, which an <img> cannot send, so it fetches the
+// bytes and hands the tag an object URL instead.
+function ReportPhoto({ photo, photoUrl, jobId }) {
+  const direct = photoUrl ? photoUrl(photo) : null;
+  const [objectUrl, setObjectUrl] = useState(null);
+
+  useEffect(() => {
+    if (direct || !jobId) return undefined;
+    let url;
+    let live = true;
+    api.get(`/jobs/${jobId}/service-report/photo/${encodeURIComponent(photo.id)}`,
+      { responseType: 'blob' })
+      .then(r => { if (!live) return; url = URL.createObjectURL(r.data); setObjectUrl(url); })
+      .catch(() => {});
+    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+  }, [direct, jobId, photo.id]);
+
+  const src = direct || objectUrl;
+  if (!src) return <div className={styles.photoLoading}>Loading photo…</div>;
+  return (
+    <figure className={styles.photoFigure}>
+      {/* Opens full size in its own tab: the one on the page is capped so a
+          portrait photo does not take the whole screen. */}
+      <a href={src} target="_blank" rel="noreferrer">
+        <img src={src} alt={photo.caption || 'Site photo'} className={styles.photo} loading="lazy" />
+      </a>
+      {photo.caption && <figcaption className={styles.photoCaption}>{photo.caption}</figcaption>}
+    </figure>
+  );
+}
+
+export default function ServiceReportView({ report, heading = 'Job Service Report', photoUrl = null }) {
   const { job, customer, company, labour, materials, totals } = report;
+  const photos = report.photos || [];
 
   return (
     <div className={styles.report}>
@@ -218,6 +257,17 @@ export default function ServiceReportView({ report, heading = 'Job Service Repor
           <span>Total (incl. GST)</span><span>{money(totals.total_cents)}</span>
         </div>
       </section>
+
+      {photos.length > 0 && (
+        <section className={`${styles.section} ${styles.photoSection}`}>
+          <h2>Photos from site</h2>
+          <div className={styles.photoGrid}>
+            {photos.map(ph => (
+              <ReportPhoto key={ph.id} photo={ph} photoUrl={photoUrl} jobId={job.id} />
+            ))}
+          </div>
+        </section>
+      )}
 
       <p className={styles.footnote}>
         This report shows the work recorded on this job to date and is not a tax invoice.
