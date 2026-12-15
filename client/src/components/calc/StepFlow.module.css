@@ -1,0 +1,142 @@
+/* One question to a screen, down a page.
+   Scroll snapping rather than a wizard that swaps one question for the next:
+   the answers already given stay above, where they can be scrolled back to
+   and changed, instead of being somewhere a Back button has to go and find. */
+.flow {
+  height: 100%;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  scroll-behavior: smooth;
+  background: #f8fafc;
+}
+.panel {
+  min-height: 100%;
+  scroll-snap-align: start;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+  border-bottom: 1px solid #eef2f7;
+}
+.inner {
+  width: 100%;
+  max-width: 860px;
+}
+/* A question already answered, still there to scroll back to but not
+   competing with the one being asked. */
+.behind { opacity: 0.55; }
+.behind:hover, .behind:focus-within { opacity: 1; }
+
+.count {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.question {
+  margin: 0 0 6px;
+  font-size: 30px;
+  line-height: 1.2;
+  color: #0f172a;
+}
+.hint {
+  margin: 0 0 22px;
+  font-size: 15px;
+  color: #64748b;
+}
+
+/* ── Picking one ───────────────────────────────────────────────────────── */
+.options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
+.option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 12px 14px;
+  background: #fff;
+  border: 2px solid #e2e8f0;
+  border-radius: 14px;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.12s, box-shadow 0.12s, transform 0.12s;
+}
+.option:hover { border-color: #cbd5e1; transform: translateY(-1px); }
+.option:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.optionOn {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px #dbeafe;
+}
+.art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 96px;
+}
+.art > svg { max-width: 100%; max-height: 100%; }
+.photo {
+  max-width: 100%;
+  max-height: 96px;
+  object-fit: contain;
+}
+.noArt { font-size: 34px; color: #cbd5e1; }
+.optionLabel { font-size: 15px; font-weight: 650; color: #0f172a; }
+.optionSub { font-size: 12.5px; color: #64748b; }
+
+/* ── Typing one in ─────────────────────────────────────────────────────── */
+.numberRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.number {
+  flex: 0 1 220px;
+  padding: 14px 16px;
+  font-size: 28px;
+  font-weight: 650;
+  color: #0f172a;
+  background: #fff;
+  border: 2px solid #e2e8f0;
+  border-radius: 12px;
+}
+.number:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px #dbeafe; }
+.unit { font-size: 20px; color: #64748b; }
+.go {
+  margin-left: auto;
+  padding: 13px 26px;
+  font-size: 15px;
+  font-weight: 650;
+  color: #fff;
+  background: #2563eb;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.go:hover { background: #1d4ed8; }
+
+.back {
+  display: block;
+  margin-top: 22px;
+  padding: 0;
+  font-size: 13px;
+  color: #64748b;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+.back:hover { color: #2563eb; text-decoration: underline; }
+
+.result { background: #fff; border-bottom: none; }
+
+@media (max-width: 640px) {
+  .question { font-size: 24px; }
+  .art { height: 76px; }
+  .options { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+}

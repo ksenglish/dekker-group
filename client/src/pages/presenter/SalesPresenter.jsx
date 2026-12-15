@@ -10,6 +10,7 @@ import { overlayClose } from '../../lib/overlayClose';
 import CompositeDeckCalculator from './CompositeDeckCalculator';
 import UrbanFenceCalculator from './UrbanFenceCalculator';
 import PalingFenceTakeoff from './PalingFenceTakeoff';
+import PalingFenceWizard from './PalingFenceWizard';
 import ProductImage from '../../components/products/ProductImage';
 import { loadAuthedFile } from '../../components/products/authedFile';
 import {
@@ -1181,12 +1182,15 @@ const SELF_PICK_CALCULATORS = new Set([
   'composite_deck',
   'urban_fence',
   'paling_fence_takeoff',
+  'paling_fence_guided',
 ]);
 
 // Calculators that are drawn on. These get the whole screen rather than the
 // product drawer, because the drawing is the tool and 520px is not enough to
 // lay a boundary out in.
-const FULL_PAGE_CALCULATORS = new Set(['urban_fence', 'paling_fence_takeoff', 'composite_deck']);
+const FULL_PAGE_CALCULATORS = new Set([
+  'urban_fence', 'paling_fence_takeoff', 'composite_deck', 'paling_fence_guided',
+]);
 
 function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange, onRecommend, fullPage }) {
   const type = product.calculator_type || 'unit';
@@ -1201,6 +1205,9 @@ function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange,
   if (type === 'composite_deck') return <CompositeDeckCalculator onRecommend={onRecommend} onPick={onPick} onQuantityChange={onQuantityChange} fullPage={fullPage} />;
   if (type === 'urban_fence') return <UrbanFenceCalculator onRecommend={onRecommend} onPick={onPick} product={product} onQuantityChange={onQuantityChange} fullPage={fullPage} />;
   if (type === 'paling_fence_takeoff') return <PalingFenceTakeoff onPick={onPick} onQuantityChange={onQuantityChange} fullPage={fullPage} />;
+  // The same take-off asked one question at a time, which is what it is like
+  // to use in front of somebody rather than at a desk.
+  if (type === 'paling_fence_guided') return <PalingFenceWizard jobId={jobId} onPick={onPick} onQuantityChange={onQuantityChange} />;
   return <UnitCalculator product={product} />;
 }
 

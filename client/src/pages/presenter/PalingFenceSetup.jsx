@@ -252,6 +252,21 @@ export default function PalingFenceSetup() {
                 v => setSpec(s => ({ ...s, labour: { ...s.labour, perPost: v } })), '$ per post')}
               <em>Digging and concreting is charged by the post, not by the metre</em>
             </label>
+            {/* What it costs us, which is a different number from what we
+                charge and the only thing that makes a margin real. Left
+                empty, a proposal counts labour at cost — no margin on it
+                rather than all of it. */}
+            <label>
+              Costs us
+              {num(spec.labour.costPerMetre,
+                v => setSpec(s => ({ ...s, labour: { ...s.labour, costPerMetre: v } })), '$ per metre')}
+              <em>Left empty, a proposal shows no margin on labour rather than inventing some</em>
+            </label>
+            <label>
+              And
+              {num(spec.labour.costPerPost,
+                v => setSpec(s => ({ ...s, labour: { ...s.labour, costPerPost: v } })), '$ per post')}
+            </label>
           </div>
 
           {error && <p className={styles.error}>{error}</p>}

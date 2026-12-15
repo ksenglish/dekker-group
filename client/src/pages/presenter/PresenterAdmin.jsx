@@ -26,6 +26,7 @@ const CALC_TYPES = [
   { value: 'paling_fence', label: 'Paling Fence (per metre, scan plan)' },
   { value: 'urban_fence',  label: 'Urban Group Fence (panels, posts, corners)' },
   { value: 'paling_fence_takeoff', label: 'Timber Paling Fence (drawn take-off)' },
+  { value: 'paling_fence_guided', label: 'Timber Paling Fence (guided, one question a screen)' },
 ];
 
 function ImgUpload({ value, onChange, label = '📷 Upload Image', maxMb = 3 }) {

@@ -48,7 +48,13 @@ export const DEFAULT_SPEC = {
   },
   // Put up at whatever the business charges. Left at nothing rather than a
   // made-up rate, because a made-up rate is a quote nobody checked.
-  labour: { perMetre: 0, perPost: 0 },
+  //
+  // What it costs us is kept apart from what we charge, because margin is
+  // the difference between them and one number cannot be both. Left at
+  // nothing, the cost is taken to be the charge — a proposal that shows no
+  // margin on labour is wrong in the safe direction, where one that shows all
+  // of it is how a job gets quoted at a loss.
+  labour: { perMetre: 0, perPost: 0, costPerMetre: 0, costPerPost: 0 },
 };
 
 /** The spec as stored, with anything missing filled from the defaults. */
