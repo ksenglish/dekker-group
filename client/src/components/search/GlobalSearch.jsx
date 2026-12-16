@@ -5,9 +5,18 @@ import { listen, speechSupported } from '../../lib/speech';
 import {
   parseCommand, directionsUrl, startTimerFor, runningTimers,
 } from '../../lib/commands';
+import AssistantChat from '../assistant/AssistantChat';
+import { loadConversation, transcript } from '../../lib/assistantClient';
 import styles from './GlobalSearch.module.css';
 
-// Find anything, by typing or by saying it.
+// The Assistant: find anything, do the quick things, or ask Claude — by typing
+// or by saying it.
+//
+// It started as the search box and still is one: everything it found and
+// every command it understood before, it still does, for everybody. For the
+// accounts allowed to (canAsk, admins for now) it also hands a question to
+// the Assistant chat, in the same box, so "Search" and "Assistant" are one
+// button in the header rather than a box and a separate page.
 //
 // One box over customers, jobs, quotes, invoices and the diary. Opened with
 // the button in the header or with Ctrl-K, worked with the arrow keys, and —
@@ -26,7 +35,7 @@ const BADGE = {
 };
 const pretty = s => String(s || '').replace(/_/g, ' ');
 
-export default function GlobalSearch({ open, onClose }) {
+export default function GlobalSearch({ open, onClose, canAsk = false }) {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [groups, setGroups] = useState([]);
@@ -36,6 +45,10 @@ export default function GlobalSearch({ open, onClose }) {
   const [cursor, setCursor] = useState(0);
   const [hearing, setHearing] = useState(false);
   const [micError, setMicError] = useState('');
+  // 'search' is the box as it always was; 'chat' is the Assistant, opened
+  // from it with the question that was in the box.
+  const [mode, setMode] = useState('search');
+  const [firstQuestion, setFirstQuestion] = useState('');
   const inputRef = useRef(null);
   const micRef = useRef(null);
   // Set while the microphone is filling the box, so the search runs the moment
@@ -52,6 +65,7 @@ export default function GlobalSearch({ open, onClose }) {
     } else {
       micRef.current?.stop();
       setQ(''); setGroups([]); setCommand(null); setCursor(0); setHearing(false);
+      setMode('search'); setFirstQuestion('');
     }
   }, [open]);
 
@@ -140,6 +154,14 @@ export default function GlobalSearch({ open, onClose }) {
     return () => clearTimeout(t);
   }, [q, open, run]);
 
+  function askAssistant(text) {
+    if (!canAsk) return;
+    micRef.current?.stop();
+    setHearing(false);
+    setFirstQuestion(text.trim());
+    setMode('chat');
+  }
+
   function go(item) {
     if (!item) return;
     onClose();
@@ -209,9 +231,13 @@ export default function GlobalSearch({ open, onClose }) {
     // without having to reach for the screen.
     if (e.key === 'Enter') {
       e.preventDefault();
+      // Shift-Enter always asks; plain Enter does what it always did, and asks
+      // only when there is nothing found to open.
+      if (e.shiftKey && canAsk && q.trim()) { askAssistant(q); return; }
       const offer = command && describe(command);
       if (offer?.can) { runCommand(command); return; }
-      go(flat[cursor]);
+      if (flat[cursor]) { go(flat[cursor]); return; }
+      if (canAsk && q.trim().length >= 2 && !loading) askAssistant(q);
     }
   }
 
@@ -236,10 +262,29 @@ export default function GlobalSearch({ open, onClose }) {
 
   if (!open) return null;
 
+  if (mode === 'chat') {
+    return (
+      <div className={styles.overlay} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}
+        onKeyDown={e => { if (e.key === 'Escape') onClose(); }}>
+        <div className={`${styles.palette} ${styles.paletteChat}`} role="dialog" aria-label="Assistant">
+          <div className={styles.chatHead}>
+            <span className={styles.chatTitle}>💬 Assistant</span>
+            <button className={styles.close} onClick={onClose} aria-label="Close">✕</button>
+          </div>
+          <AssistantChat
+            firstQuestion={firstQuestion}
+            onBack={() => { setMode('search'); setFirstQuestion(''); requestAnimationFrame(() => inputRef.current?.focus()); }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  const hasConversation = canAsk && transcript(loadConversation()).length > 0;
   let index = -1;
   return (
     <div className={styles.overlay} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={styles.palette} role="dialog" aria-label="Search">
+      <div className={styles.palette} role="dialog" aria-label={canAsk ? 'Assistant' : 'Search'}>
         <div className={styles.inputRow}>
           <span className={styles.lens} aria-hidden="true">🔍</span>
           <input
@@ -248,8 +293,12 @@ export default function GlobalSearch({ open, onClose }) {
             value={q}
             onChange={e => setQ(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={hearing ? 'Listening…' : 'Search, or press the microphone and say it'}
-            aria-label="Search customers, jobs, quotes, invoices and appointments"
+            placeholder={hearing ? 'Listening…'
+              : canAsk ? 'Search or ask — or press the microphone and say it'
+                : 'Search, or press the microphone and say it'}
+            aria-label={canAsk
+              ? 'Search customers, jobs, quotes, invoices and appointments, or ask the Assistant'
+              : 'Search customers, jobs, quotes, invoices and appointments'}
           />
           {speechSupported() && (
             <button
@@ -271,6 +320,21 @@ export default function GlobalSearch({ open, onClose }) {
         {micError && <div className={styles.micError}>{micError}</div>}
 
         <div className={styles.results}>
+          {canAsk && q.trim().length >= 2 && (
+            <button className={styles.askRow} onClick={() => askAssistant(q)}>
+              <span className={styles.actionIcon}>💬</span>
+              <span className={styles.actionText}>
+                Ask the Assistant: “{q.trim()}”
+                <span className={styles.actionDetail}>Claude looks it up and answers. Shift + ↵</span>
+              </span>
+            </button>
+          )}
+          {canAsk && q.trim().length < 2 && !hearing && hasConversation && (
+            <button className={styles.askRow} onClick={() => askAssistant('')}>
+              <span className={styles.actionIcon}>💬</span>
+              <span className={styles.actionText}>Back to your conversation with the Assistant</span>
+            </button>
+          )}
           {command && (() => {
             const offer = describe(command);
             if (!offer.text) return null;
@@ -308,7 +372,8 @@ export default function GlobalSearch({ open, onClose }) {
             <p className={styles.hint}>
               Find: “Hulley”, “JB01646”, “quote 377”, or an address.
               <br />
-              Ask: “navigate to my first job”, “start the timer on JB01646”, “what’s on today”.
+              Do: “navigate to my first job”, “start the timer on JB01646”, “what’s on today”.
+              {canAsk && (<><br />Ask the Assistant: “which of Smith’s invoices are unpaid?”</>)}
               {speechSupported() && ' Or press 🎤 and say it.'}
             </p>
           )}
@@ -344,7 +409,7 @@ export default function GlobalSearch({ open, onClose }) {
         </div>
 
         <div className={styles.foot}>
-          <span>↑↓ to choose · ↵ to open · Esc to close</span>
+          <span>↑↓ to choose · ↵ to open{canAsk ? ' · Shift + ↵ to ask the Assistant' : ''} · Esc to close</span>
         </div>
       </div>
     </div>
