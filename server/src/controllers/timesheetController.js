@@ -15,6 +15,22 @@ function selfOnly(user) {
   return SELF_ONLY_ROLES.includes(user.role) && !can(user, 'timesheets.all');
 }
 
+// Whose weeks you may read.
+//
+// Stricter than selfOnly, and deliberately so: somebody's week — every job
+// they touched, every day, and what they were paid for it — is the admin's
+// business and nobody else's. The grant is still the way out for anyone who
+// genuinely needs the team's time.
+//
+// This is about a *week*, not about a job. Hours asked for by job are a
+// different question: who worked on this, so it can be priced, invoiced and
+// signed off when somebody worked outside the diary. The office does that
+// work, so a job-scoped read stays on selfOnly, as do the running timers —
+// a timer ticking on a job is operational, not a timesheet.
+function weekSelfOnly(user) {
+  return user.role !== 'admin' && !can(user, 'timesheets.all');
+}
+
 // Hours that have to belong to a job.
 //
 // Labour is work done for somebody, and work done for somebody belongs on
@@ -148,8 +164,11 @@ async function list(req, res) {
   const params = [];
   let p = 1;
 
-  // Field techs, sales, operations and subcontractors can only see their own entries
-  if (selfOnly(req.user)) {
+  // Asked about a job, this is job data and the office may read it. Asked
+  // about a span of dates, it is somebody's week, and only an admin reads
+  // anybody's but their own.
+  const gate = job_id ? selfOnly : weekSelfOnly;
+  if (gate(req.user)) {
     conditions.push(`t.user_id = $${p}`); params.push(req.user.id); p++;
   } else {
     if (user_id) { conditions.push(`t.user_id = $${p}`); params.push(user_id); p++; }
@@ -311,7 +330,7 @@ async function summary(req, res) {
   const conditions = [];
   const params = [];
   let p = 1;
-  if (selfOnly(req.user)) { conditions.push(`t.user_id=$${p}`); params.push(req.user.id); p++; }
+  if (weekSelfOnly(req.user)) { conditions.push(`t.user_id=$${p}`); params.push(req.user.id); p++; }
   else if (user_id) { conditions.push(`t.user_id=$${p}`); params.push(user_id); p++; }
   if (from) { conditions.push(`t.date>=$${p}`); params.push(from); p++; }
   if (to)   { conditions.push(`t.date<=$${p}`); params.push(to); p++; }

@@ -13,6 +13,45 @@ import { overlayClose } from '../../lib/overlayClose';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+// The four teams the Schedule already sorts people into, reused here rather
+// than invented again: somebody who was put in Sales on their diary is in
+// Sales here too, and there is one place to change it.
+const TEAMS = [
+  { key: 'admin', label: 'Admin' },
+  { key: 'sales', label: 'Sales' },
+  { key: 'operations', label: 'Operations' },
+  { key: 'subcontractor', label: 'Subcontractors' },
+];
+
+// A person can be in more than one — the same person does sales and runs jobs
+// — so this is a list, not a label. Anyone whose diaries were never filled in
+// falls back to the mapping the diaries were first built from, so a new
+// account turns up under its role rather than under nothing at all.
+function teamsOf(u) {
+  if (Array.isArray(u.diaries) && u.diaries.length) return u.diaries;
+  switch (u.role) {
+    case 'admin': return ['admin'];
+    case 'sales': return ['sales'];
+    case 'operations': case 'office': return ['operations'];
+    case 'subcontractor': case 'field_tech': return ['subcontractor'];
+    default: return [];
+  }
+}
+
+const EVERYONE = { team: 'all', ids: [] };
+
+// What was being looked at last time. Stored per person, like the week above
+// it: two admins sharing a machine should not inherit each other's view.
+function readFilter(key) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!raw || typeof raw !== 'object') return EVERYONE;
+    const ids = Array.isArray(raw.ids) ? raw.ids.filter(x => typeof x === 'string') : [];
+    const team = TEAMS.some(t => t.key === raw.team) ? raw.team : 'all';
+    return { team, ids };
+  } catch { return EVERYONE; }
+}
+
 function fmtHours(h) {
   if (!h || parseFloat(h) === 0) return '';
   const total = parseFloat(h);
@@ -464,6 +503,15 @@ export default function TimesheetsPage() {
     // column of the grid off its day.
     return saved && weekStart(saved) === saved ? saved : weekStart();
   });
+  // Who the grid is showing. A picked list of people wins over a team, because
+  // picking somebody by name is the more specific thing to have asked for.
+  const filterKey = user ? `timesheets_filter_${user.id}` : 'timesheets_filter';
+  const [filter, setFilter] = useState(() => readFilter(filterKey));
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  useEffect(() => {
+    try { localStorage.setItem(filterKey, JSON.stringify(filter)); } catch { /* a full or blocked store is not worth an error here */ }
+  }, [filterKey, filter]);
+
   const [entries, setEntries] = useState([]);
   const [users, setUsers] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -542,13 +590,31 @@ export default function TimesheetsPage() {
 
   function shiftWeek(n) { setWeekFrom(w => addDays(w, n * 7)); }
 
-  // Build grid data: per user, per day — subcontractors and anyone without an
-  // assigned role don't get a row of their own in the all-staff grid
-  const staffList = isAdmin
-    ? users.length > 0
-      ? users.filter(u => u.role && u.role !== 'subcontractor')
-      : [...new Map(entries.map(e => [e.user_id, { id: e.user_id, name: e.user_name }])).values()]
-    : [user];
+  // Everyone who could have a row: the people still working here. A closed
+  // account is not a team member, and a grid of them is mostly blank rows
+  // somebody has to read past every week.
+  //
+  // If the roster could not be fetched, the week's own entries stand in, so
+  // the grid shows the hours rather than nothing at all.
+  const activeStaff = users.length > 0
+    ? users.filter(u => u.is_active !== false)
+    : [...new Map(entries.map(e => [e.user_id, { id: e.user_id, name: e.user_name }])).values()];
+
+  // And of those, the ones being looked at.
+  const staffList = !isAdmin
+    ? [user]
+    : filter.ids.length
+      ? activeStaff.filter(u => filter.ids.includes(u.id))
+      : filter.team === 'all'
+        ? activeStaff
+        : activeStaff.filter(u => teamsOf(u).includes(filter.team));
+
+  // Hours belonging to somebody the filter is hiding. Worth saying out loud:
+  // a week total that does not match the grid is otherwise a mystery.
+  const shownIds = new Set(staffList.map(u => u.id));
+  const hiddenPeople = isAdmin
+    ? new Set(entries.filter(e => e.user_id && !shownIds.has(e.user_id)).map(e => e.user_id)).size
+    : 0;
 
   function hoursForUserDay(userId, dateStr) {
     return entries.filter(e => e.user_id === userId && e.date?.slice(0, 10) === dateStr)
@@ -570,8 +636,12 @@ export default function TimesheetsPage() {
     return AVATAR_COLOURS[idx % AVATAR_COLOURS.length];
   }
 
-  const grandTotal = entries.reduce((s, e) => s + parseFloat(e.hours || 0), 0);
-  const billableTotal = entries.filter(e => isBillable(e, billingRates)).reduce((s, e) => s + parseFloat(e.hours || 0), 0);
+  // The week as it is being looked at. A heading that counts people the grid
+  // is not showing is a number nobody can reconcile, and the list view and the
+  // CSV are the same week by the same reckoning.
+  const shownEntries = isAdmin ? entries.filter(e => shownIds.has(e.user_id)) : entries;
+  const grandTotal = shownEntries.reduce((s, e) => s + parseFloat(e.hours || 0), 0);
+  const billableTotal = shownEntries.filter(e => isBillable(e, billingRates)).reduce((s, e) => s + parseFloat(e.hours || 0), 0);
 
   return (
     <div className={styles.page}>
@@ -584,7 +654,7 @@ export default function TimesheetsPage() {
           <button className={styles.btnSecondary} onClick={() => setListView(v => !v)}>
             {listView ? '⊞ Grid View' : '☰ List View'}
           </button>
-          <button className={styles.btnSecondary} onClick={() => exportCsv(entries, weekFrom, addDays(weekFrom, 6))}>⬇ Export CSV</button>
+          <button className={styles.btnSecondary} onClick={() => exportCsv(shownEntries, weekFrom, addDays(weekFrom, 6))}>⬇ Export CSV</button>
           <button className={styles.btnPrimary} onClick={() => setModal({})}>+ Log Time</button>
         </div>
       </div>
@@ -597,6 +667,68 @@ export default function TimesheetsPage() {
         <button className={styles.todayBtn} onClick={() => setWeekFrom(weekStart())}>Today</button>
       </div>
 
+      {/* Who the week is being read for. Admin only: everybody else has one
+          timesheet to look at and it is their own. */}
+      {isAdmin && (
+        <div className={styles.filterBar}>
+          <span className={styles.filterLabel}>Showing</span>
+          {[{ key: 'all', label: 'Everyone' }, ...TEAMS].map(t => {
+            const on = !filter.ids.length && filter.team === t.key;
+            return (
+              <button key={t.key} type="button"
+                className={on ? styles.filterChipOn : styles.filterChip}
+                onClick={() => setFilter({ team: t.key, ids: [] })}>
+                {t.label}
+              </button>
+            );
+          })}
+
+          <div className={styles.peopleWrap}>
+            <button type="button"
+              className={filter.ids.length ? styles.filterChipOn : styles.filterChip}
+              onClick={() => setPeopleOpen(o => !o)}>
+              {filter.ids.length === 1
+                ? activeStaff.find(u => u.id === filter.ids[0])?.name || '1 person'
+                : filter.ids.length
+                  ? `${filter.ids.length} people`
+                  : 'Pick people'} ▾
+            </button>
+            {peopleOpen && (
+              <>
+                <div className={styles.peopleScrim} onClick={() => setPeopleOpen(false)} />
+                <div className={styles.peopleMenu}>
+                  {activeStaff.length === 0 && <div className={styles.peopleEmpty}>Nobody to show.</div>}
+                  {activeStaff.map(u => (
+                    <label key={u.id} className={styles.peopleRow}>
+                      <input type="checkbox" checked={filter.ids.includes(u.id)}
+                        onChange={e => setFilter(f => ({
+                          team: f.team,
+                          ids: e.target.checked
+                            ? [...f.ids, u.id]
+                            : f.ids.filter(x => x !== u.id),
+                        }))} />
+                      {u.name}
+                    </label>
+                  ))}
+                  {filter.ids.length > 0 && (
+                    <button type="button" className={styles.peopleClear}
+                      onClick={() => setFilter(f => ({ team: f.team, ids: [] }))}>
+                      Clear the picked people
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          {hiddenPeople > 0 && (
+            <span className={styles.filterNote}>
+              {hiddenPeople} other{hiddenPeople === 1 ? '' : 's'} logged time this week
+            </span>
+          )}
+        </div>
+      )}
+
       {loading ? <div className={styles.loading}>Loading…</div> : listView ? (
         /* ── List view ── */
         <div className={styles.table}>
@@ -608,7 +740,7 @@ export default function TimesheetsPage() {
             <span style={{ textAlign: 'right' }}>Hours</span>
             <span />
           </div>
-          {entries.length === 0 ? <div className={styles.empty}>No entries this week.</div> : entries.map(e => (
+          {shownEntries.length === 0 ? <div className={styles.empty}>No entries this week.</div> : shownEntries.map(e => (
             <div key={e.id} className={styles.tableRow}>
               <div>{new Date(e.date).toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short' })}</div>
               {isAdmin && <div>{e.user_name}</div>}

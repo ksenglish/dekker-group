@@ -272,3 +272,52 @@
   font-size: 13px; font-weight: 500; text-decoration: none;
 }
 .openJobBtn:hover { background: #f1f5f9; border-color: var(--color-primary); }
+
+/* ── Who the week is being read for ──────────────────────────────────────────
+   Admin only. Chips rather than a dropdown: which team is being looked at is
+   the thing most often got wrong when a total does not match, so it is worth
+   the row it takes to have it readable without opening anything. */
+.filterBar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.filterLabel { font-size: 12px; color: var(--color-text-muted); margin-right: 2px; }
+.filterChip {
+  padding: 5px 12px; border: 1px solid var(--color-border); background: white;
+  border-radius: 99px; cursor: pointer; font-size: 13px; font-family: inherit;
+  color: var(--color-text);
+}
+.filterChip:hover { background: #f1f5f9; }
+.filterChipOn {
+  padding: 5px 12px; border: 1px solid var(--color-primary); background: var(--color-primary);
+  border-radius: 99px; cursor: pointer; font-size: 13px; font-family: inherit;
+  color: white; font-weight: 500;
+}
+.filterNote { font-size: 12px; color: var(--color-text-muted); margin-left: 4px; }
+
+.peopleWrap { position: relative; }
+/* Catches the click that closes the menu, so picking people does not need a
+   document listener that fights the week buttons. */
+.peopleScrim { position: fixed; inset: 0; z-index: 40; }
+.peopleMenu {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 41;
+  min-width: 220px; max-height: 320px; overflow-y: auto;
+  background: white; border: 1px solid var(--color-border);
+  border-radius: var(--radius); box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  padding: 6px;
+}
+.peopleRow {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border-radius: var(--radius); cursor: pointer; font-size: 13px;
+}
+.peopleRow:hover { background: #f1f5f9; }
+.peopleEmpty { padding: 10px; font-size: 13px; color: var(--color-text-muted); }
+.peopleClear {
+  width: 100%; margin-top: 4px; padding: 7px 8px; border: none; border-top: 1px solid var(--color-border);
+  background: none; cursor: pointer; font-size: 12px; font-family: inherit;
+  color: var(--color-text-muted); text-align: left;
+}
+.peopleClear:hover { color: var(--color-text); }
+
+@media (max-width: 768px) {
+  .filterBar { gap: 5px; }
+  .filterChip, .filterChipOn { padding: 5px 10px; font-size: 12px; }
+  .peopleMenu { min-width: 200px; }
+}
