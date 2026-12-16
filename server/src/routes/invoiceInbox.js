@@ -12,6 +12,7 @@ const { matchProduct, groupSame, usableSku } = require('../services/productMatch
 const { DEFAULT_MARKUP, sellFrom } = require('../services/costsToPriceList');
 const { looksLikeAProduct } = require('../services/priceListIntake');
 const linePlacement = require('../services/linePlacement');
+const spend = require('../services/spend');
 
 // Admin only, the whole inbox. What is sitting in PDF Check is every supplier
 // invoice that has arrived and not yet been filed — what we are being charged,
@@ -361,11 +362,14 @@ router.get('/:id/lines', authenticate, async (req, res) => {
     const lines = linePlacement.placeableLines(scan.parsed_items, looksLikeAProduct);
     const { rows: placed } = await pool.query(
       `SELECT p.*, l.name AS location_name, j.job_number, j.external_ref, pr.name AS product_name,
-              pr.stock_kind
+              pr.stock_kind,
+              CASE WHEN sp.id IS NOT NULL THEN sp.name || ' › ' || sc.name ELSE sc.name END AS spend_category_path
          FROM scan_line_placements p
          LEFT JOIN stock_locations l ON l.id = p.location_id
          LEFT JOIN jobs j ON j.id = p.job_id
          LEFT JOIN products pr ON pr.id = p.product_id
+         LEFT JOIN spend_categories sc ON sc.id = p.spend_category_id
+         LEFT JOIN spend_categories sp ON sp.id = sc.parent_id
         WHERE p.scan_id = $1`,
       [req.params.id]
     );
@@ -376,6 +380,10 @@ router.get('/:id/lines', authenticate, async (req, res) => {
         id: scan.id, supplier: scan.supplier, invoice_number: scan.invoice_number,
         cost_kind: scan.cost_kind, placement_required: scan.placement_required,
       },
+      // Where this supplier's used-up lines went last time, offered as the
+      // one-press answer. Null until somebody has chosen once.
+      supplier_default: await spend.defaultForSupplier(scan.supplier),
+      spend_categories: await spend.categories(),
       lines: lines.map(l => ({ ...l, placement: byIndex.get(l.index) || null })),
       ...await linePlacement.outstanding(scan.id, scan.parsed_items, looksLikeAProduct),
     });
@@ -425,6 +433,18 @@ router.post('/:id/lines/place', authenticate, requireRole('admin', 'office'), as
           return res.status(400).json({ error: 'That stock location does not exist' });
         }
       }
+      if (want.spend_category_id) {
+        if (destination !== 'not_stock') {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'Only a used-up line takes a spend category' });
+        }
+        const { rows } = await client.query(
+          'SELECT id FROM spend_categories WHERE id = $1 AND is_active', [want.spend_category_id]);
+        if (!rows[0]) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'That spend category does not exist' });
+        }
+      }
       if (destination === 'job') {
         const { rows } = await client.query('SELECT id FROM jobs WHERE id = $1', [want.job_id]);
         if (!rows[0]) {
@@ -439,6 +459,7 @@ router.post('/:id/lines/place', authenticate, requireRole('admin', 'office'), as
         stockKind: want.stock_kind === 'tool' ? 'tool' : 'material',
         note: want.note || null,
         userId: req.user.id,
+        spendCategoryId: want.spend_category_id || null,
       }));
     }
 

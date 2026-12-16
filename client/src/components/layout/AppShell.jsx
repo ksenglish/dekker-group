@@ -27,6 +27,7 @@ import SalesPresenter from '../../pages/presenter/SalesPresenter';
 import PresenterAdmin from '../../pages/presenter/PresenterAdmin';
 import WebsitePage from '../../pages/website/WebsitePage';
 import AppUpdatesPage from '../../pages/appconsole/AppUpdatesPage';
+import AssistantPage from '../../pages/assistant/AssistantPage';
 import DekkerHub from '../../pages/hub/DekkerHub';
 import InvoiceInboxPage from '../../pages/invoiceInbox/InvoiceInboxPage';
 import TodosPage from '../../pages/todos/TodosPage';
@@ -37,6 +38,7 @@ import ForecastPage from '../../pages/reports/ForecastPage';
 import MarketingPage from '../../pages/reports/MarketingPage';
 import PriceChangesPage from '../../pages/reports/PriceChangesPage';
 import FuelPage from '../../pages/reports/FuelPage';
+import SpendPage from '../../pages/reports/SpendPage';
 import AdminPage from '../../pages/admin/AdminPage';
 import { ADMIN_ITEMS } from './adminItems';
 import { can } from '../../lib/permissions';
@@ -338,10 +340,12 @@ export default function AppShell() {
           <Route path="/reports/marketing" element={<AdminOnly title="Marketing"><MarketingPage /></AdminOnly>} />
           <Route path="/reports/price-changes" element={<AdminOnly title="Price Red Flags"><PriceChangesPage /></AdminOnly>} />
           <Route path="/reports/fuel" element={<AdminOnly title="Fuel"><FuelPage /></AdminOnly>} />
+          <Route path="/reports/spend" element={<AdminOnly title="Spend by category"><SpendPage /></AdminOnly>} />
           <Route path="/presenter" element={<SalesPresenter />} />
           <Route path="/presenter/admin" element={<PresenterAdmin />} />
           <Route path="/website" element={<WebsitePage />} />
           <Route path="/app-updates" element={<AppUpdatesPage />} />
+          <Route path="/assistant" element={<AdminOnly title="Assistant"><AssistantPage /></AdminOnly>} />
           <Route path="/hub" element={<DekkerHub />} />
           <Route path="/invoice-inbox" element={<AdminOnly title="PDF Check"><InvoiceInboxPage /></AdminOnly>} />
           <Route path="/todos" element={<TodosPage />} />

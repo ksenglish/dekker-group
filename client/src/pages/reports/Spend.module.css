@@ -1,0 +1,31 @@
+/* Spend by category — the bits Reports.module.css has no class for. */
+
+.controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+
+.table { padding: 6px 20px 10px; }
+.row {
+  display: grid; grid-template-columns: 90px 1fr 120px; gap: 12px; align-items: center;
+  padding: 7px 0; border-bottom: 1px solid var(--color-border); font-size: 13.5px;
+}
+.row2 {
+  display: flex; justify-content: space-between; gap: 12px; align-items: center;
+  padding: 7px 0; border-bottom: 1px solid var(--color-border); font-size: 13.5px;
+}
+.row:last-child, .row2:last-child { border-bottom: none; }
+.total { font-weight: 700; }
+.amount { text-align: right; font-variant-numeric: tabular-nums; }
+
+.bar { height: 10px; background: var(--color-bg); border-radius: 5px; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--color-accent); border-radius: 5px; }
+
+.twoCol { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.twoCol > * { margin-bottom: 20px; }
+
+.manage { padding: 10px 20px 16px; }
+.actions { display: flex; gap: 6px; }
+.add { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+@media (max-width: 768px) {
+  .twoCol { grid-template-columns: 1fr; gap: 0; }
+  .row { grid-template-columns: 80px 1fr 100px; }
+}

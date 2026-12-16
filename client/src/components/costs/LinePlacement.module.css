@@ -37,6 +37,14 @@
 .placeBtnQuiet { color: var(--color-text-muted); }
 .placeBtnQuiet:hover:not(:disabled) { color: var(--color-text); }
 .placeBtn:disabled, .placeBtnQuiet:disabled { opacity: 0.5; cursor: not-allowed; }
+/* The supplier's usual category: the answer most of the time, so it stands out. */
+.placeBtnSuggest {
+  padding: 6px 11px; font-size: 12.5px; font-family: inherit; cursor: pointer;
+  border-radius: 6px; white-space: nowrap; font-weight: 600;
+  border: 1px solid #86efac; background: #f0fdf4; color: #15803d;
+}
+.placeBtnSuggest:hover:not(:disabled) { border-color: #15803d; }
+.placeBtnSuggest:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .placeDoneRow { display: flex; align-items: center; gap: 8px; }
 .placeBadge {
