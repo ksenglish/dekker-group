@@ -11,7 +11,12 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const globalSearch = require('./globalSearch');
 
-const MODEL = 'claude-opus-5-5';
+// Sonnet for now: looking things up and answering is well within it. Move to
+// Opus (claude-opus-5-5) once the assistant is given harder work.
+//
+// Starting a new conversation after changing this is cleanest: a conversation
+// already open carries the old model's reasoning, which the new one ignores.
+const MODEL = 'claude-sonnet-5-5';
 
 // Kept identical between requests so the prompt cache holds. Anything that
 // changes day to day (the date) goes into the user's turn instead.
