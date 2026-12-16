@@ -29,12 +29,6 @@ export const ADMIN_ITEMS = [
     description: 'Ask for a change to this app, review it, then publish it',
   },
   {
-    to: '/assistant',
-    label: 'Assistant',
-    icon: '💬',
-    description: 'Ask Claude about customers, jobs, quotes and invoices',
-  },
-  {
     to: '/settings',
     label: 'Settings',
     icon: '⚙',

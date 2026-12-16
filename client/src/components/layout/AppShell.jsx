@@ -27,7 +27,6 @@ import SalesPresenter from '../../pages/presenter/SalesPresenter';
 import PresenterAdmin from '../../pages/presenter/PresenterAdmin';
 import WebsitePage from '../../pages/website/WebsitePage';
 import AppUpdatesPage from '../../pages/appconsole/AppUpdatesPage';
-import AssistantPage from '../../pages/assistant/AssistantPage';
 import DekkerHub from '../../pages/hub/DekkerHub';
 import InvoiceInboxPage from '../../pages/invoiceInbox/InvoiceInboxPage';
 import TodosPage from '../../pages/todos/TodosPage';
@@ -128,6 +127,10 @@ export default function AppShell() {
   }
   const isPresenter = location.pathname === '/presenter';
   const [searchOpen, setSearchOpen] = useState(false);
+  // The search box is also the Assistant for the accounts that may ask it
+  // (the server's /api/assistant is admin-only). Everybody else gets the
+  // search exactly as before, under its old name.
+  const canAsk = user?.role === 'admin';
   const [menuOpen, setMenuOpen] = useState(false);
 
   // Shut on the way to anywhere. Each item closes it on its own press, but a
@@ -237,7 +240,7 @@ export default function AppShell() {
 
         <button className={styles.searchBtn} onClick={() => setSearchOpen(true)}>
           <span className={styles.navIcon}>🔍</span>
-          Search
+          {canAsk ? 'Assistant' : 'Search'}
           <kbd className={styles.kbd}>Ctrl K</kbd>
         </button>
 
@@ -345,7 +348,9 @@ export default function AppShell() {
           <Route path="/presenter/admin" element={<PresenterAdmin />} />
           <Route path="/website" element={<WebsitePage />} />
           <Route path="/app-updates" element={<AppUpdatesPage />} />
-          <Route path="/assistant" element={<AdminOnly title="Assistant"><AssistantPage /></AdminOnly>} />
+          {/* The Assistant moved into the header's search box. An old link
+              or bookmark opens it there. */}
+          <Route path="/assistant" element={<OpenAssistant onOpen={() => setSearchOpen(true)} />} />
           <Route path="/hub" element={<DekkerHub />} />
           <Route path="/invoice-inbox" element={<AdminOnly title="PDF Check"><InvoiceInboxPage /></AdminOnly>} />
           <Route path="/todos" element={<TodosPage />} />
@@ -427,9 +432,9 @@ export default function AppShell() {
           reaching with a thumb: say a name instead of typing a job number. */}
       <button className={`${styles.searchFab} ${menuNav ? styles.searchFabLow : ''}`}
         onClick={() => setSearchOpen(true)}
-        aria-label="Search, or say what you are looking for">🔍</button>
+        aria-label={canAsk ? 'Assistant: search, or ask a question' : 'Search, or say what you are looking for'}>🔍</button>
 
-      <GlobalSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <GlobalSearch open={searchOpen} onClose={() => setSearchOpen(false)} canAsk={canAsk} />
     </div>
   );
 }
@@ -447,6 +452,15 @@ function ComingSoon({ title }) {
 // address still works if it is typed or bookmarked, and the page then loads
 // and fills with failed requests. The server is what actually refuses; this
 // is so the refusal reads like an answer instead of a broken screen.
+function OpenAssistant({ onOpen }) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    onOpen();
+    navigate('/', { replace: true });
+  }, [onOpen, navigate]);
+  return null;
+}
+
 function AdminOnly({ title, children }) {
   const { user } = useAuth();
   if (user?.role === 'admin') return children;
