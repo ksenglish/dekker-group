@@ -11,6 +11,7 @@
 --   Consumables              screws, sealant, sandpaper
 --   Expenses › Vehicle       servicing, tyres, registration
 --   Expenses › Office        stationery, printer ink
+--   Expenses › Staff         cafe coffees, team lunches
 --
 -- Admins can add more. A used-up line with no category is still allowed: it
 -- is the "something else" answer, and old placements all start there.
@@ -35,7 +36,7 @@ WHERE NOT EXISTS (SELECT 1 FROM spend_categories c WHERE c.parent_id IS NULL AND
 
 INSERT INTO spend_categories (name, parent_id, sort_order)
 SELECT v.name, e.id, v.sort_order
-  FROM (VALUES ('Vehicle', 1), ('Office', 2)) v(name, sort_order)
+  FROM (VALUES ('Vehicle', 1), ('Office', 2), ('Staff', 3)) v(name, sort_order)
   JOIN spend_categories e ON e.parent_id IS NULL AND LOWER(e.name) = 'expenses'
  WHERE NOT EXISTS (SELECT 1 FROM spend_categories c WHERE c.parent_id = e.id AND LOWER(c.name) = LOWER(v.name));
 

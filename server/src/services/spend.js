@@ -242,7 +242,8 @@ async function report({ categoryId = null, from, to }, client = pool) {
 
 // ── Searching the lines themselves ───────────────────────────────────────────
 
-// Finer than any category: "tyres this year", "what did we spend at ADR".
+// Finer than any category: "tyres this year", "coffees this year", "what did
+// we spend at ADR". Any question, answered from the lines themselves.
 // Reads every line on every invoice and credit note, placed or not, so a tyre
 // that went onto a job is found as well as one filed under Vehicle.
 // Statements and remittances are left out — they repeat invoices already here.
