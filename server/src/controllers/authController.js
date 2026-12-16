@@ -80,7 +80,7 @@ async function completeLogin(user, res) {
   // every check already looks. Both are read fresh from the users table on each
   // /auth/refresh, and the app refreshes on every page load, so a box ticked in
   // Users takes effect as soon as that person reloads.
-  const payload = { id: user.id, email: user.email, role: user.role, name: user.name, permissions: user.permissions || {} };
+  const payload = { id: user.id, email: user.email, role: user.role, name: user.name, permissions: user.permissions || {}, super_admin: !!user.is_super_admin };
   const accessToken = signAccessToken(payload);
   const refreshToken = signRefreshToken({ id: user.id });
   const expiresAt = new Date();
@@ -98,7 +98,7 @@ async function completeLogin(user, res) {
     sameSite: 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
-  res.json({ accessToken, user: { id: user.id, name: user.name, email: user.email, role: user.role, permissions: user.permissions || {}, licence_number: user.licence_number, mobile: user.mobile, mobile_nav: user.mobile_nav || 'rail', default_billing_rate_id: user.default_billing_rate_id } });
+  res.json({ accessToken, user: { id: user.id, name: user.name, email: user.email, role: user.role, permissions: user.permissions || {}, licence_number: user.licence_number, mobile: user.mobile, mobile_nav: user.mobile_nav || 'rail', default_billing_rate_id: user.default_billing_rate_id, is_super_admin: !!user.is_super_admin } });
 }
 
 // ── Auth handlers ─────────────────────────────────────────────────────────────
@@ -122,7 +122,7 @@ async function login(req, res) {
     }
 
     const { rows } = await pool.query(
-      'SELECT id, name, email, password_hash, role, permissions, licence_number, mobile, mobile_nav, default_billing_rate_id, COALESCE(is_active, true) AS is_active FROM users WHERE email = $1',
+      'SELECT id, name, email, password_hash, role, permissions, licence_number, mobile, mobile_nav, default_billing_rate_id, is_super_admin, COALESCE(is_active, true) AS is_active FROM users WHERE email = $1',
       [normalEmail]
     );
     const user = rows[0];
@@ -215,7 +215,7 @@ async function verifyOtp(req, res) {
     await clearFailures(`otp:${userId}`);
     await pool.query('DELETE FROM login_otps WHERE expires_at < NOW()').catch(() => {});
 
-    const userResult = await pool.query('SELECT id, name, email, role, permissions, licence_number, mobile, mobile_nav, default_billing_rate_id FROM users WHERE id=$1', [userId]);
+    const userResult = await pool.query('SELECT id, name, email, role, permissions, licence_number, mobile, mobile_nav, default_billing_rate_id, is_super_admin FROM users WHERE id=$1', [userId]);
     const user = userResult.rows[0];
     if (!user) return res.status(401).json({ error: 'User not found' });
 
@@ -285,10 +285,10 @@ async function refresh(req, res) {
       [token, decoded.id]
     );
     if (!rows.length) return res.status(401).json({ error: 'Invalid refresh token' });
-    const userResult = await pool.query('SELECT id, name, email, role, permissions, licence_number, mobile, mobile_nav, default_billing_rate_id FROM users WHERE id = $1', [decoded.id]);
+    const userResult = await pool.query('SELECT id, name, email, role, permissions, licence_number, mobile, mobile_nav, default_billing_rate_id, is_super_admin FROM users WHERE id = $1', [decoded.id]);
     const user = userResult.rows[0];
     if (!user) return res.status(401).json({ error: 'User not found' });
-    const accessToken = signAccessToken({ id: user.id, email: user.email, role: user.role, name: user.name, permissions: user.permissions || {} });
+    const accessToken = signAccessToken({ id: user.id, email: user.email, role: user.role, name: user.name, permissions: user.permissions || {}, super_admin: !!user.is_super_admin });
     res.json({ accessToken, user });
   } catch (err) {
     console.error('refresh error:', err.message);
@@ -305,7 +305,7 @@ async function logout(req, res) {
 
 async function me(req, res) {
   try {
-    const { rows } = await pool.query('SELECT id, name, email, role, permissions, licence_number, mobile, mobile_nav, default_billing_rate_id, created_at FROM users WHERE id = $1', [req.user.id]);
+    const { rows } = await pool.query('SELECT id, name, email, role, permissions, licence_number, mobile, mobile_nav, default_billing_rate_id, is_super_admin, created_at FROM users WHERE id = $1', [req.user.id]);
     if (!rows[0]) return res.status(404).json({ error: 'User not found' });
     res.json(rows[0]);
   } catch { res.status(500).json({ error: 'Server error' }); }

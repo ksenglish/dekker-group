@@ -49,3 +49,11 @@ export function canPresent(role) { return role === 'admin' || role === 'sales'; 
 // this is about not drawing an empty column rather than about keeping a
 // secret — a page that asks is a page that shows quantities only.
 export function canSeeCosts(user) { return can(user, 'costs'); }
+
+// Deleting. A super admin is an admin with one more power: taking a record
+// off the books — a customer, a job, a quote, a document. The server refuses
+// everybody else (middleware/auth.js → requireSuperAdmin); this only decides
+// whether to show the button.
+export function isSuperAdmin(user) {
+  return !!user && user.role === 'admin' && user.is_super_admin === true;
+}

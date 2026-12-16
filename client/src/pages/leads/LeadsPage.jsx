@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { isSuperAdmin } from '../../lib/permissions';
 import styles from './Leads.module.css';
 import { overlayClose } from '../../lib/overlayClose';
 import DuplicateWarning from './DuplicateWarning';
@@ -667,7 +668,7 @@ export default function LeadsPage() {
             {selected.message && !editing && <div className={styles.messageBlock}>{selected.message}</div>}
 
             <div className={styles.modalFooter}>
-              {user?.role === 'admin' && (
+              {isSuperAdmin(user) && (
                 <button className={styles.btnDanger} onClick={() => remove(selected)}>Delete</button>
               )}
               {!editing && (

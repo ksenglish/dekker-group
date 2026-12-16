@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
 const subcontractors = require('../services/subcontractors');
 
 router.use(authenticate);
@@ -118,7 +118,7 @@ async function save(req, res) {
 router.post('/', requireRole('admin', 'office'), save);
 router.put('/:id', requireRole('admin', 'office'), save);
 
-router.delete('/:id', requireRole('admin', 'office'), async (req, res) => {
+router.delete('/:id', requireSuperAdmin, async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

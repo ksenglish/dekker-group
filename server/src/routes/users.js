@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const pool = require('../db/pool');
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, requireSuperAdmin, isSuperAdmin } = require('../middleware/auth');
 const { PERMISSIONS, cleanPermissions, GRANTABLE_ROLES } = require('../utils/permissions');
 const { sendResetEmail } = require('../controllers/authController');
 
@@ -48,6 +48,17 @@ function permissionsFor(role, input, current) {
   return input !== undefined ? cleanPermissions(input) : (current || {});
 }
 
+// Super admin (migration 151) is an admin who can also delete. Only a super
+// admin hands it out or takes it away, and only a super admin changes a super
+// admin's account — otherwise an admin could reset the owner's password and
+// sign in as them, which is the long way round to the delete button.
+async function otherActiveSuperAdmins(userId) {
+  const { rows: [r] } = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM users
+      WHERE is_super_admin AND COALESCE(is_active, true) AND id <> $1`, [userId]);
+  return r.n;
+}
+
 function validDiaries(diaries) {
   return Array.isArray(diaries) && diaries.every(d => VALID_DIARIES.includes(d));
 }
@@ -65,7 +76,7 @@ router.get('/', authenticate, async (req, res) => {
     // of the query rather than fetched and stripped.
     const adminOnly = req.user.role === 'admin' ? ', cost_rate, permissions' : '';
     const { rows } = await pool.query(
-      `SELECT id, name, email, role, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, is_active, created_at${adminOnly} FROM users ORDER BY name`
+      `SELECT id, name, email, role, is_super_admin, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, is_active, created_at${adminOnly} FROM users ORDER BY name`
     );
     res.json(rows);
   } catch {
@@ -83,7 +94,7 @@ router.get('/permission-options', authenticate, requireRole('admin'), (req, res)
 router.post('/', authenticate, requireRole('admin'), async (req, res) => {
   const { name, email, password, role, diaries, default_billing_rate_id, billing_rate_ids,
           licence_number, mobile, mobile_nav,
-          address, gst_number, gst_registered, cost_rate, permissions } = req.body;
+          address, gst_number, gst_registered, cost_rate, permissions, is_super_admin } = req.body;
   if (!name || !email || !password || !role) {
     return res.status(400).json({ error: 'All fields are required' });
   }
@@ -93,13 +104,19 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
   if (diaries !== undefined && !validDiaries(diaries)) {
     return res.status(400).json({ error: 'Invalid diaries' });
   }
+  if (is_super_admin && !isSuperAdmin(req.user)) {
+    return res.status(403).json({ error: 'Only a super admin can make somebody a super admin' });
+  }
+  if (is_super_admin && role !== 'admin') {
+    return res.status(400).json({ error: 'Only an admin can be a super admin' });
+  }
   try {
     const password_hash = await bcrypt.hash(password, 12);
     const { rows } = await pool.query(
-      'INSERT INTO users (name, email, password_hash, role, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, cost_rate, permissions) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id, name, email, role, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, cost_rate, permissions, created_at',
+      'INSERT INTO users (name, email, password_hash, role, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, cost_rate, permissions, is_super_admin) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id, name, email, role, is_super_admin, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, cost_rate, permissions, created_at',
       [name, email.toLowerCase().trim(), password_hash, role, diaries !== undefined ? diaries : diariesFromRole(role), default_billing_rate_id || null, rateList(billing_rate_ids), licence_number || null, mobile || null,
        mobileNav(mobile_nav), address || null, gst_number || null, !!gst_registered, costRateOrNull(cost_rate),
-       permissionsFor(role, permissions, null)]
+       permissionsFor(role, permissions, null), !!is_super_admin]
     );
     res.status(201).json(rows[0]);
   } catch (err) {
@@ -112,7 +129,7 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
 router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
   const { name, email, role, password, is_active, diaries, default_billing_rate_id, billing_rate_ids,
           licence_number, mobile, mobile_nav,
-          address, gst_number, gst_registered, cost_rate, permissions } = req.body;
+          address, gst_number, gst_registered, cost_rate, permissions, is_super_admin } = req.body;
   if (req.params.id === req.user.id && is_active === false)
     return res.status(400).json({ error: 'You cannot deactivate your own account' });
   if (diaries !== undefined && !validDiaries(diaries)) {
@@ -121,11 +138,29 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
   try {
     // Keep existing diaries/rate/billing details when the request omits them
     const { rows: existingRows } = await pool.query(
-      'SELECT diaries, default_billing_rate_id, billing_rate_ids, address, gst_number, gst_registered, cost_rate, permissions, mobile_nav FROM users WHERE id=$1',
+      'SELECT diaries, default_billing_rate_id, billing_rate_ids, address, gst_number, gst_registered, cost_rate, permissions, mobile_nav, is_super_admin FROM users WHERE id=$1',
       [req.params.id]
     );
     if (!existingRows[0]) return res.status(404).json({ error: 'User not found' });
     const cur = existingRows[0];
+
+    const requesterIsSuper = isSuperAdmin(req.user);
+    if (cur.is_super_admin && !requesterIsSuper) {
+      return res.status(403).json({ error: 'Only a super admin can change a super admin\'s account' });
+    }
+    // Left as it was unless the form says otherwise, and dropped whenever the
+    // role stops being admin (the database refuses the flag on anyone else).
+    const wantSuper = is_super_admin !== undefined ? !!is_super_admin : cur.is_super_admin;
+    const finalSuper = role === 'admin' && wantSuper;
+    if (finalSuper !== cur.is_super_admin && !requesterIsSuper) {
+      return res.status(403).json({ error: 'Only a super admin can make somebody a super admin' });
+    }
+    // Never the last one: with no super admin nothing can be deleted, and no
+    // screen could put one back.
+    const stillActiveSuper = finalSuper && is_active !== false;
+    if (cur.is_super_admin && !stillActiveSuper && await otherActiveSuperAdmins(req.params.id) === 0) {
+      return res.status(400).json({ error: 'This is the only super admin. Make somebody else a super admin first.' });
+    }
     const finalDiaries = diaries !== undefined ? diaries : cur.diaries;
     const finalRateId = default_billing_rate_id !== undefined ? (default_billing_rate_id || null) : cur.default_billing_rate_id;
     const finalAddress = address !== undefined ? (address || null) : cur.address;
@@ -145,16 +180,16 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
     if (password) {
       const password_hash = await bcrypt.hash(password, 12);
       const { rows } = await pool.query(
-        'UPDATE users SET name=$1, email=$2, role=$3, password_hash=$4, is_active=$5, diaries=$6, default_billing_rate_id=$7, licence_number=$8, mobile=$9, mobile_nav=$16, address=$10, gst_number=$11, gst_registered=$12, cost_rate=$13, permissions=$14, billing_rate_ids=$17, updated_at=NOW() WHERE id=$15 RETURNING id, name, email, role, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, cost_rate, permissions, is_active, created_at',
+        'UPDATE users SET name=$1, email=$2, role=$3, password_hash=$4, is_active=$5, diaries=$6, default_billing_rate_id=$7, licence_number=$8, mobile=$9, mobile_nav=$16, address=$10, gst_number=$11, gst_registered=$12, cost_rate=$13, permissions=$14, billing_rate_ids=$17, is_super_admin=$18, updated_at=NOW() WHERE id=$15 RETURNING id, name, email, role, is_super_admin, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, cost_rate, permissions, is_active, created_at',
         [name, email.toLowerCase().trim(), role, password_hash, is_active !== false, finalDiaries, finalRateId, licence_number || null, mobile || null,
-         finalAddress, finalGstNumber, finalGstRegistered, finalCostRate, finalPermissions, req.params.id, finalMobileNav, finalRateIds]
+         finalAddress, finalGstNumber, finalGstRegistered, finalCostRate, finalPermissions, req.params.id, finalMobileNav, finalRateIds, finalSuper]
       );
       return res.json(rows[0]);
     }
     const { rows } = await pool.query(
-      'UPDATE users SET name=$1, email=$2, role=$3, is_active=$4, diaries=$5, default_billing_rate_id=$6, licence_number=$7, mobile=$8, mobile_nav=$15, address=$9, gst_number=$10, gst_registered=$11, cost_rate=$12, permissions=$13, billing_rate_ids=$16, updated_at=NOW() WHERE id=$14 RETURNING id, name, email, role, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, cost_rate, permissions, is_active, created_at',
+      'UPDATE users SET name=$1, email=$2, role=$3, is_active=$4, diaries=$5, default_billing_rate_id=$6, licence_number=$7, mobile=$8, mobile_nav=$15, address=$9, gst_number=$10, gst_registered=$11, cost_rate=$12, permissions=$13, billing_rate_ids=$16, is_super_admin=$17, updated_at=NOW() WHERE id=$14 RETURNING id, name, email, role, is_super_admin, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, cost_rate, permissions, is_active, created_at',
       [name, email.toLowerCase().trim(), role, is_active !== false, finalDiaries, finalRateId, licence_number || null, mobile || null,
-       finalAddress, finalGstNumber, finalGstRegistered, finalCostRate, finalPermissions, req.params.id, finalMobileNav, finalRateIds]
+       finalAddress, finalGstNumber, finalGstRegistered, finalCostRate, finalPermissions, req.params.id, finalMobileNav, finalRateIds, finalSuper]
     );
     res.json(rows[0]);
   } catch (err) {
@@ -195,12 +230,16 @@ router.post('/:id/unlock', authenticate, requireRole('admin'), async (req, res) 
   }
 });
 
-// Delete user (admin only)
-router.delete('/:id', authenticate, requireRole('admin'), async (req, res) => {
+// Delete user (super admin only)
+router.delete('/:id', authenticate, requireSuperAdmin, async (req, res) => {
   if (req.params.id === req.user.id) {
     return res.status(400).json({ error: 'Cannot delete your own account' });
   }
   try {
+    const { rows: [target] } = await pool.query('SELECT is_super_admin FROM users WHERE id = $1', [req.params.id]);
+    if (target?.is_super_admin && await otherActiveSuperAdmins(req.params.id) === 0) {
+      return res.status(400).json({ error: 'This is the only super admin. Make somebody else a super admin first.' });
+    }
     await pool.query('DELETE FROM users WHERE id = $1', [req.params.id]);
     res.json({ message: 'User deleted' });
   } catch {

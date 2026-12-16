@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
-const { authenticate, authenticateAutomation, requireRole } = require('../middleware/auth');
+const { authenticate, authenticateAutomation, requireRole, requireSuperAdmin } = require('../middleware/auth');
 const fileStore = require('../services/fileStore');
 const costFiling = require('../services/costFiling');
 const priceListIntake = require('../services/priceListIntake');
@@ -901,7 +901,7 @@ router.post('/:id/unfile', authenticate, requireRole('admin', 'office'), async (
 });
 
 // Bulk delete — declared before /:id so "bulk-delete" isn't read as an id
-router.post('/bulk-delete', authenticate, async (req, res) => {
+router.post('/bulk-delete', authenticate, requireSuperAdmin, async (req, res) => {
   const { ids } = req.body;
   if (!Array.isArray(ids) || ids.length === 0) return res.status(400).json({ error: 'ids required' });
   try {
@@ -917,7 +917,7 @@ router.post('/bulk-delete', authenticate, async (req, res) => {
 });
 
 // Delete an inbox scan (not relevant to any job)
-router.delete('/:id', authenticate, async (req, res) => {
+router.delete('/:id', authenticate, requireSuperAdmin, async (req, res) => {
   try {
     const { rows, rowCount } = await pool.query(
       `DELETE FROM job_cost_scans WHERE id = $1 AND status = 'unmatched' RETURNING storage_key`,

@@ -64,7 +64,7 @@ const ROLE_LABELS = {
   admin: 'Admin', sales: 'Sales', operations: 'Operations',
   subcontractor: 'Subcontractor', office: 'Office', field_tech: 'Field Tech',
 };
-const roleLabel = role => ROLE_LABELS[role] || role;
+const roleLabel = (role, superAdmin) => (superAdmin && role === 'admin' ? 'Super admin' : ROLE_LABELS[role] || role);
 
 // The rail across the bottom of a phone: a shorter list than the desktop
 // sidebar, in the order a phone actually gets used, because past about six
@@ -294,7 +294,7 @@ export default function AppShell() {
             </div>
             <div className={styles.userDetails}>
               <span className={styles.userName}>{user?.name}</span>
-              <span className={styles.userRole}>{roleLabel(user?.role)}</span>
+              <span className={styles.userRole}>{roleLabel(user?.role, user?.is_super_admin)}</span>
             </div>
           </div>
           <button className={styles.logoutBtn} onClick={handleLogout} title="Sign out">
@@ -375,7 +375,7 @@ export default function AppShell() {
                 <div className={styles.navMenuHead}>
                   <div>
                     <strong>{user?.name}</strong>
-                    <span>{roleLabel(user?.role)}</span>
+                    <span>{roleLabel(user?.role, user?.is_super_admin)}</span>
                   </div>
                   <button className={styles.navMenuClose} onClick={() => setMenuOpen(false)}
                     aria-label="Close the menu">✕</button>

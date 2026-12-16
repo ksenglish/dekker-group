@@ -1,5 +1,6 @@
 const pool = require('../db/pool');
 const { can } = require('../utils/permissions');
+const { isSuperAdmin, SUPER_ADMIN_ONLY } = require('../middleware/auth');
 const diary = require('../services/timeAgainstDiary');
 const timeWarning = require('../services/timeWarningEmail');
 const { appUrl } = require('../utils/appUrl');
@@ -320,6 +321,10 @@ async function remove(req, res) {
     if (!existing) return res.status(404).json({ error: 'Not found' });
     if (selfOnly(req.user) && existing.user_id !== req.user.id)
       return res.status(403).json({ error: 'Forbidden' });
+    // Your own entry is yours to take back. Somebody else's hours are a
+    // record of what they were paid for, and only a super admin removes those.
+    if (existing.user_id !== req.user.id && !isSuperAdmin(req.user))
+      return res.status(403).json({ error: SUPER_ADMIN_ONLY });
     await pool.query('DELETE FROM timesheets WHERE id=$1', [req.params.id]);
     res.json({ message: 'Deleted' });
   } catch (err) { res.status(500).json({ error: 'Server error' }); }

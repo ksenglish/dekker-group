@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin } from '../../lib/permissions';
+import { isAdmin, isSuperAdmin } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import LinePlacement from '../../components/costs/LinePlacement';
 import styles from './Costs.module.css';
@@ -427,6 +427,7 @@ function OperatingCosts({ admin, onChanged: onPlaced }) {
 // Renders itself for its own children, so nesting has no fixed depth. Indent is
 // capped so a deep tree stays readable on a phone instead of marching off-screen.
 function FolderNode({ folder, depth, admin, allFolders, openIds, onToggle, onRename, onRemove, onAddSub, onChanged, onPlaced }) {
+  const { user } = useAuth();
   const isOpen = openIds.includes(folder.id);
   const indent = Math.min(depth, 5) * 18;
   const [uploading, setUploading] = useState(false);
@@ -506,7 +507,7 @@ function FolderNode({ folder, depth, admin, allFolders, openIds, onToggle, onRen
             <>
               <button className={styles.smallBtn} onClick={() => onAddSub(folder)} title="Add a subfolder">+ Sub</button>
               <button className={styles.smallBtn} onClick={() => onRename(folder)}>Rename</button>
-              <button className={styles.smallBtnDanger} onClick={() => onRemove(folder)}>Delete</button>
+              {isSuperAdmin(user) && <button className={styles.smallBtnDanger} onClick={() => onRemove(folder)}>Delete</button>}
             </>
           )}
         </div>
@@ -550,6 +551,7 @@ function FolderNode({ folder, depth, admin, allFolders, openIds, onToggle, onRen
 }
 
 function FolderContents({ folderId, allFolders = [], refreshKey = 0, onChanged, onPlaced, openPlacementFor, indent = 0 }) {
+  const { user } = useAuth();
   const [docs, setDocs] = useState(null);
   // Which row is currently showing its folder picker — only ever one at a time.
   const [movingId, setMovingId] = useState(null);
@@ -650,7 +652,7 @@ function FolderContents({ folderId, allFolders = [], refreshKey = 0, onChanged, 
                   Move
                 </button>
               )}
-              <button className={styles.smallBtnDanger} onClick={() => remove(d)}>Delete</button>
+              {isSuperAdmin(user) && <button className={styles.smallBtnDanger} onClick={() => remove(d)}>Delete</button>}
             </div>
           </div>
           {placingId === d.id && (

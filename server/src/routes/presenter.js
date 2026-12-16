@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
 // Product descriptions are written in the rich text editor now, so they arrive
 // as HTML from a client that could have been modified.
 const { sanitizeHtml } = require('../utils/sanitizeHtml');
@@ -94,7 +94,7 @@ router.patch('/sections/reorder', requireRole('admin', 'office'), async (req, re
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.delete('/sections/:id', requireRole('admin'), async (req, res) => {
+router.delete('/sections/:id', requireSuperAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM presenter_sections WHERE id=$1', [req.params.id]);
     res.json({ message: 'Deleted' });

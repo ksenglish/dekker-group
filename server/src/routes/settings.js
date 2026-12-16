@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
 const c = require('../controllers/settingsController');
 const { buildPDF } = require('../utils/pdf');
 const { testConnection, getEmailSettings } = require('../utils/email');
@@ -736,7 +736,7 @@ const proposalCtl = require('../controllers/proposalController');
 router.get('/proposal-templates', authenticate, requireRole('admin'), proposalCtl.listTemplates);
 router.post('/proposal-templates', authenticate, requireRole('admin'), proposalCtl.createTemplate);
 router.put('/proposal-templates/:templateId', authenticate, requireRole('admin'), proposalCtl.updateTemplate);
-router.delete('/proposal-templates/:templateId', authenticate, requireRole('admin'), proposalCtl.removeTemplate);
+router.delete('/proposal-templates/:templateId', authenticate, requireSuperAdmin, proposalCtl.removeTemplate);
 
 // Integrations (reserved for future API keys)
 router.get('/integrations', authenticate, requireRole('admin'), async (req, res) => {
