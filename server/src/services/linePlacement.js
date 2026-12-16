@@ -10,7 +10,9 @@
 //              document produces.
 //   not_stock  consumed, a fee, a delivery. Nothing moves; the decision is
 //              what is recorded, so the line is accounted for rather than
-//              quietly skipped.
+//              quietly skipped. It can say what it was spent on — a spend
+//              category such as Consumables or Expenses › Vehicle — and the
+//              supplier then remembers that for next time (services/spend).
 //
 // Reversible, because a line placed on the wrong van has to be fixable: the
 // movement and the cost row are both remembered against the placement and
@@ -18,6 +20,7 @@
 const pool = require('../db/pool');
 const { matchProduct, usableSku } = require('./productMatch');
 const { DEFAULT_MARKUP, sellFrom } = require('./costsToPriceList');
+const spend = require('./spend');
 
 const CATEGORY = 'Supplier Purchases';
 
@@ -103,7 +106,7 @@ async function receive(client, { productId, locationId, quantity, userId }) {
 // helping of stock.
 async function place(client, {
   scan, line, destination, locationId = null, jobId = null,
-  stockKind = 'material', note = null, userId,
+  stockKind = 'material', note = null, userId, spendCategoryId = null,
 }) {
   await unplace(client, { scanId: scan.id, lineIndex: line.index });
 
@@ -133,17 +136,20 @@ async function place(client, {
     jobCostId = cost.id;
   }
 
+  const categoryId = destination === 'not_stock' ? spendCategoryId : null;
   const { rows: [row] } = await client.query(
     `INSERT INTO scan_line_placements
        (scan_id, line_index, description, quantity, destination,
-        location_id, job_id, product_id, job_cost_id, note, placed_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        location_id, job_id, product_id, job_cost_id, note, placed_by,
+        spend_category_id, unit_price)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
      RETURNING *`,
     [scan.id, line.index, line.description, line.quantity, destination,
      destination === 'location' ? locationId : null,
      destination === 'job' ? jobId : null,
-     productId, jobCostId, note, userId]
+     productId, jobCostId, note, userId, categoryId, line.unit_price]
   );
+  if (categoryId) await spend.rememberForSupplier(scan.supplier, categoryId, client);
 
   return { ...row, created_product: createdProduct };
 }

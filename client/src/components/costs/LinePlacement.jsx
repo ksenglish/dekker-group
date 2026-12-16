@@ -8,7 +8,9 @@
 //
 // So each line gets a destination. A location takes the same stock movement
 // scanning it in would, a job takes it as a cost, and "used up" is a decision
-// somebody made rather than a line nobody looked at.
+// somebody made rather than a line nobody looked at — with a spend category
+// (Consumables, Expenses › Vehicle…) so the spend report can say what on.
+// A supplier's last category is offered first, so a regular is one press.
 //
 // Used from two places, on purpose: PDF Check, where a document is dealt with
 // before it is filed, and Reports → Costs, where the ones already filed are
@@ -29,6 +31,8 @@ export default function LinePlacement({ scanId, locations, onChanged }) {
   // Tools are the exception worth asking about, so the choice sits on the row
   // rather than inside a form nobody opens.
   const [asTool, setAsTool] = useState({});
+  // Which line (or 'all') is having a spend category picked for it.
+  const [usedFor, setUsedFor] = useState(null);
   // Fetched here when the page did not pass them, so the panel can be dropped
   // onto a page without that page having to know about stock.
   const [ownLocations, setOwnLocations] = useState(null);
@@ -50,7 +54,7 @@ export default function LinePlacement({ scanId, locations, onChanged }) {
     setBusy(true); setError('');
     try {
       await api.post(`/invoice-inbox/${scanId}/lines/place`, body);
-      setJobFor(null); setJobQuery(''); setJobHits([]);
+      setJobFor(null); setJobQuery(''); setJobHits([]); setUsedFor(null);
       load();
       onChanged?.();
     } catch (err) {
@@ -90,14 +94,47 @@ export default function LinePlacement({ scanId, locations, onChanged }) {
 
   // Everything still waiting, to one place, in one press. A twelve-line
   // delivery that all went on the same van should not be twelve decisions.
-  const placeRest = (destination, locationId) => place({
+  const placeRest = (destination, locationId, spendCategoryId = null) => place({
     placements: waiting.map(l => ({
       line_index: l.index,
       destination,
       location_id: locationId || null,
       stock_kind: asTool[l.index] ? 'tool' : 'material',
+      spend_category_id: spendCategoryId,
     })),
   });
+
+  const usual = data.supplier_default;
+  const cats = data.spend_categories || [];
+  // A used-up line, filed under a category or none. `target` is a line index
+  // or 'all' for everything still waiting.
+  const placeUsed = (target, categoryId) => (target === 'all'
+    ? placeRest('not_stock', null, categoryId)
+    : place({ line_index: target, destination: 'not_stock', spend_category_id: categoryId }));
+
+  const usedPicker = target => (
+    <div className={styles.placeJob}>
+      <span className={styles.placeMeta}>Used up on what?</span>
+      {cats.map(c => (
+        <button key={c.id} className={styles.pickerItem} disabled={busy}
+          onClick={() => placeUsed(target, c.id)}>
+          {c.path}{usual?.id === c.id ? '  ✓ usual' : ''}
+        </button>
+      ))}
+      <button className={styles.pickerItem} disabled={busy} onClick={() => placeUsed(target, null)}>
+        Something else (no category)
+      </button>
+      <button className={styles.btnCancel} onClick={() => setUsedFor(null)}>Cancel</button>
+    </div>
+  );
+
+  const usualBtn = target => usual && (
+    <button className={styles.placeBtnSuggest} disabled={busy}
+      title={`Where ${data.scan.supplier || 'this supplier'}'s lines went last time`}
+      onClick={() => placeUsed(target, usual.id)}>
+      ✓ {usual.path}
+    </button>
+  );
 
   return (
     <div className={styles.placePanel}>
@@ -134,7 +171,7 @@ export default function LinePlacement({ scanId, locations, onChanged }) {
                 <span className={styles.placeBadge}>
                   {p.destination === 'location' ? `→ ${p.location_name}`
                     : p.destination === 'job' ? `→ ${formatJobNumber(p) || 'job'}`
-                    : '→ used up'}
+                    : `→ ${p.spend_category_path || 'used up'}`}
                   {p.stock_kind === 'tool' ? ' · tool' : ''}
                 </span>
                 <button className={styles.placeUndo} disabled={busy}
@@ -153,8 +190,9 @@ export default function LinePlacement({ scanId, locations, onChanged }) {
                 ))}
                 <button className={styles.btnCancel} onClick={() => setJobFor(null)}>Cancel</button>
               </div>
-            ) : (
+            ) : usedFor === line.index ? usedPicker(line.index) : (
               <div className={styles.placeOptions}>
+                {usualBtn(line.index)}
                 <label className={styles.placeTool}
                   title="Counted apart from stock, and never charged to a job">
                   <input type="checkbox" checked={!!asTool[line.index]} disabled={busy}
@@ -177,8 +215,8 @@ export default function LinePlacement({ scanId, locations, onChanged }) {
                   🔧 A job…
                 </button>
                 <button className={styles.placeBtnQuiet} disabled={busy}
-                  onClick={() => place({ line_index: line.index, destination: 'not_stock' })}>
-                  Used up
+                  onClick={() => { setUsedFor(line.index); setJobFor(null); }}>
+                  Used up…
                 </button>
               </div>
             )}
@@ -186,9 +224,13 @@ export default function LinePlacement({ scanId, locations, onChanged }) {
         );
       })}
 
-      {waiting.length > 1 && (
+      {waiting.length > 1 && usedFor === 'all' && (
+        <div className={styles.placeAll}>{usedPicker('all')}</div>
+      )}
+      {waiting.length > 1 && usedFor !== 'all' && (
         <div className={styles.placeAll}>
           <span>All {waiting.length} remaining to:</span>
+          {usualBtn('all')}
           {warehouse && (
             <button className={styles.placeBtn} disabled={busy}
               onClick={() => placeRest('location', warehouse.id)}>🏭 {warehouse.name}</button>
@@ -198,7 +240,7 @@ export default function LinePlacement({ scanId, locations, onChanged }) {
               onClick={() => placeRest('location', l.id)}>🚚 {l.name}</button>
           ))}
           <button className={styles.placeBtnQuiet} disabled={busy}
-            onClick={() => placeRest('not_stock')}>Used up</button>
+            onClick={() => { setUsedFor('all'); setJobFor(null); }}>Used up…</button>
         </div>
       )}
 
