@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { isSuperAdmin } from '../../lib/permissions';
 import NewProductModal from '../../components/products/NewProductModal';
 import LinePlacement from '../../components/costs/LinePlacement';
 import styles from './InvoiceInbox.module.css';
@@ -311,6 +312,8 @@ function FolderPicker({ scan, onClose, onFiled }) {
 }
 
 export default function InvoiceInboxPage() {
+  const { user } = useAuth();
+  const superAdmin = isSuperAdmin(user);
   const [scans, setScans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [linking, setLinking] = useState(null); // scan id being linked
@@ -655,7 +658,7 @@ export default function InvoiceInboxPage() {
               📁 File everything obvious
             </button>
           )}
-          {selected.length > 0 && (
+          {superAdmin && selected.length > 0 && (
             <div className={styles.toolbarActions}>
               <span className={styles.selectedCount}>{selected.length} selected</span>
               <button
@@ -752,9 +755,11 @@ export default function InvoiceInboxPage() {
                   <button className={styles.btnFile} onClick={() => setFiling(scan)}>
                     Save to Folder
                   </button>
-                  <button className={styles.btnDelete} onClick={() => handleDelete(scan.id)}>
-                    Delete
-                  </button>
+                  {superAdmin && (
+                    <button className={styles.btnDelete} onClick={() => handleDelete(scan.id)}>
+                      Delete
+                    </button>
+                  )}
                 </div>
               </div>
 

@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const c = require('../controllers/jobController');
 const { importTradify, backfillTradifyTime } = require('../controllers/importController');
-const { authenticate, requireRole, authenticateAutomation } = require('../middleware/auth');
+const { authenticate, requireRole, authenticateAutomation, requireSuperAdmin } = require('../middleware/auth');
 const { hideCostsFrom, requireCosts } = require('../utils/money');
 const arcsite = require('../utils/arcsite');
 const { normaliseImageDataUrl, normaliseFilename } = require('../utils/normaliseUpload');
@@ -200,7 +200,7 @@ router.get('/notify-targets', c.getNotifyTargets);
 router.get('/:id', c.get);
 router.put('/:id', requireRole('admin'), c.update);
 router.patch('/:id/status', requireRole('admin', 'office'), c.updateStatus);
-router.delete('/:id', requireRole('admin'), c.remove);
+router.delete('/:id', requireSuperAdmin, c.remove);
 
 // Hours on this job broken down by billing rate, and — for admins — what they
 // cost and can be charged for. Scoped the same way the timesheet list is, so
@@ -261,7 +261,7 @@ const proposals = require('../controllers/proposalController');
 router.get('/:id/proposals', requireRole('admin'), proposals.list);
 router.post('/:id/proposals', requireRole('admin'), proposals.create);
 router.put('/:id/proposals/:proposalId', requireRole('admin'), proposals.update);
-router.delete('/:id/proposals/:proposalId', requireRole('admin'), proposals.remove);
+router.delete('/:id/proposals/:proposalId', requireSuperAdmin, proposals.remove);
 // Proposals are how a price is worked out; a quote is what the customer gets.
 router.post('/:id/proposals/to-quote', requireRole('admin'), proposals.createQuote);
 
@@ -1077,7 +1077,7 @@ router.patch('/:id/cost-scans/:scanId', requireRole('admin'), async (req, res) =
 });
 
 // Removing a whole scanned document and everything it brought in with it.
-router.delete('/:id/cost-scans/:scanId', requireRole('admin'), async (req, res) => {
+router.delete('/:id/cost-scans/:scanId', requireSuperAdmin, async (req, res) => {
   try {
     const { rows } = await pool.query(
       'SELECT storage_key FROM job_cost_scans WHERE id=$1 AND job_id=$2',

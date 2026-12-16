@@ -5,7 +5,7 @@ import api from '../../lib/api';
 import OutsideScheduleDialog from '../../components/time/OutsideScheduleDialog';
 import RunningTimers from '../../components/time/RunningTimers';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin, canAct, canSeeCosts, canPresent } from '../../lib/permissions';
+import { isAdmin, canAct, canSeeCosts, canPresent, isSuperAdmin } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
 import { isHtml, safeHtml, renderHtml, textToHtml, hasWords } from '../../lib/richText';
@@ -1431,7 +1431,7 @@ function JobQuotesTab({ job, user }) {
   const navigate = useNavigate();
 
   // Admins can remove any quote; everyone else only their own.
-  const canDelete = q => user?.role === 'admin' || q.created_by === user?.id;
+  const canDelete = () => isSuperAdmin(user);
 
   async function handleDeleteQuote(q) {
     if (!confirm(`Delete ${fmtQuoteNum(q)}? This cannot be undone.`)) return;
@@ -1945,7 +1945,7 @@ export default function JobDetail() {
               {isAdmin(user?.role) && (
                 <button className={styles.btnSecondary} onClick={() => setEditMode(true)}>Edit</button>
               )}
-              {isAdmin(user?.role) && (
+              {isSuperAdmin(user) && (
                 <button className={styles.btnDanger} onClick={handleDelete}>Delete Job</button>
               )}
             </div>

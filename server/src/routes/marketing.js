@@ -8,7 +8,7 @@
 // the same as editing the website's content.
 const router = require('express').Router();
 const multer = require('multer');
-const { authenticateAutomation, requireRole } = require('../middleware/auth');
+const { authenticateAutomation, requireRole, requireSuperAdmin } = require('../middleware/auth');
 const lib = require('../services/marketingLibrary');
 
 const upload = multer({
@@ -125,7 +125,7 @@ router.post('/folders', manage, async (req, res) => {
   catch (err) { fail(res, err, 'creating a folder'); }
 });
 
-router.delete('/folders', manage, async (req, res) => {
+router.delete('/folders', manage, requireSuperAdmin, async (req, res) => {
   try {
     const ok = await lib.deleteFolder(req.query.path);
     ok ? res.status(204).end() : res.status(404).json({ error: 'Not found' });
@@ -142,7 +142,7 @@ router.patch('/assets/:id', manage, async (req, res) => {
   } catch (err) { fail(res, err, 'updating a file'); }
 });
 
-router.delete('/assets/:id', manage, async (req, res) => {
+router.delete('/assets/:id', manage, requireSuperAdmin, async (req, res) => {
   try {
     const ok = await lib.removeAsset(req.params.id);
     ok ? res.status(204).end() : res.status(404).json({ error: 'Not found' });

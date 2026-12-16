@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
 const { extractLineItems } = require('../services/invoiceExtract');
 const fileStore = require('../services/fileStore');
 const supplierMemory = require('../services/supplierMemory');
@@ -96,7 +96,7 @@ router.put('/folders/:id', requireRole('admin'), async (req, res) => {
 
 // Refuses while the folder still holds anything — documents or subfolders —
 // rather than quietly cutting a subtree loose where nobody would find it again.
-router.delete('/folders/:id', requireRole('admin'), async (req, res) => {
+router.delete('/folders/:id', requireSuperAdmin, async (req, res) => {
   try {
     const { rows: [count] } = await pool.query(
       `SELECT (SELECT COUNT(*)::int FROM job_cost_scans WHERE folder_id = $1) AS docs,
@@ -328,7 +328,7 @@ router.put('/documents/:id/folder', requireRole('admin', 'office'), async (req, 
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.delete('/documents/:id', requireRole('admin', 'office'), async (req, res) => {
+router.delete('/documents/:id', requireSuperAdmin, async (req, res) => {
   try {
     const { rows, rowCount } = await pool.query(
       `DELETE FROM job_cost_scans WHERE id = $1 AND status = 'filed' RETURNING storage_key`, [req.params.id]

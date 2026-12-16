@@ -33,6 +33,20 @@ function requireRole(...roles) {
   };
 }
 
+// Deleting. An admin with the super-admin flag (migration 151) and nobody
+// else: admin can make and change everything, but taking a record off the
+// books — a customer, a job, a quote, a document — is a level above.
+function isSuperAdmin(user) {
+  return !!user && user.role === 'admin' && user.super_admin === true;
+}
+
+const SUPER_ADMIN_ONLY = 'Only a super admin can delete this. Ask Kyle, or whoever holds super admin.';
+
+function requireSuperAdmin(req, res, next) {
+  if (!isSuperAdmin(req.user)) return res.status(403).json({ error: SUPER_ADMIN_ONLY });
+  next();
+}
+
 // Invoices and Leads used to take an exact-role check here, to stop sales and
 // operations arriving via the office equivalence above. They now use
 // requirePermission in utils/permissions, which keeps them out by default and
@@ -48,4 +62,7 @@ function authenticateAutomation(req, res, next) {
   return authenticate(req, res, next);
 }
 
-module.exports = { authenticate, requireRole, normaliseRole, authenticateAutomation };
+module.exports = {
+  authenticate, requireRole, normaliseRole, authenticateAutomation,
+  isSuperAdmin, requireSuperAdmin, SUPER_ADMIN_ONLY,
+};

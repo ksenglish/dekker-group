@@ -3,9 +3,10 @@ import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import styles from './Users.module.css';
 import { overlayClose } from '../../lib/overlayClose';
+import { isSuperAdmin } from '../../lib/permissions';
 
 const ROLES = [
-  { value: 'admin',         label: 'Admin',         desc: 'Full access — settings, users, all data' },
+  { value: 'admin',         label: 'Admin',         desc: 'Settings, users and all data — can create and change everything, but not delete. A super admin can also delete.' },
   { value: 'sales',         label: 'Sales',         desc: 'Customers, Price List, Sales Presenter, own jobs, schedule & timesheets, quotes on their jobs. Extra access can be ticked on below.' },
   { value: 'operations',    label: 'Operations',    desc: 'Same access as Sales — jobs, schedule, customers & timesheets. Extra access can be ticked on below.' },
   { value: 'subcontractor', label: 'Subcontractor', desc: 'Own schedule and own jobs only' },
@@ -41,7 +42,7 @@ function diariesFromRole(role) {
   return [];
 }
 
-function UserModal({ user, currentUserId, onSave, onClose }) {
+function UserModal({ user, currentUserId, canGrantSuper, onSave, onClose }) {
   const [form, setForm] = useState({
     name: user?.name || '',
     email: user?.email || '',
@@ -61,6 +62,7 @@ function UserModal({ user, currentUserId, onSave, onClose }) {
     password: '',
     confirmPassword: '',
     is_active: user?.is_active !== false,
+    is_super_admin: !!user?.is_super_admin,
     permissions: user?.permissions || {},
   });
   const [saving, setSaving] = useState(false);
@@ -120,6 +122,8 @@ function UserModal({ user, currentUserId, onSave, onClose }) {
         // subcontractor.
         permissions: form.permissions,
       };
+      // Only a super admin can change it, so nobody else sends it at all.
+      if (canGrantSuper) payload.is_super_admin = form.role === 'admin' && form.is_super_admin;
       if (form.password) payload.password = form.password;
       const { data } = user
         ? await api.put(`/users/${user.id}`, payload)
@@ -163,6 +167,15 @@ function UserModal({ user, currentUserId, onSave, onClose }) {
                 ))}
               </div>
             </div>
+            {form.role === 'admin' && (
+              <div className={styles.field} style={{ gridColumn: '1/-1' }}>
+                <label className={styles.diaryCheck} title={canGrantSuper ? '' : 'Only a super admin can change this'}>
+                  <input type="checkbox" checked={form.is_super_admin} disabled={!canGrantSuper}
+                    onChange={e => set('is_super_admin', e.target.checked)} />
+                  Super admin — can also delete customers, jobs, quotes and other records
+                </label>
+              </div>
+            )}
             <div className={styles.field} style={{ gridColumn: '1/-1' }}>
               <label>Schedule Diaries</label>
               <p className={styles.hint}>Which calendars this person appears under on the Schedule — select all that apply.</p>
@@ -337,6 +350,7 @@ function UserModal({ user, currentUserId, onSave, onClose }) {
 
 export default function UsersPage() {
   const { user: currentUser } = useAuth();
+  const superAdmin = isSuperAdmin(currentUser);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null);
@@ -370,8 +384,10 @@ export default function UsersPage() {
 
   async function deleteUser(u) {
     if (!confirm(`Remove ${u.name}? This cannot be undone.`)) return;
-    await api.delete(`/users/${u.id}`);
-    setUsers(us => us.filter(x => x.id !== u.id));
+    try {
+      await api.delete(`/users/${u.id}`);
+      setUsers(us => us.filter(x => x.id !== u.id));
+    } catch (err) { alert(err.response?.data?.error || 'Could not remove this user'); }
   }
 
   function onSaved(u) {
@@ -414,7 +430,7 @@ export default function UsersPage() {
                 </div>
               </div>
               <div className={styles.emailCell}>{u.email}</div>
-              <div><span className={`${styles.badge} ${ROLE_BADGE[u.role] || styles.badgeTech}`}>{ROLE_LABEL[u.role] || u.role}</span></div>
+              <div><span className={`${styles.badge} ${ROLE_BADGE[u.role] || styles.badgeTech}`}>{u.is_super_admin ? 'Super admin' : (ROLE_LABEL[u.role] || u.role)}</span></div>
               <div><span className={`${styles.badge} ${u.is_active ? styles.badgeActive : styles.badgeInactive}`}>{u.is_active ? 'Active' : 'Inactive'}</span></div>
               <div className={styles.dateCell}>{new Date(u.created_at).toLocaleDateString('en-NZ')}</div>
               <div className={styles.actions}>
@@ -422,8 +438,11 @@ export default function UsersPage() {
                   {inviting === u.id ? 'Sending…' : '✉ Invite'}
                 </button>
                 <button className={styles.btnUnlock} onClick={() => unlockAccount(u)} title="Unlock account">🔓</button>
-                <button className={styles.btnIcon} onClick={() => setEditing(u)} title="Edit">✏</button>
-                {u.id !== currentUser.id && (
+                {/* A super admin's account is changed by a super admin only. */}
+                {(!u.is_super_admin || superAdmin) && (
+                  <button className={styles.btnIcon} onClick={() => setEditing(u)} title="Edit">✏</button>
+                )}
+                {u.id !== currentUser.id && superAdmin && (
                   <button className={styles.btnIcon} onClick={() => deleteUser(u)} title="Delete">🗑</button>
                 )}
               </div>
@@ -436,6 +455,7 @@ export default function UsersPage() {
         <UserModal
           user={editing}
           currentUserId={currentUser.id}
+          canGrantSuper={superAdmin}
           onSave={onSaved}
           onClose={() => { setAdding(false); setEditing(null); }}
         />
