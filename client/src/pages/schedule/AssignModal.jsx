@@ -173,8 +173,13 @@ export default function AssignModal({
         await Promise.all([
           ...kept.map(e => api.put(`/schedules/${e.id}`, shared)),
           ...added.map(user_id => api.post('/schedules', { ...shared, user_id })),
-          ...removed.map(e => api.delete(`/schedules/${e.id}`)),
         ]);
+        // Taken off last, once everybody staying is saved: the server lets an
+        // admin who is not a super admin remove a person only while somebody
+        // is still booked on the job that day.
+        await Promise.all(removed.map(e => api.delete(`/schedules/${e.id}`, {
+          params: { reassign: 1, date: form.scheduled_date },
+        })));
       } else {
         await Promise.all(form.user_ids.map(user_id => api.post('/schedules', { ...shared, user_id })));
       }

@@ -375,7 +375,7 @@ router.put('/job-templates/:id', authenticate, requireRole('admin', 'office'), a
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
-router.delete('/job-templates/:id', authenticate, requireRole('admin', 'office'), async (req, res) => {
+router.delete('/job-templates/:id', authenticate, requireSuperAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM job_templates WHERE id=$1', [req.params.id]);
     res.json({ message: 'Deleted' });

@@ -7,6 +7,7 @@ import {
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import api from '../../lib/api';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 import { compressImage } from '../../lib/image';
 import RichTextEditor from '../../components/RichTextEditor';
 import { htmlToText } from '../../lib/richText';
@@ -357,6 +358,7 @@ function ProductForm({ sectionId, subcategoryId, product, onSave, onCancel }) {
 
 // ── Sortable subcategory row (drag to reorder) + nest zone (drag to reparent) ─
 function SortableSubcatRow({ sc, onDrill, onEdit, onDelete, anyDragging }) {
+  const superAdmin = useSuperAdmin();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: sc.id, data: { type: 'subcat' },
   });
@@ -381,7 +383,7 @@ function SortableSubcatRow({ sc, onDrill, onEdit, onDelete, anyDragging }) {
         </div>
         <button className={styles.editSmall} onClick={() => onEdit(sc)}>✎</button>
         <button className={styles.arrowBtn} onClick={() => onDrill(sc)}>›</button>
-        <button className={styles.deleteSmall} onClick={() => onDelete(sc.id)}>✕</button>
+        {superAdmin && <button className={styles.deleteSmall} onClick={() => onDelete(sc.id)}>✕</button>}
       </div>
       {anyDragging && !isDragging && (
         <div ref={nestRef} className={`${styles.nestZone} ${nestOver ? styles.nestZoneOver : ''}`}>
@@ -394,6 +396,7 @@ function SortableSubcatRow({ sc, onDrill, onEdit, onDelete, anyDragging }) {
 
 // ── Sortable section row ───────────────────────────────────────────────────────
 function SortableSectionRow({ s, isActive, onSelect, onDelete }) {
+  const superAdmin = useSuperAdmin();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: s.id, data: { type: 'section' },
   });
@@ -411,7 +414,7 @@ function SortableSectionRow({ s, isActive, onSelect, onDelete }) {
         <span className={styles.listName}>{s.name}</span>
         <span className={styles.listMeta}>{s.product_count} products</span>
       </div>
-      <button className={styles.deleteSmall} onClick={e => { e.stopPropagation(); onDelete(s.id); }}>✕</button>
+      {superAdmin && <button className={styles.deleteSmall} onClick={e => { e.stopPropagation(); onDelete(s.id); }}>✕</button>}
     </div>
   );
 }
@@ -498,6 +501,7 @@ function MoveProductModal({ product, sections, onClose, onMoved }) {
 }
 
 export default function PresenterAdmin() {
+  const superAdmin = useSuperAdmin();
   const [sections, setSections] = useState([]);
   const [activeSection, setActiveSection] = useState(null);
   const [editingSection, setEditingSection] = useState(false);
@@ -890,7 +894,7 @@ export default function PresenterAdmin() {
                   <div className={styles.productRowActions}>
                     <button className={styles.btnSmall} onClick={() => { setEditingProduct(p); setShowProductForm(false); }}>Edit</button>
                     <button className={styles.btnSmall} onClick={() => setMovingProduct(p)}>Move</button>
-                    <button className={styles.deleteSmall} onClick={() => deleteProduct(p.id)}>✕</button>
+                    {superAdmin && <button className={styles.deleteSmall} onClick={() => deleteProduct(p.id)}>✕</button>}
                   </div>
                 </div>
               ))}

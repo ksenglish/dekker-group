@@ -726,8 +726,8 @@ router.patch('/feedback/:id/status', requireRole('admin'), async (req, res) => {
   } catch (err) { console.error('[hub]', err.message); res.status(500).json({ error: 'Server error' }); }
 });
 
-// Authors can withdraw their own feedback; admins can remove any.
-router.delete('/feedback/:id', async (req, res) => {
+// Only a super admin removes feedback, the author's own included.
+router.delete('/feedback/:id', requireSuperAdmin, async (req, res) => {
   try {
     const { rows: [fb] } = await pool.query('SELECT created_by FROM hub_feedback WHERE id=$1', [req.params.id]);
     if (!fb) return res.status(404).json({ error: 'Not found' });

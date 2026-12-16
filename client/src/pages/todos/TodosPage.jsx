@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { isSuperAdmin } from '../../lib/permissions';
 import styles from './Todos.module.css';
 
 // New to-dos default to the logged-in user — assigning to yourself is the
@@ -279,7 +280,9 @@ export default function TodosPage() {
                   {!todo.done && (
                     <button className={styles.btnEdit} onClick={() => startEdit(todo)}>Edit</button>
                   )}
-                  <button className={styles.btnDelete} onClick={() => remove(todo.id)}>Delete</button>
+                  {isSuperAdmin(user) && (
+                    <button className={styles.btnDelete} onClick={() => remove(todo.id)}>Delete</button>
+                  )}
                 </div>
               </div>
             );

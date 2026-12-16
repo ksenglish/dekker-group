@@ -2,8 +2,10 @@ import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { isSuperAdmin } from '../../lib/permissions';
 import styles from './Hub.module.css';
 import { overlayClose } from '../../lib/overlayClose';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 
 const TABS = ['Documents', 'Events', 'App Feedback'];
 
@@ -95,6 +97,7 @@ export default function DekkerHub() {
 
 // ── Documents ────────────────────────────────────────────────────────────────
 function DocumentsTab({ isAdmin }) {
+  const superAdmin = useSuperAdmin();
   const [folders, setFolders] = useState([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const openId = searchParams.get('f');
@@ -436,8 +439,10 @@ function DocumentsTab({ isAdmin }) {
                     onClick={() => { setErr(''); setAccessFor(f); }}>🔒</button>
                   <button title="Move or copy" disabled={busy}
                     onClick={() => { setErr(''); setSelFolders(new Set([f.id])); setSelDocs(new Set()); setPicking('move'); }}>⇄</button>
-                  <button title="Delete" disabled={busy}
-                    onClick={() => deleteFolder(f)}>✕</button>
+                  {superAdmin && (
+                    <button title="Delete" disabled={busy}
+                      onClick={() => deleteFolder(f)}>✕</button>
+                  )}
                 </div>
               )}
             </>
@@ -541,7 +546,7 @@ function DocumentsTab({ isAdmin }) {
                     <>
                       <button className={styles.iconBtn} title="Move or copy"
                         onClick={() => { setErr(''); setSelDocs(new Set([d.id])); setSelFolders(new Set()); setPicking('move'); }}>⇄</button>
-                      <button className={styles.deleteX} onClick={() => handleDelete(d)} title="Delete">✕</button>
+                      {superAdmin && <button className={styles.deleteX} onClick={() => handleDelete(d)} title="Delete">✕</button>}
                     </>
                   )}
                 </span>
@@ -803,6 +808,7 @@ function FolderPicker({ mode: initialMode, folders, movingFolderIds, hasDocument
 const EMPTY_EVENT = { title: '', description: '', event_date: '', start_time: '', location: '' };
 
 function EventsTab({ isAdmin }) {
+  const superAdmin = useSuperAdmin();
   const [events, setEvents] = useState([]);
   const [showPast, setShowPast] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -918,7 +924,7 @@ function EventsTab({ isAdmin }) {
             {isAdmin && (
               <div style={{ display: 'flex', gap: 6 }}>
                 <button className={styles.btnSecondary} onClick={() => startEdit(ev)}>Edit</button>
-                <button className={styles.deleteX} onClick={() => remove(ev)} title="Delete">✕</button>
+                {superAdmin && <button className={styles.deleteX} onClick={() => remove(ev)} title="Delete">✕</button>}
               </div>
             )}
           </div>
@@ -1026,7 +1032,7 @@ function FeedbackTab({ isAdmin, user }) {
                       {fb.status === 'resolved' ? 'Reopen' : 'Mark Resolved'}
                     </button>
                   )}
-                  {(isAdmin || fb.created_by === user?.id) && (
+                  {isSuperAdmin(user) && (
                     <button className={styles.deleteX} onClick={() => remove(fb)} title="Delete">✕</button>
                   )}
                 </span>

@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { toLocalDateStr } from '../../lib/date';
 import JobPhotos from './JobPhotos';
 import styles from './Reports.module.css';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 
 const money = cents => (Number(cents || 0) / 100).toLocaleString('en-NZ', {
   style: 'currency', currency: 'NZD', minimumFractionDigits: 0, maximumFractionDigits: 0,
@@ -170,6 +171,7 @@ export default function MarketingPage() {
 }
 
 function SpendManager({ onClose, onChanged, canEdit }) {
+  const superAdmin = useSuperAdmin();
   const [costs, setCosts] = useState([]);
   const [sources, setSources] = useState([]);
   const [source, setSource] = useState('');
@@ -272,7 +274,7 @@ function SpendManager({ onClose, onChanged, canEdit }) {
                     <td className={styles.muted}>{c.notes || '—'}</td>
                     {canEdit && (
                       <td className={styles.tRight}>
-                        <button className={styles.btnSmall} onClick={() => remove(c.id)}>Delete</button>
+                        {superAdmin && <button className={styles.btnSmall} onClick={() => remove(c.id)}>Delete</button>}
                       </td>
                     )}
                   </tr>

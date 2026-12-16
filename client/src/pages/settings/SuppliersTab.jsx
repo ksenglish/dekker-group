@@ -3,6 +3,7 @@ import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { isAdmin } from '../../lib/permissions';
 import styles from './Settings.module.css';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 
 // Who we buy from, and how to reach them.
 //
@@ -44,6 +45,7 @@ const familyOf = name => String(name || '').toLowerCase()
   .trim();
 
 export default function SuppliersTab() {
+  const superAdmin = useSuperAdmin();
   const { user } = useAuth();
   const canMerge = isAdmin(user?.role);
   const [rows, setRows] = useState([]);
@@ -448,7 +450,7 @@ export default function SuppliersTab() {
               </div>
               <div className={styles.tplActions}>
                 <button className={styles.btnSmall} onClick={() => startEdit(s)}>Edit</button>
-                <button className={styles.btnDanger} onClick={() => remove(s)}>Remove</button>
+                {superAdmin && <button className={styles.btnDanger} onClick={() => remove(s)}>Remove</button>}
               </div>
             </div>
           </div>

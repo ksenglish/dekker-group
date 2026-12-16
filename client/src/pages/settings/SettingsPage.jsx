@@ -4,6 +4,7 @@ import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from 
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import api from '../../lib/api';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 import { useAuth } from '../../context/AuthContext';
 import { isAdmin, canEditCustomer } from '../../lib/permissions';
 import { compressImage } from '../../lib/image';
@@ -1330,6 +1331,7 @@ const EMAIL_PLACEHOLDERS = [
 ];
 
 function EmailTemplatesTab() {
+  const superAdmin = useSuperAdmin();
   const [templates, setTemplates] = useState([]);
   const [editing, setEditing] = useState(null); // null | 'new' | template object
   const EMPTY = { name: '', subject: '', body: '', is_default: false };
@@ -1388,7 +1390,7 @@ function EmailTemplatesTab() {
               </div>
               <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                 <button className={styles.btnSecondary} onClick={() => openEdit(t)}>Edit</button>
-                <button className={styles.btnSecondary} style={{ color: '#dc2626' }} onClick={() => remove(t)}>Delete</button>
+                {superAdmin && <button className={styles.btnSecondary} style={{ color: '#dc2626' }} onClick={() => remove(t)}>Delete</button>}
               </div>
             </div>
           ))}
@@ -1458,6 +1460,7 @@ function FormPicker({ options, selected, onChange }) {
 }
 
 function JobTypesTab() {
+  const superAdmin = useSuperAdmin();
   const [typeConfig, setTypeConfig] = useState([]);
   const [typesDirty, setTypesDirty] = useState(false);
   const [savingTypes, setSavingTypes] = useState(false);
@@ -1722,7 +1725,7 @@ function JobTypesTab() {
               </div>
               <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                 <button className={styles.btnSmall} onClick={() => openEdit(tpl)}>Edit</button>
-                <button className={styles.btnSmall} style={{ color: '#dc2626' }} onClick={() => deleteTpl(tpl.id)}>Delete</button>
+                {superAdmin && <button className={styles.btnSmall} style={{ color: '#dc2626' }} onClick={() => deleteTpl(tpl.id)}>Delete</button>}
               </div>
             </div>
           ))}

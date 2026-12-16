@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../../lib/api';
 import styles from './Settings.module.css';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 
 // Who we pay to do work, as opposed to who we buy things from.
 //
@@ -40,6 +41,7 @@ const when = d => (d
   : null);
 
 export default function SubcontractorsTab() {
+  const superAdmin = useSuperAdmin();
   const [rows, setRows] = useState([]);
   const [seen, setSeen] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -251,7 +253,7 @@ export default function SubcontractorsTab() {
               </div>
               <div className={styles.tplActions}>
                 <button className={styles.btnSmall} onClick={() => startEdit(s)}>Edit</button>
-                <button className={styles.btnDanger} onClick={() => remove(s)} disabled={busy}>Remove</button>
+                {superAdmin && <button className={styles.btnDanger} onClick={() => remove(s)} disabled={busy}>Remove</button>}
               </div>
             </div>
           </div>

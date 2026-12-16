@@ -494,7 +494,7 @@ export default function CustomerDetail() {
                   <span>{new Date(note.created_at).toLocaleString('en-NZ')}</span>
                 </div>
                 <p className={styles.noteContent}>{note.content}</p>
-                {(user?.role === 'admin' || user?.role === 'office') && (
+                {isSuperAdmin(user) && (
                   <button className={styles.deleteBtn} onClick={() => handleDeleteNote(note.id)}>✕</button>
                 )}
               </div>
@@ -717,7 +717,9 @@ export default function CustomerDetail() {
                       setEditSite({ address: site.address, label: site.label || '' });
                       setSiteError('');
                     }}>Edit</button>
-                    <button className={styles.deleteBtn} onClick={() => handleDeleteSite(site.id)}>✕</button>
+                    {isSuperAdmin(user) && (
+                      <button className={styles.deleteBtn} onClick={() => handleDeleteSite(site.id)}>✕</button>
+                    )}
                   </div>
                 )}
               </div>

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import api from '../../lib/api';
 import { FIELD_TYPES, STAGES, typeLabel, stageLabel, newFieldId } from '../../lib/formFields';
 import styles from './Settings.module.css';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 
 const EMPTY = { name: '', description: '', stage: 'post_install', fields: [] };
 
@@ -152,6 +153,7 @@ function TemplateEditor({ template, onSave, onCancel }) {
 }
 
 export default function FormsTab() {
+  const superAdmin = useSuperAdmin();
   const [templates, setTemplates] = useState([]);
   const [editing, setEditing] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -231,7 +233,7 @@ export default function FormsTab() {
                       <button className={styles.btnSmall} onClick={() => toggleArchive(t)}>
                         {t.archived ? 'Restore' : 'Archive'}
                       </button>
-                      <button className={styles.btnSmall} style={{ color: '#dc2626' }} onClick={() => remove(t)}>Delete</button>
+                      {superAdmin && <button className={styles.btnSmall} style={{ color: '#dc2626' }} onClick={() => remove(t)}>Delete</button>}
                     </div>
                   </div>
                 ))}

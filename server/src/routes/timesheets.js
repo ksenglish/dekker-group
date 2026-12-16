@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
 const c = require('../controllers/timesheetController');
 
 router.use(authenticate);
@@ -21,6 +21,8 @@ router.post('/', c.create);
 // their own exception.
 router.put('/:id/approve', requireRole('admin', 'office'), c.approveSchedule);
 router.put('/:id', c.update);
-router.delete('/:id', c.remove);
+// Anybody's entry, your own included: hours worked are a record. Fix a wrong
+// one by editing it.
+router.delete('/:id', requireSuperAdmin, c.remove);
 
 module.exports = router;
