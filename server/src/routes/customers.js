@@ -23,12 +23,12 @@ router.post('/:id/merge', requireSuperAdmin, c.merge);
 router.get('/:id/sites', c.listSites);
 router.post('/:id/sites', requireRole('admin', 'office'), c.createSite);
 router.put('/:id/sites/:siteId', requireRole('admin', 'office'), c.updateSite);
-router.delete('/:id/sites/:siteId', requireRole('admin', 'office'), c.deleteSite);
+router.delete('/:id/sites/:siteId', requireSuperAdmin, c.deleteSite);
 
 // Notes
 router.get('/:id/notes', c.listNotes);
 router.post('/:id/notes', c.createNote);
-router.delete('/:id/notes/:noteId', requireRole('admin', 'office'), c.deleteNote);
+router.delete('/:id/notes/:noteId', requireSuperAdmin, c.deleteNote);
 
 // Email history
 router.get('/:id/emails', requireRole('admin', 'office'), async (req, res) => {

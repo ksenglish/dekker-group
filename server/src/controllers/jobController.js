@@ -1,5 +1,5 @@
 const pool = require('../db/pool');
-const { normaliseRole } = require('../middleware/auth');
+const { normaliseRole, isSuperAdmin, SUPER_ADMIN_ONLY } = require('../middleware/auth');
 const { can } = require('../utils/permissions');
 const { getTheme } = require('./settingsController');
 const { buildElectricalCocPDF } = require('../utils/electricalCocPdf');
@@ -348,6 +348,11 @@ async function updateLineItems(req, res) {
     // a second time instead of replacing it. Never taken from the payload:
     // the screen has no business saying which quote a line was signed on.
     const cameFrom = new Map(before.map(r => [r.id, r.source_quote_id]));
+    // Every save rewrites every line, so a line left out is a line deleted,
+    // and deleting is a super admin's. Lines can still be changed and added.
+    if (!isSuperAdmin(req.user) && items.filter(i => i && i.description).length < before.length) {
+      return res.status(403).json({ error: SUPER_ADMIN_ONLY });
+    }
     const NO_COST = { cents: null, overridden: false };
     const costFor = item => {
       const carried = (item.id ? wasCosted.get(item.id) : null) || NO_COST;

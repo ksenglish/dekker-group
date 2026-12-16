@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 import styles from './Jobs.module.css';
 import ProductSearch from '../../components/products/ProductSearch';
 
@@ -164,6 +165,7 @@ export default function LineItemsEditor({
   // on it. The customer's quote has never shown this and never should.
   costColumn = false,
 }) {
+  const superAdmin = useSuperAdmin();
   const [items, setItems] = useState([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -370,7 +372,11 @@ export default function LineItemsEditor({
               <span className={styles.lineTotal}>
                 ${((parseFloat(item.unit_price) || 0) * (parseFloat(item.quantity) || 0)).toFixed(2)}
               </span>
-              <button className={styles.deleteBtn} style={{ position: 'static' }} onClick={() => removeRow(idx)}>✕</button>
+              {/* A saved line is only removed by a super admin; one added in
+                  this edit can still be taken back out. */}
+              {(!item.id || superAdmin) && (
+                <button className={styles.deleteBtn} style={{ position: 'static' }} onClick={() => removeRow(idx)}>✕</button>
+              )}
             </>
           )}
         </div>

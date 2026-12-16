@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const pool = require('../db/pool');
 const { findJobType } = require('../services/jobTypes');
-const { normaliseRole } = require('../middleware/auth');
+const { normaliseRole, isSuperAdmin, SUPER_ADMIN_ONLY } = require('../middleware/auth');
 const { can } = require('../utils/permissions');
 const { buildPDF } = require('../utils/pdf');
 const { sendMail } = require('../utils/email');
@@ -506,6 +506,11 @@ async function updateLineItems(req, res) {
     const { rows: before } = await pool.query(
       'SELECT id, unit_cost_cents, unit_cost_overridden FROM line_items WHERE quote_id=$1',
       [req.params.id]);
+    // Every save rewrites every line, so a line left out is a line deleted,
+    // and deleting is a super admin's. Lines can still be changed and added.
+    if (!isSuperAdmin(req.user) && items.filter(i => i && i.description).length < before.length) {
+      return res.status(403).json({ error: SUPER_ADMIN_ONLY });
+    }
     const wasCosted = new Map(before.map(
       r => [r.id, { cents: r.unit_cost_cents, overridden: r.unit_cost_overridden }]));
     const NO_COST = { cents: null, overridden: false };

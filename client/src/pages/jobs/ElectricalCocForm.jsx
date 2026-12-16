@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../../lib/api';
 import { toLocalDateStr } from '../../lib/date';
-import { isAdmin } from '../../lib/permissions';
+import { isAdmin, isSuperAdmin } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { compressImage } from '../../lib/image';
 import styles from './Jobs.module.css';
@@ -223,7 +223,7 @@ export default function ElectricalCocForm({ jobId, job, user, onBack, onSaved })
   const canEdit = !form || admin || form.completed_by === user?.id;
   // The signed certificate is emailed to the certifier and the office, so the
   // record survives even if they remove it here.
-  const canDelete = !!form && (admin || form.completed_by === user?.id);
+  const canDelete = !!form && isSuperAdmin(user);
 
   const header = (
     <div className={formStyles.formHeader}>

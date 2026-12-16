@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 import api from '../../lib/api';
 import styles from './Jobs.module.css';
 
@@ -27,6 +28,7 @@ function sumEx(items) { return items.reduce((s, c) => s + lineTotalEx(c), 0); }
 // ── One document and its lines ────────────────────────────────────────────────
 
 function DocumentCard({ jobId, scan, items, canEdit, showMoney, onChanged, onScanDeleted, fetchDoc, onReturn }) {
+  const superAdmin = useSuperAdmin();
   const [showDoc, setShowDoc] = useState(false);
   const [docUrl, setDocUrl] = useState(null);
   const [docError, setDocError] = useState('');
@@ -192,9 +194,11 @@ function DocumentCard({ jobId, scan, items, canEdit, showMoney, onChanged, onSca
                     invoice_date: dateInput(scan.invoice_date),
                     document_type: scan.document_type || 'invoice',
                   })}>Edit details</button>
-                  <button className={styles.btnSmallDanger} onClick={deleteDocument} disabled={busy}>
-                    {busy ? '…' : 'Delete'}
-                  </button>
+                  {superAdmin && (
+                    <button className={styles.btnSmallDanger} onClick={deleteDocument} disabled={busy}>
+                      {busy ? '…' : 'Delete'}
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -222,8 +226,12 @@ function DocumentCard({ jobId, scan, items, canEdit, showMoney, onChanged, onSca
                 <span className={(parseFloat(r.unit_price) || 0) < 0 ? styles.costNegative : undefined}>
                   {money((parseFloat(r.unit_price) || 0) * (parseFloat(r.quantity) || 0))}
                 </span>
-                <button className={styles.costRowRemove} title="Remove this line"
-                  onClick={() => setEditing(rows => rows.filter((_, j) => j !== i))}>✕</button>
+                {/* A saved line is only removed by a super admin; a line added
+                    in this edit can still be taken back out before saving. */}
+                {(!r.id || superAdmin) && (
+                  <button className={styles.costRowRemove} title="Remove this line"
+                    onClick={() => setEditing(rows => rows.filter((_, j) => j !== i))}>✕</button>
+                )}
               </div>
             ))}
           </div>

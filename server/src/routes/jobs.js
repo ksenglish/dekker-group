@@ -228,7 +228,7 @@ router.post('/:id/materials', requireRole('admin', 'office'), jobMaterials.addIt
 // assignment goes nowhere.
 router.put('/:id/materials/pickup', requireRole('admin', 'office'), jobMaterials.assignPickup);
 router.put('/:id/materials/:materialId', requireRole('admin', 'office'), jobMaterials.updateItem);
-router.delete('/:id/materials/:materialId', requireRole('admin', 'office'), jobMaterials.removeItem);
+router.delete('/:id/materials/:materialId', requireSuperAdmin, jobMaterials.removeItem);
 router.post('/:id/materials/order/preview', requireRole('admin', 'office'), jobMaterials.previewOrder);
 // Sending goes to a supplier under the company's name, so it is the one step
 // here that is narrower than reading the list.
@@ -271,7 +271,7 @@ router.post('/:id/notes', c.createNote);
 // No requireRole — the controller restricts editing to the note's own author,
 // which includes field techs editing what they wrote on site.
 router.put('/:id/notes/:noteId', c.updateNote);
-router.delete('/:id/notes/:noteId', requireRole('admin', 'office'), c.deleteNote);
+router.delete('/:id/notes/:noteId', requireSuperAdmin, c.deleteNote);
 
 // Op Form — completed by whoever's on site, so any authenticated team member can fill it in
 router.get('/:id/op-form', c.getOpForm);
@@ -291,7 +291,7 @@ router.put('/:id/forms/:submissionId', jobForms.save);
 router.get('/:id/forms/:submissionId/pdf', jobForms.downloadPdf);
 // Not gated on a role here: the rule is about whose form it is, so the
 // controller decides. A field tech can delete the form they filled in.
-router.delete('/:id/forms/:submissionId', jobForms.remove);
+router.delete('/:id/forms/:submissionId', requireSuperAdmin, jobForms.remove);
 
 // The Work Programme — one PDF with everything a team member or subcontractor needs
 // to work from, and nothing about what the job is worth. Generated, not filled
@@ -311,7 +311,7 @@ router.post('/:id/work-programme/shares/:shareId/email', requireRole('admin', 'o
 
 router.get('/:id/electrical-coc', c.getElectricalCoc);
 router.put('/:id/electrical-coc', c.saveElectricalCoc);
-router.delete('/:id/electrical-coc', c.deleteElectricalCoc);
+router.delete('/:id/electrical-coc', requireSuperAdmin, c.deleteElectricalCoc);
 router.get('/:id/electrical-coc/pdf', c.downloadElectricalCocPdf);
 router.post('/:id/electrical-coc/email', c.emailElectricalCoc);
 
@@ -876,7 +876,7 @@ router.put('/:id/attachments/:attId/report', async (req, res) => {
   }
 });
 
-router.delete('/:id/attachments/:attId', async (req, res) => {
+router.delete('/:id/attachments/:attId', requireSuperAdmin, async (req, res) => {
   try {
     // Delete the row first — the record disappearing is what the user asked
     // for, and a file left in the bucket is a tidy-up rather than a failure.
@@ -913,7 +913,7 @@ router.get('/:id/costs', async (req, res) => {
 // there is nothing on the screen that puts it back, and nothing anywhere that
 // says it was ever there. Anybody signed in could do it, which was a wider
 // hole than the one that stopped them reading the figure in the first place.
-router.delete('/:id/costs/:costId', requireRole('admin'), async (req, res) => {
+router.delete('/:id/costs/:costId', requireSuperAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM job_costs WHERE id=$1 AND job_id=$2', [req.params.costId, req.params.id]);
     res.json({ message: 'Deleted' });

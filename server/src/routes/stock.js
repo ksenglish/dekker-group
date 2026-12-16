@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
 const { hideCostsFrom, requireCosts } = require('../utils/money');
 const productMatch = require('../services/productMatch');
 
@@ -507,7 +507,7 @@ router.post('/barcodes', async (req, res) => {
   }
 });
 
-router.delete('/barcodes/:code', requireRole('admin', 'office'), async (req, res) => {
+router.delete('/barcodes/:code', requireSuperAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM product_barcodes WHERE code = $1', [req.params.code]);
     res.json({ message: 'Removed' });

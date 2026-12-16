@@ -5,7 +5,7 @@
 const router = require('express').Router();
 const multer = require('multer');
 const pool = require('../db/pool');
-const { authenticate, requireRole, authenticateAutomation } = require('../middleware/auth');
+const { authenticate, requireRole, authenticateAutomation, requireSuperAdmin } = require('../middleware/auth');
 const content = require('../services/websiteContent');
 const media = require('../services/websiteMedia');
 const publishing = require('../services/websitePublish');
@@ -159,7 +159,7 @@ router.post('/media', requireRole('admin', 'office'), upload.single('file'), asy
   }
 });
 
-router.delete('/media/:id', requireRole('admin', 'office'), async (req, res) => {
+router.delete('/media/:id', requireSuperAdmin, async (req, res) => {
   try {
     const ok = await media.remove(req.params.id);
     res.status(ok ? 204 : 404).end();
@@ -243,7 +243,7 @@ router.patch('/requests/:id', async (req, res) => {
   }
 });
 
-router.delete('/requests/:id', requireRole('admin', 'office'), async (req, res) => {
+router.delete('/requests/:id', requireSuperAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM website_requests WHERE id = $1', [req.params.id]);
     res.status(204).end();

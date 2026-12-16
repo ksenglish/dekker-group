@@ -4,11 +4,13 @@ import api from '../../lib/api';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
 import styles from '../quotes/Quotes.module.css';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 
 const STATUSES = ['draft', 'sent', 'paid', 'overdue', 'cancelled'];
 const STATUS_COLOURS = { draft:'#6b7280', sent:'#0891b2', paid:'#16a34a', overdue:'#dc2626', cancelled:'#6b7280' };
 
 export default function InvoiceDetail() {
+  const superAdmin = useSuperAdmin();
   const { id } = useParams();
   const [invoice, setInvoice] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -203,7 +205,7 @@ export default function InvoiceDetail() {
                 <span style={{ textTransform: 'capitalize' }}>{p.method?.replace('_', ' ')}</span>
                 <span style={{ color: 'var(--color-text-muted)' }}>{p.reference || '—'}</span>
                 <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>{new Date(p.paid_at).toLocaleDateString('en-NZ')}</span>
-                <button onClick={() => deletePayment(p.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', fontSize: 14 }}>✕</button>
+                {superAdmin && <button onClick={() => deletePayment(p.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', fontSize: 14 }}>✕</button>}
               </div>
             ))}
             {totalPaid > 0 && (

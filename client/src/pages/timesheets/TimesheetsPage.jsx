@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin as isAdminRole } from '../../lib/permissions';
+import { isAdmin as isAdminRole, isSuperAdmin } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
 import { htmlToText } from '../../lib/richText';
@@ -350,7 +350,7 @@ function EntryModal({ entry, prefillUser, prefillDate, jobs, users, billingRates
             </div>
           </div>
           <div className={styles.modalFooter}>
-            {entry && (
+            {entry && isSuperAdmin(currentUser) && (
               <button type="button" className={styles.btnDanger} onClick={handleDelete} disabled={saving}
                 style={{ marginRight: 'auto' }}>Delete</button>
             )}
@@ -749,7 +749,7 @@ export default function TimesheetsPage() {
               <div style={{ textAlign: 'right', fontWeight: 600 }}>{parseFloat(e.hours).toFixed(2)}h</div>
               <div className={styles.actions}>
                 <button className={styles.btnIcon} onClick={() => setModal({ entry: e })}>✏</button>
-                <button className={styles.btnIcon} onClick={() => deleteEntry(e)}>🗑</button>
+                {isSuperAdmin(user) && <button className={styles.btnIcon} onClick={() => deleteEntry(e)}>🗑</button>}
               </div>
             </div>
           ))}

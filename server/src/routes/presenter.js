@@ -212,7 +212,7 @@ router.patch('/subcategories/reorder', requireRole('admin', 'office'), async (re
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.delete('/subcategories/:id', requireRole('admin', 'office'), async (req, res) => {
+router.delete('/subcategories/:id', requireSuperAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM presenter_subcategories WHERE id=$1', [req.params.id]);
     res.json({ message: 'Deleted' });
@@ -350,7 +350,7 @@ router.patch('/products/:id/move', requireRole('admin', 'office'), async (req, r
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.delete('/products/:id', requireRole('admin', 'office'), async (req, res) => {
+router.delete('/products/:id', requireSuperAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM presenter_products WHERE id=$1', [req.params.id]);
     res.json({ message: 'Deleted' });

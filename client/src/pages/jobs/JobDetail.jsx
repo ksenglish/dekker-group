@@ -803,7 +803,7 @@ function JobAttachments({ jobId, user, category = 'pre_install', onDraw }) {
                     ✎ Open
                   </button>
                 )}
-                <button onClick={() => del(a.id)} style={{ position: 'absolute', top: 4, right: 4, background: 'rgba(0,0,0,0.5)', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', padding: '2px 5px', fontSize: 11 }}>✕</button>
+                {isSuperAdmin(user) && <button onClick={() => del(a.id)} style={{ position: 'absolute', top: 4, right: 4, background: 'rgba(0,0,0,0.5)', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', padding: '2px 5px', fontSize: 11 }}>✕</button>}
               </div>
             );
           })}
@@ -977,7 +977,7 @@ function TimeEntryModal({ jobId, entry, billingRates, currentUser, onSave, onDel
             </div>
           </div>
           <div className={styles.modalFooter}>
-            {!isNew && (
+            {!isNew && isSuperAdmin(currentUser) && (
               <button type="button" className={styles.btnDanger} onClick={handleDelete} disabled={saving}
                 style={{ marginRight: 'auto' }}>Delete</button>
             )}
@@ -1394,7 +1394,7 @@ function JobScheduleTab({ jobId, job, user }) {
                 <div style={{ fontSize: 11, color: 'var(--color-text-muted)', textTransform: 'capitalize' }}>{e.appointment_type || '—'}</div>
               </div>
             </button>
-            {isAdmin(user?.role) && (
+            {isSuperAdmin(user) && (
               <button type="button" className={styles.apptDelete} disabled={deletingId === e.id}
                 onClick={() => removeAppointment(e)} title="Delete this appointment">
                 {deletingId === e.id ? '…' : '✕'}
@@ -2328,7 +2328,7 @@ export default function JobDetail() {
                             Edit
                           </button>
                         )}
-                        {user?.role !== 'field_tech' && (
+                        {isSuperAdmin(user) && (
                           <button className={styles.noteDeleteBtn} onClick={() => handleDeleteNote(note.id)}>✕</button>
                         )}
                       </div>

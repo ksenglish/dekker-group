@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSuperAdmin } from '../../lib/useSuperAdmin';
 import api from '../../lib/api';
 import { isAdmin } from '../../lib/permissions';
 import OrderModal from './MaterialOrderModal';
@@ -104,6 +105,7 @@ function PickupModal({ jobId, team, items, onClose, onDone }) {
 }
 
 function Row({ jobId, item, checked, onToggle, onChanged, canEdit, canUndo, fromStock }) {
+  const superAdmin = useSuperAdmin();
   const [editing, setEditing] = useState(false);
   const [f, setF] = useState({ description: '', quantity: '', supplier: '', unit: '' });
   const [busy, setBusy] = useState(false);
@@ -233,7 +235,7 @@ function Row({ jobId, item, checked, onToggle, onChanged, canEdit, canUndo, from
                      supplier: item.supplier || '', unit: item.unit || '' });
               setEditing(true);
             }}>✎</button>
-          <button className={styles.iconBtn} title="Take it off the list" onClick={remove}>✕</button>
+          {superAdmin && <button className={styles.iconBtn} title="Take it off the list" onClick={remove}>✕</button>}
         </span>
       )}
     </div>

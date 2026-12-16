@@ -8,7 +8,7 @@ import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin, canAct } from '../../lib/permissions';
+import { isAdmin, canAct, isSuperAdmin } from '../../lib/permissions';
 import { lightFor, prorate, closedDays, LIGHT_COLOURS, LIGHT_WORDS } from '../../lib/revenueLight';
 import AssignModal from './AssignModal';
 import AddNoteModal from './AddNoteModal';
@@ -750,7 +750,7 @@ export default function SchedulePage() {
               {isAdmin(user?.role) && selectedEvent.schedId && (
                 <button className={styles.btnSecondary} onClick={handleCopyAppointment}>⧉ Copy</button>
               )}
-              {isAdmin(user?.role) && selectedEvent.schedId && (
+              {isSuperAdmin(user) && selectedEvent.schedId && (
                 <button className={styles.btnDanger} onClick={async () => {
                   if (!confirm('Remove this appointment from the schedule?')) return;
                   await api.delete(`/schedules/${selectedEvent.schedId}`);
@@ -790,14 +790,18 @@ export default function SchedulePage() {
                       <button className={styles.btnSecondary} onClick={() => handleEditNote('series')}>
                         ✏ Edit Series
                       </button>
-                      <button className={styles.btnDanger} onClick={handleDeleteOccurrence}>Delete This Occurrence</button>
+                      {isSuperAdmin(user) && (
+                        <button className={styles.btnDanger} onClick={handleDeleteOccurrence}>Delete This Occurrence</button>
+                      )}
                     </>
                   ) : (
                     <button className={styles.btnSecondary} onClick={() => handleEditNote('series')}>✏ Edit</button>
                   )}
-                  <button className={styles.btnDanger} onClick={handleDeleteNote}>
-                    {selectedNote.recurrence !== 'none' ? 'Delete Series' : 'Delete Note'}
-                  </button>
+                  {isSuperAdmin(user) && (
+                    <button className={styles.btnDanger} onClick={handleDeleteNote}>
+                      {selectedNote.recurrence !== 'none' ? 'Delete Series' : 'Delete Note'}
+                    </button>
+                  )}
                 </>
               )}
             </div>

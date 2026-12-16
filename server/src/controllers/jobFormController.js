@@ -1,6 +1,6 @@
 const pool = require('../db/pool');
 const { findJobType } = require('../services/jobTypes');
-const { normaliseRole } = require('../middleware/auth');
+const { isSuperAdmin } = require('../middleware/auth');
 const { getDefaultTheme } = require('../utils/documentThemes');
 const { buildJobFormPDF } = require('../utils/jobFormPdf');
 const fileStore = require('../services/fileStore');
@@ -32,21 +32,10 @@ async function attachDefaultForms(client, jobId, typeName) {
   return attached;
 }
 
-// Whose form this is: the person who completed it, or failing that the person
-// who started filling it in. A form nobody has touched has no owner.
-function ownerOf(sub) {
-  return sub.completed_by || sub.started_by || null;
-}
-
-// Admin can remove any form. Everyone else can remove their own — including a
-// completed one, which mirrors the rule already used for the Electrical COC.
-// A form nobody has started is just an unwanted attachment off the job type,
-// so anyone who can attach one can take it off again.
+// Deleting a filled-in form is a super admin's, the author's own included
+// (routes/jobs.js gates the route the same way).
 function canDelete(sub, user) {
-  if (normaliseRole(user.role) === 'admin') return true;
-  const owner = ownerOf(sub);
-  if (owner) return owner === user.id;
-  return ['admin', 'office'].includes(normaliseRole(user.role));
+  return isSuperAdmin(user);
 }
 
 async function list(req, res) {

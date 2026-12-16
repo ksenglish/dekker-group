@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
 
 const CATEGORIES = ['quote', 'invoice', 'job'];
 
@@ -68,7 +68,7 @@ router.put('/:id', requireRole('admin', 'office'), async (req, res) => {
   } finally { client.release(); }
 });
 
-router.delete('/:id', requireRole('admin', 'office'), async (req, res) => {
+router.delete('/:id', requireSuperAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM email_templates WHERE id=$1', [req.params.id]);
     res.json({ message: 'Deleted' });
