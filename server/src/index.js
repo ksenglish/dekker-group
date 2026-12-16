@@ -140,6 +140,7 @@ app.use('/api/app-console', appConsoleRoutes);
 app.use('/api/marketing', require('./routes/marketing'));
 app.use('/api/forms', require('./routes/forms'));
 app.use('/api/search', require('./routes/search'));
+app.use('/api/assistant', require('./routes/assistant'));
 
 // Reports memory as well as the database. A health check that only says
 // "the database answered" cannot tell you the instance is about to be killed

@@ -27,6 +27,7 @@ import SalesPresenter from '../../pages/presenter/SalesPresenter';
 import PresenterAdmin from '../../pages/presenter/PresenterAdmin';
 import WebsitePage from '../../pages/website/WebsitePage';
 import AppUpdatesPage from '../../pages/appconsole/AppUpdatesPage';
+import AssistantPage from '../../pages/assistant/AssistantPage';
 import DekkerHub from '../../pages/hub/DekkerHub';
 import InvoiceInboxPage from '../../pages/invoiceInbox/InvoiceInboxPage';
 import TodosPage from '../../pages/todos/TodosPage';
@@ -342,6 +343,7 @@ export default function AppShell() {
           <Route path="/presenter/admin" element={<PresenterAdmin />} />
           <Route path="/website" element={<WebsitePage />} />
           <Route path="/app-updates" element={<AppUpdatesPage />} />
+          <Route path="/assistant" element={<AdminOnly title="Assistant"><AssistantPage /></AdminOnly>} />
           <Route path="/hub" element={<DekkerHub />} />
           <Route path="/invoice-inbox" element={<AdminOnly title="PDF Check"><InvoiceInboxPage /></AdminOnly>} />
           <Route path="/todos" element={<TodosPage />} />

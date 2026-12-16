@@ -17,6 +17,13 @@ export function setAccessToken(token) {
   accessToken = token;
 }
 
+// For the few requests that cannot go through axios (a streamed reply).
+export function getAccessToken() {
+  return accessToken;
+}
+
+export { API_BASE };
+
 api.interceptors.request.use((config) => {
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`;
