@@ -57,13 +57,32 @@ let fallbacksRefused = false;
 let pausedUntil = 0;
 let timer = null;
 let busy = false;
+let lastTickAt = null;
+let lastProblem = null;
+
+// Pasted into a dashboard, a value easily picks up a space or quotes.
+const claudiaEmail = () => String(process.env.CLAUDIA_USER_EMAIL || '').trim().replace(/^["']|["']$/g, '').trim();
 
 function configured() {
-  return !!(process.env.CLAUDIA_USER_EMAIL && process.env.ANTHROPIC_API_KEY);
+  return !!(claudiaEmail() && process.env.ANTHROPIC_API_KEY);
+}
+
+// Every way the worker can find nothing to do is said in the log, once each
+// time it changes: a worker that is quietly doing nothing looks exactly like
+// one that has had nothing asked of it.
+function problem(text) {
+  if (text === lastProblem) return;
+  lastProblem = text;
+  if (text) console.warn(`Claudia: ${text}`);
+  else console.log('Claudia: ready');
 }
 
 function anthropic() {
-  if (!anthropicClient) anthropicClient = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  // A call that never comes back would hold up every request behind it, so
+  // it is given up after three minutes and the request is tried again later.
+  if (!anthropicClient) {
+    anthropicClient = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 3 * 60 * 1000, maxRetries: 1 });
+  }
   return anthropicClient;
 }
 
@@ -78,11 +97,18 @@ async function loadUser(where, value) {
   return u || null;
 }
 
+// Claudia's account, or null with the reason why not.
+async function findClaudia() {
+  const email = claudiaEmail();
+  if (!email) return { user: null, why: 'CLAUDIA_USER_EMAIL is not set' };
+  const u = await loadUser('LOWER(TRIM(email)) = LOWER($1)', email);
+  if (!u) return { user: null, why: `no user in the app has the email in CLAUDIA_USER_EMAIL (${email}); it must be her login email` };
+  if (!u.is_active) return { user: null, why: `the user ${u.name} (${email}) is switched off in Users` };
+  return { user: u, why: null };
+}
+
 async function claudiaUser() {
-  const email = process.env.CLAUDIA_USER_EMAIL;
-  if (!email) return null;
-  const u = await loadUser('LOWER(email) = LOWER($1)', email);
-  return u && u.is_active ? u : null;
+  return (await findClaudia()).user;
 }
 
 // ── Routing ──────────────────────────────────────────────────────────────────
@@ -270,7 +296,7 @@ function isSpendLimit(err) {
 
 // Every open to-do that Claudia was put on in the last two days, once each.
 async function enqueue(claudiaId) {
-  await pool.query(
+  const { rowCount } = await pool.query(
     `INSERT INTO claudia_requests (todo_id, job_id, requested_by, request_text)
      SELECT t.id, t.job_id, t.created_by,
             t.description || COALESCE(E'\n\n' || NULLIF(TRIM(t.notes), ''), '')
@@ -281,6 +307,7 @@ async function enqueue(claudiaId) {
         AND t.created_by IS NOT NULL AND t.created_by <> $1
      ON CONFLICT (todo_id) DO NOTHING`,
     [claudiaId]);
+  if (rowCount) console.log(`Claudia: ${rowCount} new request${rowCount === 1 ? '' : 's'}`);
   // A request left half-done by a restart goes back in the queue.
   await pool.query(
     `UPDATE claudia_requests SET status = 'queued'
@@ -385,12 +412,20 @@ async function work(request, claudia) {
 async function tick() {
   if (busy || !configured() || Date.now() < pausedUntil) return;
   busy = true;
+  lastTickAt = new Date();
   try {
-    const claudia = await claudiaUser();
+    const { user: claudia, why } = await findClaudia();
+    problem(why);
     if (!claudia) return;
     await enqueue(claudia.id);
     for (let request = await claim(); request; request = await claim()) {
+      const started = Date.now();
+      console.log(`Claudia: working on request ${request.id} (attempt ${request.attempts})`);
       await work(request, claudia);
+      const { rows: [after] } = await pool.query(
+        'SELECT status, tier, model, error FROM claudia_requests WHERE id = $1', [request.id]);
+      console.log(`Claudia: request ${request.id} ${after?.status} after ${Math.round((Date.now() - started) / 1000)}s`
+        + (after?.model ? ` on ${after.model}` : '') + (after?.error && after.status !== 'done' ? ` (${after.error})` : ''));
       if (Date.now() < pausedUntil) break;
     }
   } catch (err) {
@@ -406,13 +441,20 @@ function startClaudia() {
     console.log('Claudia: off (set CLAUDIA_USER_EMAIL and ANTHROPIC_API_KEY to switch her on)');
     return;
   }
-  console.log('Claudia: on');
+  console.log(`Claudia: on, as ${claudiaEmail()}, checking for requests every ${POLL_MS / 1000}s`);
   timer = setInterval(tick, POLL_MS);
   timer.unref?.();
+  setTimeout(tick, 5000).unref?.();
 }
 
 function status() {
-  return { configured: configured(), paused_until: pausedUntil > Date.now() ? new Date(pausedUntil) : null };
+  return {
+    configured: configured(),
+    running: !!timer,
+    paused_until: pausedUntil > Date.now() ? new Date(pausedUntil) : null,
+    last_checked_at: lastTickAt,
+    problem: lastProblem,
+  };
 }
 
 module.exports = { startClaudia, tick, status, route, MODELS, claudiaUser };
