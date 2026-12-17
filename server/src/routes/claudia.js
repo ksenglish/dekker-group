@@ -32,18 +32,23 @@ router.get('/status', async (req, res) => {
   }
 });
 
+// Newest first, 50 at a time; ?before=<created_at of the last one> for more.
 router.get('/requests', async (req, res) => {
+  // The cursor is Postgres's own text for the time, microseconds and all, so
+  // two requests in the same millisecond are neither skipped nor repeated.
+  const before = /^\d{4}-\d{2}-\d{2}[ T][\d:.]+([+-]\d{2}(:?\d{2})?|Z)?$/.test(req.query.before || '') ? req.query.before : null;
   try {
     const { rows } = await pool.query(
       `SELECT r.id, r.todo_id, r.job_id, r.request_text, r.status, r.tier, r.routed_by,
               r.handed_up, r.model, r.reply, r.actions, r.cost_usd, r.attempts, r.error,
-              r.created_at, r.finished_at,
+              r.created_at, r.created_at::text AS cursor, r.finished_at,
               u.name AS requested_by_name, j.job_number, j.external_ref
          FROM claudia_requests r
          LEFT JOIN users u ON u.id = r.requested_by
          LEFT JOIN jobs j ON j.id = r.job_id
+        WHERE ($1::timestamptz IS NULL OR r.created_at < $1::timestamptz)
         ORDER BY r.created_at DESC
-        LIMIT 100`);
+        LIMIT 50`, [before]);
     res.json(rows);
   } catch (err) {
     console.error('[claudia] list failed:', err.message);
