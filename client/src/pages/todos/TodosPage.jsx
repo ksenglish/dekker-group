@@ -31,11 +31,20 @@ function dueState(todo) {
 
 const announceChange = () => window.dispatchEvent(new Event('todos-updated'));
 
+// To-Do is what's on me. Assigned is what I've handed to other people and am
+// waiting on: it is kept apart so it neither fills my own list nor keeps the
+// badge in the menu lit while somebody else gets round to it.
+const TABS = [
+  { key: 'todo', label: 'To-Do', title: 'Tasks for you', empty: 'Nothing on the list' },
+  { key: 'assigned', label: 'Assigned', title: 'Tasks you have given to other people, not yet done', empty: 'Nothing waiting on anyone else' },
+  { key: 'done', label: 'Done', title: 'Finished tasks', empty: 'Nothing completed yet' },
+];
+
 export default function TodosPage() {
   const { user } = useAuth();
   const [tab, setTab] = useState('todo');
   const [todos, setTodos] = useState([]);
-  const [doneCount, setDoneCount] = useState(0);
+  const [counts, setCounts] = useState({ todo: null, assigned: null, done: null });
   const [loading, setLoading] = useState(true);
   const [staff, setStaff] = useState([]);
   const [showNew, setShowNew] = useState(false);
@@ -55,7 +64,7 @@ export default function TodosPage() {
 
   const load = useCallback(() => {
     setLoading(true);
-    api.get(`/todos?done=${tab === 'done'}`)
+    api.get('/todos', { params: { view: tab } })
       .then(r => setTodos(r.data))
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -71,9 +80,13 @@ export default function TodosPage() {
       .catch(() => {});
   }, []);
 
-  // Counts for the tab headers — the inactive tab's count still has to be right
+  // Counts for the tab headers — the inactive tabs' counts still have to be right
   const refreshCounts = useCallback(() => {
-    api.get('/todos?done=true').then(r => setDoneCount(r.data.length)).catch(() => {});
+    ['todo', 'assigned', 'done'].forEach(view => {
+      api.get('/todos', { params: { view } })
+        .then(r => setCounts(c => ({ ...c, [view]: r.data.length })))
+        .catch(() => {});
+    });
   }, []);
   useEffect(() => { refreshCounts(); }, [refreshCounts, todos]);
 
@@ -130,8 +143,6 @@ export default function TodosPage() {
     setShowNew(false); setEditing(null); setForm(emptyForm(user?.id)); setError('');
   }
 
-  const openCount = tab === 'todo' ? todos.length : null;
-
   return (
     <div className={styles.page}>
       <div className={styles.header}>
@@ -142,18 +153,16 @@ export default function TodosPage() {
       </div>
 
       <div className={styles.tabs}>
-        <button
-          className={`${styles.tab} ${tab === 'todo' ? styles.tabActive : ''}`}
-          onClick={() => setTab('todo')}
-        >
-          To-Do {openCount != null && <span className={styles.tabCount}>{openCount}</span>}
-        </button>
-        <button
-          className={`${styles.tab} ${tab === 'done' ? styles.tabActive : ''}`}
-          onClick={() => setTab('done')}
-        >
-          Done <span className={styles.tabCount}>{doneCount}</span>
-        </button>
+        {TABS.map(t => (
+          <button
+            key={t.key}
+            className={`${styles.tab} ${tab === t.key ? styles.tabActive : ''}`}
+            onClick={() => setTab(t.key)}
+            title={t.title}
+          >
+            {t.label} {counts[t.key] != null && <span className={styles.tabCount}>{counts[t.key]}</span>}
+          </button>
+        ))}
       </div>
 
       {showNew && (
@@ -229,8 +238,8 @@ export default function TodosPage() {
         <div className={styles.loading}>Loading…</div>
       ) : todos.length === 0 ? (
         <div className={styles.empty}>
-          <div className={styles.emptyIcon}>{tab === 'todo' ? '✓' : '—'}</div>
-          <div>{tab === 'todo' ? 'Nothing on the list' : 'Nothing completed yet'}</div>
+          <div className={styles.emptyIcon}>{tab === 'done' ? '—' : '✓'}</div>
+          <div>{TABS.find(t => t.key === tab).empty}</div>
         </div>
       ) : (
         <div className={styles.list}>
