@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const recycle = require('../utils/recycleContext');
 const pool = require('../db/pool');
 const { findJobType } = require('../services/jobTypes');
 const { normaliseRole } = require('../middleware/auth');
@@ -532,6 +533,12 @@ async function updateLineItems(req, res) {
     };
 
     await client.query('BEGIN');
+    // Lines taken out go to the recycle bin first; the rest are rewritten.
+    const removed = recycle.removedLines(before, items);
+    if (removed.length) {
+      await recycle.within(req, () => client.query(
+        'DELETE FROM line_items WHERE id = ANY($1::uuid[]) AND quote_id=$2', [removed, req.params.id]));
+    }
     await client.query('DELETE FROM line_items WHERE quote_id=$1', [req.params.id]);
     for (const item of items) {
       if (!item.description) continue;

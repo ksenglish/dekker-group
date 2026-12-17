@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireRole, requireDeleter } = require('../middleware/auth');
 const c = require('../controllers/settingsController');
 const { buildPDF } = require('../utils/pdf');
 const { testConnection, getEmailSettings } = require('../utils/email');
@@ -375,7 +375,7 @@ router.put('/job-templates/:id', authenticate, requireRole('admin', 'office'), a
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
-router.delete('/job-templates/:id', authenticate, requireSuperAdmin, async (req, res) => {
+router.delete('/job-templates/:id', authenticate, requireDeleter, async (req, res) => {
   try {
     await pool.query('DELETE FROM job_templates WHERE id=$1', [req.params.id]);
     res.json({ message: 'Deleted' });
@@ -736,7 +736,7 @@ const proposalCtl = require('../controllers/proposalController');
 router.get('/proposal-templates', authenticate, requireRole('admin'), proposalCtl.listTemplates);
 router.post('/proposal-templates', authenticate, requireRole('admin'), proposalCtl.createTemplate);
 router.put('/proposal-templates/:templateId', authenticate, requireRole('admin'), proposalCtl.updateTemplate);
-router.delete('/proposal-templates/:templateId', authenticate, requireSuperAdmin, proposalCtl.removeTemplate);
+router.delete('/proposal-templates/:templateId', authenticate, requireDeleter, proposalCtl.removeTemplate);
 
 // Integrations (reserved for future API keys)
 router.get('/integrations', authenticate, requireRole('admin'), async (req, res) => {

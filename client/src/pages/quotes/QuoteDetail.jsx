@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
-import { isSuperAdmin } from '../../lib/permissions';
+import { mayDelete } from '../../lib/permissions';
 import { useUnsavedChanges } from '../../context/UnsavedChangesContext';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import EmailComposeModal from './EmailComposeModal';
@@ -604,7 +604,7 @@ export default function QuoteDetail() {
           )}
           {/* Copying isn't destructive, so it isn't tied to who may delete */}
           <button className={styles.btnSecondary} onClick={handleCopyQuote} disabled={saving}>⧉ Copy Quote</button>
-          {isSuperAdmin(user) && (
+          {mayDelete(user) && (
             <button className={styles.btnDanger} onClick={handleDelete}>Delete</button>
           )}
         </div>

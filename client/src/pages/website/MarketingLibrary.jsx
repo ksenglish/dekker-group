@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { loadAuthedFile } from '../../components/products/authedFile';
 import fileTypes from '../../../../shared/marketingFileTypes.json';
 import styles from './Marketing.module.css';
-import { useSuperAdmin } from '../../lib/useSuperAdmin';
+import { useMayDelete } from '../../lib/useMayDelete';
 
 // Website → Marketing Library: the supplier brochures and photography the site
 // is built from. Most of it arrives on its own — automation/marketing-sync.js
@@ -82,7 +82,7 @@ function Breadcrumb({ path, onGo }) {
 }
 
 function Preview({ asset, canManage, onClose, onChanged, onDeleted }) {
-  const superAdmin = useSuperAdmin();
+  const canDeleteItems = useMayDelete();
   const kind = kindOf(asset);
   const { url, failed } = useAuthedUrl(`/marketing/assets/${asset.id}/file`);
   const [mode, setMode] = useState(null); // 'rename' | 'move'
@@ -186,7 +186,7 @@ function Preview({ asset, canManage, onClose, onChanged, onDeleted }) {
                   onClick={() => { setValue(asset.filename); setMode('rename'); }}>Rename</button>
                 <button type="button" className={styles.btnSecondary}
                   onClick={() => { setValue(asset.folder_path); setMode('move'); }}>Move</button>
-                {superAdmin && <button type="button" className={styles.btnDanger} onClick={remove} disabled={busy}>Delete</button>}
+                {canDeleteItems && <button type="button" className={styles.btnDanger} onClick={remove} disabled={busy}>Delete</button>}
               </>}
             </div>
           )}
@@ -197,7 +197,7 @@ function Preview({ asset, canManage, onClose, onChanged, onDeleted }) {
 }
 
 export default function MarketingLibrary() {
-  const superAdmin = useSuperAdmin();
+  const canDeleteItems = useMayDelete();
   const { user } = useAuth();
   const canManage = MANAGERS.includes(user?.role);
 
@@ -401,7 +401,7 @@ export default function MarketingLibrary() {
         <div className={styles.empty}>
           <p>{path ? 'This folder is empty.' : 'The library is empty.'}</p>
           {canManage && <p className={styles.muted}>Drop files anywhere on this page, or use Upload files.</p>}
-          {canManage && superAdmin && path && (
+          {canManage && canDeleteItems && path && (
             <button type="button" className={styles.btnDanger} onClick={deleteFolder}>Delete this folder</button>
           )}
         </div>

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
-const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireRole, requireDeleter } = require('../middleware/auth');
 const fileStore = require('../services/fileStore');
 const { normaliseImageDataUrl, normaliseFilename } = require('../utils/normaliseUpload');
 
@@ -94,7 +94,7 @@ router.put('/templates/:id', requireRole('admin', 'office'), async (req, res) =>
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 });
 
-router.delete('/templates/:id', requireSuperAdmin, async (req, res) => {
+router.delete('/templates/:id', requireDeleter, async (req, res) => {
   try {
     const { rows: [{ count }] } = await pool.query(
       'SELECT COUNT(*) FROM job_form_submissions WHERE template_id = $1', [req.params.id]

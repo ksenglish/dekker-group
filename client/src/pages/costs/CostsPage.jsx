@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin, isSuperAdmin } from '../../lib/permissions';
+import { isAdmin, mayDelete } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import LinePlacement from '../../components/costs/LinePlacement';
 import styles from './Costs.module.css';
@@ -507,7 +507,7 @@ function FolderNode({ folder, depth, admin, allFolders, openIds, onToggle, onRen
             <>
               <button className={styles.smallBtn} onClick={() => onAddSub(folder)} title="Add a subfolder">+ Sub</button>
               <button className={styles.smallBtn} onClick={() => onRename(folder)}>Rename</button>
-              {isSuperAdmin(user) && <button className={styles.smallBtnDanger} onClick={() => onRemove(folder)}>Delete</button>}
+              {mayDelete(user) && <button className={styles.smallBtnDanger} onClick={() => onRemove(folder)}>Delete</button>}
             </>
           )}
         </div>
@@ -652,7 +652,7 @@ function FolderContents({ folderId, allFolders = [], refreshKey = 0, onChanged, 
                   Move
                 </button>
               )}
-              {isSuperAdmin(user) && <button className={styles.smallBtnDanger} onClick={() => remove(d)}>Delete</button>}
+              {mayDelete(user) && <button className={styles.smallBtnDanger} onClick={() => remove(d)}>Delete</button>}
             </div>
           </div>
           {placingId === d.id && (

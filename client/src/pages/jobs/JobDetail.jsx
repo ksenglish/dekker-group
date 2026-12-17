@@ -5,7 +5,7 @@ import api from '../../lib/api';
 import OutsideScheduleDialog from '../../components/time/OutsideScheduleDialog';
 import RunningTimers from '../../components/time/RunningTimers';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin, canAct, canSeeCosts, canPresent, isSuperAdmin } from '../../lib/permissions';
+import { isAdmin, canAct, canSeeCosts, canPresent, mayDelete } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
 import { isHtml, safeHtml, renderHtml, textToHtml, hasWords } from '../../lib/richText';
@@ -803,7 +803,7 @@ function JobAttachments({ jobId, user, category = 'pre_install', onDraw }) {
                     ✎ Open
                   </button>
                 )}
-                {isSuperAdmin(user) && <button onClick={() => del(a.id)} style={{ position: 'absolute', top: 4, right: 4, background: 'rgba(0,0,0,0.5)', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', padding: '2px 5px', fontSize: 11 }}>✕</button>}
+                {mayDelete(user) && <button onClick={() => del(a.id)} style={{ position: 'absolute', top: 4, right: 4, background: 'rgba(0,0,0,0.5)', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', padding: '2px 5px', fontSize: 11 }}>✕</button>}
               </div>
             );
           })}
@@ -977,7 +977,7 @@ function TimeEntryModal({ jobId, entry, billingRates, currentUser, onSave, onDel
             </div>
           </div>
           <div className={styles.modalFooter}>
-            {!isNew && isSuperAdmin(currentUser) && (
+            {!isNew && mayDelete(currentUser) && (
               <button type="button" className={styles.btnDanger} onClick={handleDelete} disabled={saving}
                 style={{ marginRight: 'auto' }}>Delete</button>
             )}
@@ -1394,7 +1394,7 @@ function JobScheduleTab({ jobId, job, user }) {
                 <div style={{ fontSize: 11, color: 'var(--color-text-muted)', textTransform: 'capitalize' }}>{e.appointment_type || '—'}</div>
               </div>
             </button>
-            {isSuperAdmin(user) && (
+            {mayDelete(user) && (
               <button type="button" className={styles.apptDelete} disabled={deletingId === e.id}
                 onClick={() => removeAppointment(e)} title="Delete this appointment">
                 {deletingId === e.id ? '…' : '✕'}
@@ -1431,7 +1431,7 @@ function JobQuotesTab({ job, user }) {
   const navigate = useNavigate();
 
   // Admins can remove any quote; everyone else only their own.
-  const canDelete = () => isSuperAdmin(user);
+  const canDelete = () => mayDelete(user);
 
   async function handleDeleteQuote(q) {
     if (!confirm(`Delete ${fmtQuoteNum(q)}? This cannot be undone.`)) return;
@@ -1945,7 +1945,7 @@ export default function JobDetail() {
               {isAdmin(user?.role) && (
                 <button className={styles.btnSecondary} onClick={() => setEditMode(true)}>Edit</button>
               )}
-              {isSuperAdmin(user) && (
+              {mayDelete(user) && (
                 <button className={styles.btnDanger} onClick={handleDelete}>Delete Job</button>
               )}
             </div>
@@ -2328,7 +2328,7 @@ export default function JobDetail() {
                             Edit
                           </button>
                         )}
-                        {isSuperAdmin(user) && (
+                        {mayDelete(user) && (
                           <button className={styles.noteDeleteBtn} onClick={() => handleDeleteNote(note.id)}>✕</button>
                         )}
                       </div>

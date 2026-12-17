@@ -33,19 +33,36 @@ function requireRole(...roles) {
   };
 }
 
-// Deleting. An admin with the super-admin flag (migration 151) and nobody
-// else: admin can make and change everything, but taking a record off the
-// books — a customer, a job, a quote, a document — is a level above.
+// A super admin is an admin with the flag from migration 151. Deleting was
+// theirs alone for a while (#5); it is every admin's again now that nothing
+// deleted is lost: it goes to the recycle bin, and putting it back is the
+// super admin's (routes/recycleBin.js).
 function isSuperAdmin(user) {
   return !!user && user.role === 'admin' && user.super_admin === true;
 }
 
-const SUPER_ADMIN_ONLY = 'Only a super admin can delete this. Ask Kyle, or whoever holds super admin.';
+const SUPER_ADMIN_ONLY = 'Only a super admin can do this. Ask Kyle, or whoever holds super admin.';
+const ADMIN_ONLY_DELETE = 'Only an admin can delete this.';
 
 function requireSuperAdmin(req, res, next) {
   if (!isSuperAdmin(req.user)) return res.status(403).json({ error: SUPER_ADMIN_ONLY });
   next();
 }
+
+// Everything deleted while this runs goes to the recycle bin. On its own for
+// a route anyone may use but only some may delete through (the controller
+// decides); with the admin check below for the delete buttons.
+function recycles(req, res, next) {
+  require('../utils/recycleContext').run(req, next);
+}
+
+// The delete buttons: admins, and what they delete goes to the bin.
+const isAdminUser = user => !!user && user.role === 'admin';
+function requireAdminDelete(req, res, next) {
+  if (!isAdminUser(req.user)) return res.status(403).json({ error: ADMIN_ONLY_DELETE });
+  next();
+}
+const requireDeleter = [requireAdminDelete, recycles];
 
 // Invoices and Leads used to take an exact-role check here, to stop sales and
 // operations arriving via the office equivalence above. They now use
@@ -65,4 +82,5 @@ function authenticateAutomation(req, res, next) {
 module.exports = {
   authenticate, requireRole, normaliseRole, authenticateAutomation,
   isSuperAdmin, requireSuperAdmin, SUPER_ADMIN_ONLY,
+  requireDeleter, recycles, ADMIN_ONLY_DELETE,
 };

@@ -50,10 +50,15 @@ export function canPresent(role) { return role === 'admin' || role === 'sales'; 
 // secret — a page that asks is a page that shows quantities only.
 export function canSeeCosts(user) { return can(user, 'costs'); }
 
-// Deleting. A super admin is an admin with one more power: taking a record
-// off the books — a customer, a job, a quote, a document. The server refuses
-// everybody else (middleware/auth.js → requireSuperAdmin); this only decides
-// whether to show the button.
+// A super admin is an admin with the flag set on the Users page: they see the
+// recycle bin and can put back what was deleted (Reports › Recycle bin).
 export function isSuperAdmin(user) {
   return !!user && user.role === 'admin' && user.is_super_admin === true;
+}
+
+// Deleting: any admin. Nothing is lost by it, everything deleted goes to the
+// recycle bin. The server refuses everybody else (middleware/auth.js →
+// requireDeleter); this only decides whether to show the button.
+export function mayDelete(user) {
+  return !!user && user.role === 'admin';
 }

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const c = require('../controllers/invoiceController');
-const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireRole, requireDeleter } = require('../middleware/auth');
 const xero = require('../utils/xero');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
 
@@ -79,7 +79,7 @@ router.post('/:id/payments', async (req, res) => {
     res.status(201).json(payment);
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 });
-router.delete('/:id/payments/:payId', requireSuperAdmin, async (req, res) => {
+router.delete('/:id/payments/:payId', requireDeleter, async (req, res) => {
   try {
     await pool.query('DELETE FROM invoice_payments WHERE id=$1 AND invoice_id=$2', [req.params.payId, req.params.id]);
     res.json({ message: 'Deleted' });

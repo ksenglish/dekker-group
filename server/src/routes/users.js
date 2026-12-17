@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const pool = require('../db/pool');
-const { authenticate, requireRole, requireSuperAdmin, isSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireRole, requireDeleter, isSuperAdmin } = require('../middleware/auth');
 const { PERMISSIONS, cleanPermissions, GRANTABLE_ROLES } = require('../utils/permissions');
 const { sendResetEmail } = require('../controllers/authController');
 
@@ -230,13 +230,16 @@ router.post('/:id/unlock', authenticate, requireRole('admin'), async (req, res) 
   }
 });
 
-// Delete user (super admin only)
-router.delete('/:id', authenticate, requireSuperAdmin, async (req, res) => {
+// Delete user (admin; a super admin account only by a super admin). Goes to the recycle bin.
+router.delete('/:id', authenticate, requireDeleter, async (req, res) => {
   if (req.params.id === req.user.id) {
     return res.status(400).json({ error: 'Cannot delete your own account' });
   }
   try {
     const { rows: [target] } = await pool.query('SELECT is_super_admin FROM users WHERE id = $1', [req.params.id]);
+    if (target?.is_super_admin && !isSuperAdmin(req.user)) {
+      return res.status(403).json({ error: 'Only a super admin can delete a super admin account.' });
+    }
     if (target?.is_super_admin && await otherActiveSuperAdmins(req.params.id) === 0) {
       return res.status(400).json({ error: 'This is the only super admin. Make somebody else a super admin first.' });
     }

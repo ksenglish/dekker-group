@@ -3,10 +3,10 @@ import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import styles from './Users.module.css';
 import { overlayClose } from '../../lib/overlayClose';
-import { isSuperAdmin } from '../../lib/permissions';
+import { isSuperAdmin, mayDelete } from '../../lib/permissions';
 
 const ROLES = [
-  { value: 'admin',         label: 'Admin',         desc: 'Settings, users and all data — can create and change everything, but not delete. A super admin can also delete.' },
+  { value: 'admin',         label: 'Admin',         desc: 'Settings, users and all data — can create, change and delete everything. What is deleted goes to the recycle bin, which a super admin can put back from.' },
   { value: 'sales',         label: 'Sales',         desc: 'Customers, Price List, Sales Presenter, own jobs, schedule & timesheets, quotes on their jobs. Extra access can be ticked on below.' },
   { value: 'operations',    label: 'Operations',    desc: 'Same access as Sales — jobs, schedule, customers & timesheets. Extra access can be ticked on below.' },
   { value: 'subcontractor', label: 'Subcontractor', desc: 'Own schedule and own jobs only' },
@@ -172,7 +172,7 @@ function UserModal({ user, currentUserId, canGrantSuper, onSave, onClose }) {
                 <label className={styles.diaryCheck} title={canGrantSuper ? '' : 'Only a super admin can change this'}>
                   <input type="checkbox" checked={form.is_super_admin} disabled={!canGrantSuper}
                     onChange={e => set('is_super_admin', e.target.checked)} />
-                  Super admin — can also delete customers, jobs, quotes and other records
+                  Super admin — sees the recycle bin (Reports › Recycle bin) and can put back anything deleted
                 </label>
               </div>
             )}
@@ -442,7 +442,9 @@ export default function UsersPage() {
                 {(!u.is_super_admin || superAdmin) && (
                   <button className={styles.btnIcon} onClick={() => setEditing(u)} title="Edit">✏</button>
                 )}
-                {u.id !== currentUser.id && superAdmin && (
+                {/* Any admin can delete an account (it goes to the recycle bin);
+                    a super admin's account only by a super admin. */}
+                {u.id !== currentUser.id && mayDelete(currentUser) && (!u.is_super_admin || superAdmin) && (
                   <button className={styles.btnIcon} onClick={() => deleteUser(u)} title="Delete">🗑</button>
                 )}
               </div>

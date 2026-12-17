@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
-const { authenticate, requireSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireDeleter } = require('../middleware/auth');
 const { sendMail } = require('../utils/email');
 
 router.use(authenticate);
@@ -308,7 +308,7 @@ router.patch('/:id/done', async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.delete('/:id', requireSuperAdmin, async (req, res) => {
+router.delete('/:id', requireDeleter, async (req, res) => {
   try {
     const { rowCount } = await pool.query(
       `DELETE FROM todos t WHERE t.id = $1 AND ${visible(2)}`,

@@ -101,7 +101,7 @@ export default function ClaudiaPage() {
       <div className={own.filters}>
         {FILTERS.map(f => (
           <button key={f.key} onClick={() => setFilter(f.key)}
-            className={filter === f.key ? styles.periodBtnActive : styles.periodBtn}>{f.label}</button>
+            className={`${styles.periodBtn} ${filter === f.key ? styles.periodBtnActive : ''}`}>{f.label}</button>
         ))}
       </div>
 
