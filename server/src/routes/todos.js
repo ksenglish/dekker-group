@@ -17,6 +17,19 @@ const visible = n => `(t.created_by = $${n} OR EXISTS (
   SELECT 1 FROM todo_assignees ta WHERE ta.todo_id = t.id AND ta.user_id = $${n}
 ))`;
 
+// On my list: I'm one of the people it's for. A to-do with nobody on it at
+// all (only very old ones) stays with whoever wrote it.
+const mine = n => `(EXISTS (
+  SELECT 1 FROM todo_assignees ta WHERE ta.todo_id = t.id AND ta.user_id = $${n}
+) OR (t.created_by = $${n} AND NOT EXISTS (
+  SELECT 1 FROM todo_assignees ta WHERE ta.todo_id = t.id
+)))`;
+
+// Handed to someone else: I wrote it, it's for other people, and not for me.
+// These sit under Assigned, so a task waiting on somebody else doesn't sit on
+// my own list or keep the badge lit.
+const assignedByMe = n => `(t.created_by = $${n} AND NOT ${mine(n)})`;
+
 const SELECT = `
   SELECT t.*,
          cb.name AS created_by_name,
@@ -113,7 +126,9 @@ function readAssignees(body) {
   return body.assigned_to ? [body.assigned_to] : [];
 }
 
-// Count of open items whose due date has arrived — drives the sidebar badge
+// Count of open items whose due date has arrived — drives the sidebar badge.
+// Only my own: a task I handed to someone else that they haven't done yet is
+// theirs to be reminded about, not mine.
 router.get('/due-count', async (req, res) => {
   try {
     const { rows: [row] } = await pool.query(
@@ -121,7 +136,7 @@ router.get('/due-count', async (req, res) => {
        FROM todos t
        WHERE t.done = FALSE
          AND t.due_date IS NOT NULL AND t.due_date <= ${NZ_TODAY}
-         AND ${visible(1)}`,
+         AND ${mine(1)}`,
       [req.user.id]
     );
     res.json({ count: row.count });
@@ -154,8 +169,16 @@ router.post('/mark-seen', async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// ?view=todo      open, and mine (the default)
+// ?view=assigned  open, handed by me to other people
+// ?view=done      finished, mine or handed out
+// The older ?done=true|false still works, as done or todo.
 router.get('/', async (req, res) => {
-  const done = req.query.done === 'true';
+  const view = ['todo', 'assigned', 'done'].includes(req.query.view)
+    ? req.query.view
+    : (req.query.done === 'true' ? 'done' : 'todo');
+  const done = view === 'done';
+  const scope = view === 'todo' ? mine(1) : view === 'assigned' ? assignedByMe(1) : visible(1);
   // Open list: soonest due date first, undated reminders last.
   // Done list: most recently completed first.
   const order = done
@@ -163,7 +186,7 @@ router.get('/', async (req, res) => {
     : 'ORDER BY t.due_date ASC NULLS LAST, t.created_at DESC';
   try {
     const { rows } = await pool.query(
-      `${SELECT} WHERE ${visible(1)} AND t.done = $2 ${order}`,
+      `${SELECT} WHERE ${scope} AND t.done = $2 ${order}`,
       [req.user.id, done]
     );
     res.json(rows);
