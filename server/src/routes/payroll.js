@@ -31,8 +31,9 @@ router.get('/week', async (req, res) => {
 router.put('/code/:userId', async (req, res) => {
   const raw = req.body?.code;
   const code = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
-  if (code && !/^[A-Za-z0-9_.-]{1,40}$/.test(code)) {
-    return res.status(400).json({ error: 'A Smartly code is letters and numbers only' });
+  // Smartly's employee IDs are letters and digits, five at most.
+  if (code && !/^[A-Za-z0-9]{1,5}$/.test(code)) {
+    return res.status(400).json({ error: 'A Smartly code is up to 5 letters and numbers' });
   }
   try {
     const { rows: [u] } = await pool.query(

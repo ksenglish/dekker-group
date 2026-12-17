@@ -1,16 +1,22 @@
 // The week's hours for payroll, and the file Smartly Payroll imports.
 //
 // Smartly takes a CSV from a "third party timesheet provider" under
-// Pay run › Timesheet import. Each line starts with its type:
-//   #50  normal pay:  employee code, pay rate number (1, 2 or 3), hours,
-//                     and Days Paid on the employee's last #50 line
-//   #51  allowances, #60 leave: not written by this export yet
+// Pay run › Timesheet import: comma-delimited, no header, each line starting
+// with its type. This writes only #50, pay rate and hours:
 //
-// NOT YET CHECKED against Smartly's own help page ("timesheet import from a
-// third party provider"); the layout here is as Kyle described it. Do a test
-// import before the first real pay run: Smartly shows the rows it could not
-// read before anything is processed, and the file can be fixed and
-// re-imported. If a column is off, it is all in smartlyLines() below.
+//   #50,EmployeeID,PayRateID,Hours,DeptQuickRef,DaysPaid
+//
+//   EmployeeID    the employee's Smartly code (letters and digits, up to 5)
+//   PayRateID     1, 2 or 3
+//   Hours         decimal hours
+//   DeptQuickRef  optional; left empty, so the employee's own costing applies
+//   DaysPaid      only needed for employees without standard days, but
+//                 harmless for the rest; Smartly adds it up across #50 lines
+//
+// From the SmartPayroll import file specification and Smartly's help centre,
+// as read for this change (#51 allowances and #6x leave are not written).
+// Smartly lists any row it cannot read before anything is processed, so the
+// first import is worth checking; the layout is all in smartlyLines() below.
 const pool = require('../db/pool');
 
 const round2 = n => Math.round(n * 100) / 100;
@@ -54,10 +60,10 @@ function smartlyLines(people) {
   const lines = [];
   for (const p of people) {
     if (!p.total_hours) continue;
-    lines.push(['#50', p.smartly_employee_code, 1, p.total_hours.toFixed(2), p.days_worked].join(','));
+    lines.push(['#50', p.smartly_employee_code, 1, p.total_hours.toFixed(2), '', p.days_worked].join(','));
   }
-  // No header line, and no trailing commas: Smartly reads the line type from
-  // the first column, and stray empty fields break its reading of the file.
+  // No header line and nothing after Days Paid: Smartly reads the line type
+  // from the first column, and stray trailing fields break its reading.
   return lines.join('\r\n') + (lines.length ? '\r\n' : '');
 }
 
