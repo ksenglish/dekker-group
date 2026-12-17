@@ -166,7 +166,7 @@ export default function PayrollPage() {
                   <td>{p.name}</td>
                   <td>
                     <input className={`${own.code} ${p.total_hours && !p.smartly_employee_code ? own.codeMissing : ''}`}
-                      defaultValue={p.smartly_employee_code || ''} placeholder="Code"
+                      defaultValue={p.smartly_employee_code || ''} placeholder="Code" maxLength={5}
                       aria-label={`Smartly code for ${p.name}`}
                       onBlur={e => saveCode(p, e.target.value)} />
                   </td>
