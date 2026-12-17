@@ -140,8 +140,12 @@ async function getObjectBuffer(key) {
 // Deleting the record matters more than reclaiming the space, so a failure here
 // is logged and swallowed — an orphaned object is a tidy-up job, whereas
 // throwing would leave the row behind and the file undeletable from the app.
+//
+// During a delete that goes to the recycle bin the file is kept, so putting the
+// row back brings its file back too.
 async function deleteObject(key) {
   if (!key || !configured) return;
+  if (require('../utils/recycleContext').active()) return;
   try {
     await s3().send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
   } catch (err) {

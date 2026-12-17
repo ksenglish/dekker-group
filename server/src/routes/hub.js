@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
-const { authenticate, requireRole, normaliseRole, requireSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireRole, normaliseRole, requireDeleter } = require('../middleware/auth');
 const { signFileToken, verifyFileToken } = require('../utils/jwt');
 const fileStore = require('../services/fileStore');
 
@@ -249,7 +249,7 @@ router.put('/folders/:id', requireRole('admin'), async (req, res) => {
 // Deleting a folder that has something in it takes the contents with it, so it
 // is not done on one press. The first attempt comes back with what is inside
 // and refuses; the client shows that and asks again.
-router.delete('/folders/:id', requireSuperAdmin, async (req, res) => {
+router.delete('/folders/:id', requireDeleter, async (req, res) => {
   const cascade = req.query.cascade === '1' || req.body?.cascade === true;
   const client = await pool.connect();
   try {
@@ -402,7 +402,7 @@ router.post('/folders/:id/documents', requireRole('admin'), async (req, res) => 
 });
 
 
-router.delete('/documents/:id', requireSuperAdmin, async (req, res) => {
+router.delete('/documents/:id', requireDeleter, async (req, res) => {
   try {
     const { rows } = await pool.query(
       'DELETE FROM hub_documents WHERE id=$1 RETURNING storage_key', [req.params.id]);
@@ -659,7 +659,7 @@ router.put('/events/:id', requireRole('admin'), async (req, res) => {
   } catch (err) { console.error('[hub]', err.message); res.status(500).json({ error: 'Server error' }); }
 });
 
-router.delete('/events/:id', requireSuperAdmin, async (req, res) => {
+router.delete('/events/:id', requireDeleter, async (req, res) => {
   try {
     const { rowCount } = await pool.query('DELETE FROM hub_events WHERE id=$1', [req.params.id]);
     if (!rowCount) return res.status(404).json({ error: 'Not found' });
@@ -727,7 +727,7 @@ router.patch('/feedback/:id/status', requireRole('admin'), async (req, res) => {
 });
 
 // Only a super admin removes feedback, the author's own included.
-router.delete('/feedback/:id', requireSuperAdmin, async (req, res) => {
+router.delete('/feedback/:id', requireDeleter, async (req, res) => {
   try {
     const { rows: [fb] } = await pool.query('SELECT created_by FROM hub_feedback WHERE id=$1', [req.params.id]);
     if (!fb) return res.status(404).json({ error: 'Not found' });

@@ -144,6 +144,7 @@ app.use('/api/assistant', require('./routes/assistant'));
 app.use('/api/claudia', require('./routes/claudia'));
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/spend', require('./routes/spend'));
+app.use('/api/recycle-bin', require('./routes/recycleBin'));
 
 // Reports memory as well as the database. A health check that only says
 // "the database answered" cannot tell you the instance is about to be killed
@@ -177,6 +178,8 @@ async function start() {
     console.log('Running migrations…');
     await runMigrations();
   }
+  // Tables added after the recycle bin was set up get its triggers too.
+  await require('./services/recycleBin').install();
   const server = app.listen(PORT, () => {
     console.log(`Dekker Group server running on http://localhost:${PORT}`);
     // Worth saying out loud — the fallback works, so a missing credential is

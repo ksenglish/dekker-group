@@ -4,7 +4,7 @@ import api from '../../lib/api';
 import ProductSearch from '../../components/products/ProductSearch';
 import NewProductModal from '../../components/products/NewProductModal';
 import styles from './Jobs.module.css';
-import { useSuperAdmin } from '../../lib/useSuperAdmin';
+import { useMayDelete } from '../../lib/useMayDelete';
 
 // Priced proposals on a job — the Job Sheet spreadsheet, in the app.
 //
@@ -81,7 +81,7 @@ function priceLocally(f) {
 }
 
 function ProposalCard({ jobId, proposal, onSaved, onDeleted, onToggleSelect, selected, onDirty }) {
-  const superAdmin = useSuperAdmin();
+  const canDeleteItems = useMayDelete();
   const [f, setF] = useState(() => toForm(proposal));
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -167,7 +167,7 @@ function ProposalCard({ jobId, proposal, onSaved, onDeleted, onToggleSelect, sel
             {saving ? 'Saving…' : 'Save'}
           </button>
         )}
-        {superAdmin && <button className={styles.deleteBtn} style={{ position: 'static' }} onClick={handleDelete} title="Delete proposal">✕</button>}
+        {canDeleteItems && <button className={styles.deleteBtn} style={{ position: 'static' }} onClick={handleDelete} title="Delete proposal">✕</button>}
       </div>
 
       {open && (

@@ -1,6 +1,5 @@
 const pool = require('../db/pool');
 const { findJobType } = require('../services/jobTypes');
-const { isSuperAdmin } = require('../middleware/auth');
 const { getDefaultTheme } = require('../utils/documentThemes');
 const { buildJobFormPDF } = require('../utils/jobFormPdf');
 const fileStore = require('../services/fileStore');
@@ -32,10 +31,10 @@ async function attachDefaultForms(client, jobId, typeName) {
   return attached;
 }
 
-// Deleting a filled-in form is a super admin's, the author's own included
-// (routes/jobs.js gates the route the same way).
+// Deleting a filled-in form is an admin's, the author's own included
+// (routes/jobs.js gates the route the same way). It goes to the recycle bin.
 function canDelete(sub, user) {
-  return isSuperAdmin(user);
+  return user?.role === 'admin';
 }
 
 async function list(req, res) {

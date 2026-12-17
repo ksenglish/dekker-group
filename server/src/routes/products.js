@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const multer = require('multer');
-const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireRole, requireDeleter } = require('../middleware/auth');
 const c = require('../controllers/productController');
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } }); // 50MB max
@@ -15,7 +15,7 @@ router.get('/suppliers', c.suppliers);
 const supplierContacts = require('../controllers/materialsController');
 router.get('/supplier-contacts', supplierContacts.listSuppliers);
 router.put('/supplier-contacts', requireRole('admin', 'office'), supplierContacts.saveSupplier);
-router.delete('/supplier-contacts/:supplierId', requireSuperAdmin, supplierContacts.removeSupplier);
+router.delete('/supplier-contacts/:supplierId', requireDeleter, supplierContacts.removeSupplier);
 // Folding three spellings of one supplier into one. Admin only: it rewrites
 // the name on every product, order and scanned invoice that used the others.
 router.post('/supplier-contacts/merge', requireRole('admin'), supplierContacts.mergeSuppliers);
@@ -47,7 +47,7 @@ router.get('/:id/thumb', c.serveThumb);
 router.get('/:id/brochure', c.serveMediaBrochure);
 router.post('/', requireRole('admin'), c.create);
 router.put('/:id', requireRole('admin'), c.update);
-router.delete('/:id', requireSuperAdmin, c.remove);
+router.delete('/:id', requireDeleter, c.remove);
 router.post('/import', requireRole('admin'), c.importCsv);
 router.post('/import-zip', requireRole('admin'), upload.single('file'), c.importZip);
 

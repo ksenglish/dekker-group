@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
-import { isSuperAdmin } from '../../lib/permissions';
+import { mayDelete } from '../../lib/permissions';
 import styles from './Products.module.css';
 import { overlayClose } from '../../lib/overlayClose';
 import PriceListBrowser from '../../components/products/PriceListBrowser';
@@ -664,7 +664,7 @@ export default function ProductList() {
           <button className={styles.btnSelectAll} onClick={toggleSelectAll}>
             {allSelected ? 'Deselect all' : `Select all ${products.length}`}
           </button>
-          {isSuperAdmin(user) && (
+          {mayDelete(user) && (
             <button className={styles.btnDeleteSelected} onClick={deleteSelected} disabled={deleting}>
               {deleting ? 'Deleting…' : `🗑 Delete ${selected.size === products.length ? 'all' : selected.size}`}
             </button>
@@ -769,7 +769,7 @@ export default function ProductList() {
                     {isAdmin && (
                       <div className={styles.rowActions}>
                         <button className={styles.btnIcon} onClick={() => openEditor(p)} title="Edit">✏</button>
-                        {isSuperAdmin(user) && (
+                        {mayDelete(user) && (
                           <button className={styles.btnIcon} onClick={() => deleteProduct(p)} title="Delete">🗑</button>
                         )}
                       </div>

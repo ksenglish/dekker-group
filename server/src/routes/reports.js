@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireRole, requireDeleter } = require('../middleware/auth');
 const pool = require('../db/pool');
 const { buildPDF } = require('../utils/pdf');
 const { sendMail } = require('../utils/email');
@@ -266,7 +266,7 @@ router.post('/marketing/costs', requireRole('admin'), async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.delete('/marketing/costs/:id', requireSuperAdmin, async (req, res) => {
+router.delete('/marketing/costs/:id', requireDeleter, async (req, res) => {
   try {
     const { rowCount } = await pool.query('DELETE FROM marketing_costs WHERE id = $1', [req.params.id]);
     if (rowCount === 0) return res.status(404).json({ error: 'Not found' });

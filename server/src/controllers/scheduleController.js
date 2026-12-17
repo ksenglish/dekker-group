@@ -1,7 +1,6 @@
 const pool = require('../db/pool');
 const { can } = require('../utils/permissions');
 const { advanceJobStatusByLabel } = require('../utils/jobStatusFlow');
-const { isSuperAdmin, SUPER_ADMIN_ONLY } = require('../middleware/auth');
 
 const isSiteVisit       = l => l.includes('site visit');
 const isScheduledInstall = l => l.includes('scheduled') && l.includes('install');
@@ -154,22 +153,8 @@ async function update(req, res) {
 
 async function remove(req, res) {
   try {
-    // Deleting an appointment is a super admin's. The one exception is the
-    // re-assign window taking a person off a booking that stays on the
-    // calendar: somebody else is still booked on that job that day (the day
-    // it was moved to, when the same edit moved it), so this changes who is
-    // going rather than removing the visit.
-    if (!isSuperAdmin(req.user)) {
-      const movedTo = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : null;
-      const { rows } = req.query.reassign === '1'
-        ? await pool.query(
-            `SELECT 1 FROM schedules s
-               JOIN schedules o ON o.job_id = s.job_id AND o.id <> s.id
-                AND o.scheduled_date = COALESCE($2::date, s.scheduled_date)
-              WHERE s.id = $1 LIMIT 1`, [req.params.id, movedTo])
-        : { rows: [] };
-      if (!rows[0]) return res.status(403).json({ error: SUPER_ADMIN_ONLY });
-    }
+    // Admins only (routes/schedules.js). A deleted appointment goes to the
+    // recycle bin, where a super admin can put it back.
     await pool.query('DELETE FROM schedules WHERE id=$1', [req.params.id]);
     res.json({ message: 'Removed' });
   } catch (err) {

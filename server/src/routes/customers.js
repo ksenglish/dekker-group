@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const c = require('../controllers/customerController');
-const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireRole, requireDeleter } = require('../middleware/auth');
 
 router.use(authenticate);
 
@@ -15,20 +15,20 @@ router.get('/:id', c.get);
 // Sales and operations can already create a customer and add sites to one, so
 // they can correct one too. Delete and merge below stay admin-only.
 router.put('/:id', requireRole('admin', 'office'), c.update);
-router.delete('/:id', requireSuperAdmin, c.remove);
+router.delete('/:id', requireDeleter, c.remove);
 // Admin only: it moves history and deletes a record.
-router.post('/:id/merge', requireSuperAdmin, c.merge);
+router.post('/:id/merge', requireDeleter, c.merge);
 
 // Sites
 router.get('/:id/sites', c.listSites);
 router.post('/:id/sites', requireRole('admin', 'office'), c.createSite);
 router.put('/:id/sites/:siteId', requireRole('admin', 'office'), c.updateSite);
-router.delete('/:id/sites/:siteId', requireSuperAdmin, c.deleteSite);
+router.delete('/:id/sites/:siteId', requireDeleter, c.deleteSite);
 
 // Notes
 router.get('/:id/notes', c.listNotes);
 router.post('/:id/notes', c.createNote);
-router.delete('/:id/notes/:noteId', requireSuperAdmin, c.deleteNote);
+router.delete('/:id/notes/:noteId', requireDeleter, c.deleteNote);
 
 // Email history
 router.get('/:id/emails', requireRole('admin', 'office'), async (req, res) => {

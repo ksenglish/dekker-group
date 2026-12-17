@@ -1,4 +1,5 @@
 const pool = require('../db/pool');
+const recycle = require('../utils/recycleContext');
 const { normaliseRole } = require('../middleware/auth');
 const { can } = require('../utils/permissions');
 const { getTheme } = require('./settingsController');
@@ -366,6 +367,13 @@ async function updateLineItems(req, res) {
     };
 
     await client.query('BEGIN');
+    // Lines taken out go to the recycle bin first; the rest are rewritten.
+    const removed = recycle.removedLines(before, items);
+    if (removed.length) {
+      await recycle.within(req, () => client.query(
+        'DELETE FROM line_items WHERE id = ANY($1::uuid[]) AND job_id=$2 AND quote_id IS NULL',
+        [removed, req.params.id]));
+    }
     await client.query('DELETE FROM line_items WHERE job_id=$1 AND quote_id IS NULL', [req.params.id]);
     for (const item of items) {
       if (!item.description) continue;

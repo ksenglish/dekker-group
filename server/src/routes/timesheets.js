@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireRole, requireDeleter } = require('../middleware/auth');
 const c = require('../controllers/timesheetController');
 
 router.use(authenticate);
@@ -21,8 +21,7 @@ router.post('/', c.create);
 // their own exception.
 router.put('/:id/approve', requireRole('admin', 'office'), c.approveSchedule);
 router.put('/:id', c.update);
-// Anybody's entry, your own included: hours worked are a record. Fix a wrong
-// one by editing it.
-router.delete('/:id', requireSuperAdmin, c.remove);
+// Admins only, anybody's entry. It goes to the recycle bin.
+router.delete('/:id', requireDeleter, c.remove);
 
 module.exports = router;

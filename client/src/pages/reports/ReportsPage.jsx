@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { toLocalDateStr } from '../../lib/date';
+import { isSuperAdmin } from '../../lib/permissions';
 import styles from './Reports.module.css';
 
 function fmt(cents) {
@@ -94,6 +95,7 @@ export default function ReportsPage() {
           <Link to="/reports/costs" className={styles.stockLink}>Costs →</Link>
           {isAdmin && <Link to="/reports/spend" className={styles.stockLink}>Spend →</Link>}
           {isAdmin && <Link to="/reports/claudia" className={styles.stockLink}>Claudia →</Link>}
+          {isSuperAdmin(user) && <Link to="/reports/recycle-bin" className={styles.stockLink}>Recycle bin →</Link>}
           <Link to="/reports/fuel" className={styles.stockLink}>Fuel →</Link>
           <Link to="/reports/stock" className={styles.stockLink}>Stock →</Link>
           {isAdmin && <Link to="/reports/price-changes" className={styles.stockLink}>Price Red Flags →</Link>}

@@ -3,7 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { htmlToText } from '../../lib/richText';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin, canAct, canEditCustomer, isSuperAdmin } from '../../lib/permissions';
+import { isAdmin, canAct, canEditCustomer, mayDelete } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import AddressAutocomplete from '../../components/AddressAutocomplete';
 import NewQuoteModal from '../quotes/NewQuoteModal';
@@ -289,12 +289,12 @@ export default function CustomerDetail() {
             {!editMode && tab === 'info' && canEditCustomer(user?.role) && (
               <button className={styles.btnSecondary} onClick={() => setEditMode(true)}>Edit</button>
             )}
-            {!editMode && isSuperAdmin(user) && (
+            {!editMode && mayDelete(user) && (
               <button className={styles.btnSecondary} onClick={() => { setMergeOpen(true); setMergeQuery(''); setMergePick(null); }}>
                 Merge Duplicate
               </button>
             )}
-            {isSuperAdmin(user) && (
+            {mayDelete(user) && (
               <button className={styles.btnDanger} onClick={handleDelete}>Delete</button>
             )}
           </div>
@@ -494,7 +494,7 @@ export default function CustomerDetail() {
                   <span>{new Date(note.created_at).toLocaleString('en-NZ')}</span>
                 </div>
                 <p className={styles.noteContent}>{note.content}</p>
-                {isSuperAdmin(user) && (
+                {mayDelete(user) && (
                   <button className={styles.deleteBtn} onClick={() => handleDeleteNote(note.id)}>✕</button>
                 )}
               </div>
@@ -717,7 +717,7 @@ export default function CustomerDetail() {
                       setEditSite({ address: site.address, label: site.label || '' });
                       setSiteError('');
                     }}>Edit</button>
-                    {isSuperAdmin(user) && (
+                    {mayDelete(user) && (
                       <button className={styles.deleteBtn} onClick={() => handleDeleteSite(site.id)}>✕</button>
                     )}
                   </div>

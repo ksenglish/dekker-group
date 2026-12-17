@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import api from '../../lib/api';
 import ProductSearch from '../../components/products/ProductSearch';
 import styles from './Settings.module.css';
-import { useSuperAdmin } from '../../lib/useSuperAdmin';
+import { useMayDelete } from '../../lib/useMayDelete';
 
 // The standing sets of lines a new proposal starts from. Admin only — these
 // carry cost rates, same as the proposal editor itself.
@@ -48,7 +48,7 @@ const toPayload = f => ({
 });
 
 function TemplateCard({ template, onSaved, onDeleted, onMadeDefault }) {
-  const superAdmin = useSuperAdmin();
+  const canDeleteItems = useMayDelete();
   const [f, setF] = useState(() => toForm(template));
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -186,7 +186,7 @@ function TemplateCard({ template, onSaved, onDeleted, onMadeDefault }) {
           <button className={styles.btnSmall} onClick={() => addRow('products')}>+ Add Product</button>
 
           <div className={styles.tplActions}>
-            {superAdmin && <button className={styles.btnDanger} onClick={handleDelete}>Delete Template</button>}
+            {canDeleteItems && <button className={styles.btnDanger} onClick={handleDelete}>Delete Template</button>}
             <button className={styles.btnPrimary} onClick={() => save()} disabled={saving || !dirty}>
               {saving ? 'Saving…' : dirty ? 'Save Template' : 'Saved'}
             </button>

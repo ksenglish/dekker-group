@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const c = require('../controllers/quoteController');
-const { authenticate, requireRole, requireSuperAdmin } = require('../middleware/auth');
+const { authenticate, requireRole, requireDeleter } = require('../middleware/auth');
 
 // Public routes — no auth required
 router.get('/public/:token', c.publicGet);
@@ -24,7 +24,7 @@ router.post('/:id/reset-to-draft', c.resetToDraft);
 router.post('/:id/job', c.attachJob);
 router.delete('/:id/job', c.detachJob);
 router.post('/:id/copy', c.copyQuote);
-router.delete('/:id', requireSuperAdmin, c.remove);
+router.delete('/:id', requireDeleter, c.remove);
 router.post('/:id/convert', c.convertToInvoice);
 router.get('/:id/pdf', c.downloadPdf);
 router.get('/:id/email-preview', c.emailPreview);
