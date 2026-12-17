@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { isAdmin as isAdminRole, isSuperAdmin } from '../../lib/permissions';
@@ -655,6 +656,11 @@ export default function TimesheetsPage() {
             {listView ? '⊞ Grid View' : '☰ List View'}
           </button>
           <button className={styles.btnSecondary} onClick={() => exportCsv(shownEntries, weekFrom, addDays(weekFrom, 6))}>⬇ Export CSV</button>
+          {(isAdmin || user.role === 'office') && (
+            <Link to={`/timesheets/payroll?week=${weekFrom}`} className={styles.btnSecondary} style={{ textDecoration: 'none' }}>
+              Payroll / Smartly
+            </Link>
+          )}
           <button className={styles.btnPrimary} onClick={() => setModal({})}>+ Log Time</button>
         </div>
       </div>
