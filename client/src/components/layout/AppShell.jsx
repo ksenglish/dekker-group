@@ -37,6 +37,7 @@ import ForecastPage from '../../pages/reports/ForecastPage';
 import MarketingPage from '../../pages/reports/MarketingPage';
 import PriceChangesPage from '../../pages/reports/PriceChangesPage';
 import FuelPage from '../../pages/reports/FuelPage';
+import PayrollPage from '../../pages/timesheets/PayrollPage';
 import SpendPage from '../../pages/reports/SpendPage';
 import ClaudiaPage from '../../pages/reports/ClaudiaPage';
 import AdminPage from '../../pages/admin/AdminPage';
@@ -330,6 +331,7 @@ export default function AppShell() {
           <Route path="/users" element={<UsersPage />} />
           <Route path="/map" element={<MapPage />} />
           <Route path="/timesheets" element={<TimesheetsPage />} />
+          <Route path="/timesheets/payroll" element={<PayrollPage />} />
           {/* Every report, and Operating Costs with them.
               Stock is the exception and is deliberately left open: it sits
               under /reports by address only. It is where a barcode gets

@@ -142,6 +142,7 @@ app.use('/api/forms', require('./routes/forms'));
 app.use('/api/search', require('./routes/search'));
 app.use('/api/assistant', require('./routes/assistant'));
 app.use('/api/claudia', require('./routes/claudia'));
+app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/spend', require('./routes/spend'));
 
 // Reports memory as well as the database. A health check that only says
