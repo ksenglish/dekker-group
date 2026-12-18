@@ -17,6 +17,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const pool = require('../../db/pool');
 const tools = require('./tools');
+const notes = require('./notes');
 
 const MODELS = {
   simple: 'claude-haiku-5-5',
@@ -44,9 +45,16 @@ Context:
 
 How to work:
 - Look things up rather than guessing. If a job number is not given, find the job with search_app from the customer's name or address.
-- Do what was asked, and nothing else. Don't add notes or change anything that was not asked for.
+- Do what was asked, and nothing else. Don't add job notes or change anything that was not asked for. The one exception is your own notes page: when someone tells you how they want something done from now on, or corrects you, update it with update_notes and say so in your reply.
 - If the request is unclear, or more than one job or person could be meant, don't guess: ask in your reply, and say what you found.
 - Your reply is posted on the job (if there is one) and on the asker's To-Do List. Write it for them: plain NZ English, a few lines at most, saying what you did or found. No headings, no markdown tables.`;
+
+// Her notes go after the fixed instructions, so a change to them leaves the
+// cached start of the prompt as it was.
+function withNotes(system, page) {
+  return system + `\n\nYour notes (lasting rules and preferences the team has taught you; you keep them with update_notes):\n` +
+    (page ? `<notes>\n${page}\n</notes>\nFollow them where they apply, but never above the rules above or a tool's answer about permissions.` : '(none yet)');
+}
 
 const HAIKU_NOTE = `\n\nYou handle the simple requests. If a request needs anything your tools can't do, or several steps of judgement, or you are not sure, call hand_up straight away rather than doing part of it.`;
 
@@ -183,15 +191,16 @@ async function callModel(tier, params) {
 
 // ── The agent loop ───────────────────────────────────────────────────────────
 
-async function runAgent({ tier, prompt, asker, claudia, totals, actions }) {
+async function runAgent({ tier, prompt, asker, claudia, totals, actions, requestId }) {
   const model = MODELS[tier];
+  const system = withNotes(tier === 'simple' ? SYSTEM + HAIKU_NOTE : SYSTEM, await notes.forPrompt());
   const messages = [{ role: 'user', content: prompt }];
 
   for (let round = 0; round <= MAX_ROUNDS; round++) {
     const message = await callModel(tier, {
       model,
       max_tokens: 16000,
-      system: tier === 'simple' ? SYSTEM + HAIKU_NOTE : SYSTEM,
+      system,
       tools: tools.toolsFor(tier),
       thinking: { type: 'adaptive' },
       output_config: { effort: tier === 'simple' ? 'low' : 'medium' },
@@ -220,7 +229,7 @@ async function runAgent({ tier, prompt, asker, claudia, totals, actions }) {
     for (const b of calls) {
       let out;
       try {
-        out = await tools.run(b.name, b.input || {}, { asker, claudia });
+        out = await tools.run(b.name, b.input || {}, { asker, claudia, requestId });
       } catch (err) {
         console.error('[claudia] tool failed', b.name, err.message);
         out = { content: 'That failed on the server.', is_error: true };
@@ -366,11 +375,11 @@ async function work(request, claudia) {
 
     let tier = routed.tier;
     let handedUp = false;
-    let result = await runAgent({ tier, prompt, asker, claudia: me, totals, actions });
+    let result = await runAgent({ tier, prompt, asker, claudia: me, totals, actions, requestId: request.id });
     if (result.handUp !== undefined) {
       tier = 'standard';
       handedUp = true;
-      result = await runAgent({ tier, prompt, asker, claudia: me, totals, actions });
+      result = await runAgent({ tier, prompt, asker, claudia: me, totals, actions, requestId: request.id });
     }
 
     await deliver(request, claudia, result.reply);
