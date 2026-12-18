@@ -75,9 +75,11 @@ export default function InvoiceDetail() {
 
   async function handleDownload() {
     const res = await api.get(`/invoices/${id}/pdf`, { responseType: 'blob' });
+    const name = /filename="([^"]+)"/.exec(res.headers?.['content-disposition'] || '')?.[1] || `invoice-${id.slice(0,8)}.pdf`;
     const url = URL.createObjectURL(res.data);
-    const a = document.createElement('a'); a.href = url; a.download = `invoice-${id.slice(0,8)}.pdf`; a.click();
-    URL.revokeObjectURL(url);
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function handleEmail() {
@@ -217,7 +219,14 @@ export default function InvoiceDetail() {
           </div>
 
           <div className={styles.card}>
-            <div className={styles.cardHeader}><h2>Line Items</h2></div>
+            <div className={styles.cardHeader}>
+              <h2>Line Items</h2>
+              <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+                {invoice.lines_frozen
+                  ? 'As sent to the customer'
+                  : <>From the job's line items until it's sent{invoice.job_id && <> · <Link to={`/jobs/${invoice.job_id}`}>edit on the job</Link></>}</>}
+              </span>
+            </div>
             <div className={styles.lineHeader}>
               <span>Description</span><span>Qty</span><span>Unit Price</span><span>Line Total</span>
             </div>

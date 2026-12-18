@@ -220,6 +220,12 @@ function renderDescriptionHtml(doc, html, x, y, width, ensureSpace, options = {}
 
 const LOGO_SIZES = { small: 36, medium: 58, large: 78 };
 
+// Plain text as the rich-text paragraphs the quote layout prints.
+function plainToHtml(text) {
+  const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(text).split(/\r?\n/).map(l => `<p>${esc(l)}</p>`).join('');
+}
+
 const STATUS_COLOURS = {
   draft: '#6b7280', approved: '#7c3aed', sent: '#0891b2', accepted: '#16a34a', declined: '#dc2626',
   cancelled: '#6b7280', paid: '#16a34a', overdue: '#dc2626',
@@ -232,7 +238,7 @@ const STATUS_COLOURS = {
 // photoPages are site photographs — [{ buffer, caption }] — laid two to a row
 // on pages of their own after the document body. Used by the service report to
 // carry the crew's post-install photos to the customer.
-async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, subtotal, gst, total, status, dueDate, expiresAt, notes, terms, paymentTerms, issuedAt, theme = {}, appendixImages = [], appendixPdfs = [], photoPages = [], photoPagesTitle = 'Photos', partyLabel = 'BILL TO' }) {
+async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, subtotal, gst, total, status, dueDate, expiresAt, notes, terms, paymentTerms, issuedAt, theme = {}, appendixImages = [], appendixPdfs = [], photoPages = [], photoPagesTitle = 'Photos', partyLabel = 'BILL TO', amountPaid = 0 }) {
   const t = { ...DEFAULT_THEME, ...theme };
   t.companyName = stripDiacritics(t.companyName);
   t.contactDetails = stripDiacritics(t.contactDetails);
@@ -245,6 +251,16 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
   // terms page, no internal status badge. Only the heading differs, and that
   // comes straight from `type`.
   const isQuote = type === 'Quote' || type === 'Estimate';
+  // A customer's invoice is laid out the way a quote is, so the two look like
+  // they came from the same business: same detail columns, same table, same
+  // totals, payment terms, and Terms & Conditions on their own last page.
+  // The other documents that share this builder (the service report, a
+  // buyer created invoice) keep the older single-column layout below.
+  const isInvoice = type === 'Invoice';
+  const quoteLayout = isQuote || isInvoice;
+  // Invoice notes are typed in a plain box; the quote layout prints rich
+  // text, so plain lines are turned into paragraphs of it first.
+  if (isInvoice && notes && !isHtml(notes)) notes = plainToHtml(notes);
 
   // Sanitize every free-text field once, up front, rather than at each call
   // site — covers customer/job data (often sourced from geocoded addresses)
@@ -370,9 +386,15 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
     const numText = `#${number}`;
     doc.fontSize(11).font('Helvetica-Bold').fillColor(TEXT).text(numText, 50, docY + 34);
 
-    // Status badge — internal-status noise a customer doesn't need to see,
-    // so it's only shown on invoices, not customer-facing quotes.
-    if (!isQuote) {
+    // Status badge — internal-status noise a customer doesn't need to see
+    // on a quote or an invoice ("draft", "sent"). The one status worth
+    // printing on an invoice is that it has been paid.
+    if (isInvoice && status === 'paid') {
+      const badgeX = 50 + doc.widthOfString(numText) + 10;
+      doc.roundedRect(badgeX, docY + 30, 50, 18, 4).fill('#16a34a');
+      doc.fontSize(9).font('Helvetica-Bold').fillColor('white')
+        .text('PAID', badgeX + 4, docY + 34, { width: 42, align: 'center' });
+    } else if (!quoteLayout) {
       const statusColour = STATUS_COLOURS[status] || '#6b7280';
       const badgeX = 50 + doc.widthOfString(numText) + 10;
       doc.roundedRect(badgeX, docY + 30, 62, 18, 4).fill(statusColour);
@@ -380,9 +402,9 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
         .text(status.toUpperCase(), badgeX + 4, docY + 34, { width: 54, align: 'center' });
     }
 
-    if (isQuote) {
+    if (quoteLayout) {
       // ══════════════════════════════════════════════════════════
-      // Quote layout — Tradify-style 3-column detail block, notes
+      // Quote (and customer invoice) layout — Tradify-style 3-column detail block, notes
       // above the line items, drawing + terms near the end.
       // ══════════════════════════════════════════════════════════
 
@@ -418,7 +440,13 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
       c3y += 12;
       doc.fontSize(9).font('Helvetica-Bold').fillColor(TEXT).text(formatDate(issuedAt || new Date()), col3X, c3y, { width: colW });
       c3y += 16;
-      if (expiresAt) {
+      if (isInvoice && dueDate) {
+        doc.fontSize(8).font('Helvetica-Bold').fillColor(TEXT).text('Due Date', col3X, c3y, { width: colW });
+        c3y += 12;
+        doc.fontSize(9).font('Helvetica-Bold').fillColor(BRAND).text(formatDate(dueDate), col3X, c3y, { width: colW });
+        c3y += 16;
+      }
+      if (!isInvoice && expiresAt) {
         doc.fontSize(8).font('Helvetica-Bold').fillColor(TEXT).text('Expiry Date', col3X, c3y, { width: colW });
         c3y += 12;
         doc.fontSize(9).font('Helvetica-Bold').fillColor(TEXT).text(formatDate(expiresAt), col3X, c3y, { width: colW });
@@ -496,6 +524,18 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
       doc.text(formatNZD(total),    totX, y + 40, { width: W - totX + 50, align: 'right' });
       y += 70;
 
+      // Part paid: what has come in, and what is still owed.
+      const paid = Math.max(0, Math.round(Number(amountPaid) || 0));
+      if (isInvoice && paid > 0) {
+        y = ensureSpace(y - 10, 44);
+        doc.font('Helvetica').fontSize(9).fillColor(TEXT);
+        doc.text('Paid', totX, y);
+        doc.text(`-${formatNZD(paid)}`, totX, y, { width: W - totX + 50, align: 'right' });
+        doc.font('Helvetica-Bold').fontSize(11).fillColor(TEXT).text('Balance Due', totX, y + 18);
+        doc.fillColor(BRAND).text(formatNZD(Math.max(0, total - paid)), totX, y + 18, { width: W - totX + 50, align: 'right' });
+        y += 50;
+      }
+
       // ── Payment Terms — same spot Terms & Conditions used to occupy,
       // before the drawing. Terms & Conditions itself now lives at the very
       // end of the document, after the brochures (see below). ───────────
@@ -505,6 +545,20 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
         doc.fontSize(8).font('Helvetica-Bold').fillColor(TEXT).text('PAYMENT TERMS', 50, y);
         doc.fontSize(9).font('Helvetica').fillColor(TEXT).text(paymentTerms, 50, y + 14, { width: W });
         y += 14 + ptH + 20;
+      }
+
+      // The theme's footer lines (often bank details or a thank-you), on an
+      // invoice printed under the payment terms rather than pinned to the
+      // bottom of the page, where they used to spill onto pages of their own.
+      if (isInvoice) {
+        const footer = [t.footerLine1, t.footerLine2].map(l => stripDiacritics(l || '').trim()).filter(Boolean);
+        if (footer.length) {
+          y = ensureSpace(y, footer.length * 12 + 10);
+          doc.rect(50, y, W, 1).fill(LIGHT_GREY);
+          doc.fontSize(8).font('Helvetica').fillColor(MID_GREY);
+          footer.forEach((line, i) => doc.text(line, 50, y + 8 + i * 12, { width: W, align: 'center' }));
+          y += footer.length * 12 + 16;
+        }
       }
 
       // ── Drawing(s) — each on its own full page, titled "Proposal" ──
@@ -524,7 +578,7 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
       }
     } else {
       // ══════════════════════════════════════════════════════════
-      // Invoice layout — unchanged from before.
+      // Service report and buyer created invoice layout.
       // ══════════════════════════════════════════════════════════
 
       // ── Dates block (right) ──────────────────────────────────────
@@ -645,11 +699,17 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
       }
 
       // ── Footer ───────────────────────────────────────────────────
+      // Drawn inside the bottom margin, which pdfkit takes as running off the
+      // page: each line used to start a page of its own. The margin is let
+      // down for the two lines and put back.
       const footY = doc.page.height - 60;
       doc.rect(50, footY, W, 1).fill(LIGHT_GREY);
+      const bottomMargin = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0;
       doc.fontSize(8).font('Helvetica').fillColor(MID_GREY)
-        .text(t.footerLine1, 50, footY + 8,  { width: W, align: 'center' })
-        .text(t.footerLine2, 50, footY + 20, { width: W, align: 'center' });
+        .text(t.footerLine1 || '', 50, footY + 8,  { width: W, align: 'center', lineBreak: false })
+        .text(t.footerLine2 || '', 50, footY + 20, { width: W, align: 'center', lineBreak: false });
+      doc.page.margins.bottom = bottomMargin;
     }
 
     // ── Photos ───────────────────────────────────────────────────────────
@@ -695,7 +755,7 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
   // ── Appendix (pdf-lib merge): product brochures, then — for quotes —
   // Terms & Conditions as the very last page(s) of the document. ─────
   const brochureUrls = (items || []).filter(i => i.brochure_base64).map(i => i.brochure_base64);
-  const needsTermsPage = isQuote && !!terms;
+  const needsTermsPage = quoteLayout && !!terms;
   const attachedPdfs = (appendixPdfs || []).filter(Boolean);
   if (!brochureUrls.length && !needsTermsPage && !attachedPdfs.length) return mainBuf;
 
