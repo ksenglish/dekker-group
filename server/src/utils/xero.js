@@ -24,15 +24,17 @@ async function getXeroConnection() {
   return rows[0]?.value || null;
 }
 
-async function saveXeroConnection(partial) {
-  const current = (await getXeroConnection()) || {};
-  const updated = { ...current, ...partial };
-  await pool.query(
-    `INSERT INTO settings (key, value, updated_at) VALUES ('xero_connection', $1, NOW())
-     ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=NOW()`,
-    [JSON.stringify(updated)]
+// Merged in the database, in one statement, rather than read here and
+// written back: saving the default account code while a token refresh is
+// under way must not put the old, now dead, refresh token back.
+async function saveXeroConnection(partial, db = pool) {
+  const { rows: [row] } = await db.query(
+    `INSERT INTO settings (key, value, updated_at) VALUES ('xero_connection', $1::jsonb, NOW())
+     ON CONFLICT (key) DO UPDATE SET value = settings.value || EXCLUDED.value, updated_at = NOW()
+     RETURNING value`,
+    [JSON.stringify(partial)]
   );
-  return updated;
+  return row.value;
 }
 
 async function clearXeroConnection() {
@@ -75,12 +77,69 @@ async function completeConnection(callbackUrl, expectedState, connectedBy) {
   });
 }
 
+// Xero's refresh token works once: refreshing hands back a new one and the
+// old one is dead. Two refreshes at the same moment (two pushes, a push and a
+// webhook) would each spend the same token, and the loser would leave the app
+// holding a dead one: the connection silently gone until somebody reconnects.
+// So a refresh happens one at a time, in this process (a shared promise) and
+// across processes (a database lock), and whoever gets the lock second finds
+// the fresh token already saved and uses that.
+let refreshing = null;
+
+async function refreshTokens() {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query(`SELECT pg_advisory_xact_lock(hashtext('xero_token_refresh'))`);
+    const { rows: [row] } = await db.query(`SELECT value FROM settings WHERE key='xero_connection'`);
+    const conn = row?.value;
+    if (!conn) throw new Error('Xero is not connected');
+    if (conn.expiresAt && conn.expiresAt >= Date.now() + REFRESH_MARGIN_MS) {
+      await db.query('COMMIT');
+      return conn; // refreshed by somebody else while this waited
+    }
+    const client = new XeroClient(baseConfig());
+    await client.initialize();
+    client.setTokenSet({
+      access_token: conn.accessToken,
+      refresh_token: conn.refreshToken,
+      expires_at: Math.floor((conn.expiresAt || 0) / 1000),
+    });
+    let refreshed;
+    try {
+      refreshed = await client.refreshToken();
+    } catch (err) {
+      const message = String(err?.message || err);
+      throw new Error(/invalid_grant/i.test(message)
+        ? 'The Xero connection has expired. Reconnect Xero in Settings → Integrations.'
+        : `Could not refresh the Xero connection: ${message}`, { cause: err });
+    }
+    const updated = await saveXeroConnection({
+      accessToken: refreshed.access_token,
+      refreshToken: refreshed.refresh_token,
+      expiresAt: Date.now() + refreshed.expires_in * 1000,
+    }, db);
+    await db.query('COMMIT');
+    return updated;
+  } catch (err) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    db.release();
+  }
+}
+
 // Returns { client, tenantId } with a guaranteed-fresh access token,
 // refreshing (and persisting the rotated refresh_token) first if needed.
 // Every Xero API call in this app must go through this helper.
 async function getAuthenticatedClient() {
-  const conn = await getXeroConnection();
+  let conn = await getXeroConnection();
   if (!conn) throw new Error('Xero is not connected');
+
+  if (!conn.expiresAt || conn.expiresAt < Date.now() + REFRESH_MARGIN_MS) {
+    if (!refreshing) refreshing = refreshTokens().finally(() => { refreshing = null; });
+    conn = await refreshing;
+  }
 
   const client = new XeroClient(baseConfig());
   await client.initialize();
@@ -89,17 +148,20 @@ async function getAuthenticatedClient() {
     refresh_token: conn.refreshToken,
     expires_at: Math.floor(conn.expiresAt / 1000),
   });
-
-  if (!conn.expiresAt || conn.expiresAt < Date.now() + REFRESH_MARGIN_MS) {
-    const refreshed = await client.refreshToken();
-    await saveXeroConnection({
-      accessToken: refreshed.access_token,
-      refreshToken: refreshed.refresh_token,
-      expiresAt: Date.now() + refreshed.expires_in * 1000,
-    });
-  }
-
   return { client, tenantId: conn.tenantId };
+}
+
+// A date from the Xero SDK as YYYY-MM-DD. The SDK turns Xero's "/Date(…)/"
+// strings into Date objects on the way in, but not every field and not every
+// version, so all three shapes are accepted here.
+function xeroDate(value) {
+  if (!value) return null;
+  if (value instanceof Date) return isNaN(value) ? null : value.toISOString().slice(0, 10);
+  const text = String(value);
+  const ms = /\/Date\((-?\d+)/.exec(text);
+  if (ms) return new Date(Number(ms[1])).toISOString().slice(0, 10);
+  const d = new Date(text);
+  return isNaN(d) ? null : d.toISOString().slice(0, 10);
 }
 
 async function createOrUpdateInvoice(invoiceBody, existingXeroInvoiceId) {
@@ -181,7 +243,7 @@ async function revokeConnection() {
 module.exports = {
   getXeroConnection, saveXeroConnection, clearXeroConnection,
   buildAuthorizeUrl, completeConnection, getAuthenticatedClient,
-  createOrUpdateInvoice, getInvoice,
+  createOrUpdateInvoice, getInvoice, xeroDate,
   findOrCreateContact, getContact,
   listAccounts, listTaxRates,
   revokeConnection,
