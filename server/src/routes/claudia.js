@@ -56,4 +56,16 @@ router.get('/requests', async (req, res) => {
   }
 });
 
+// Her notes page as she reads it now, and the changes she has made to it.
+router.get('/notes', async (req, res) => {
+  try {
+    const notes = require('../services/claudia/notes');
+    const [current, history] = await Promise.all([notes.get(), notes.history()]);
+    res.json({ ...current, limit: notes.LIMIT, history });
+  } catch (err) {
+    console.error('[claudia] notes failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 module.exports = router;

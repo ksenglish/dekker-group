@@ -30,6 +30,8 @@ export default function ClaudiaPage() {
   const [filter, setFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notes, setNotes] = useState(null);
+  const [showChanges, setShowChanges] = useState(false);
 
   const load = useCallback(async before => {
     setLoading(true); setError('');
@@ -45,6 +47,7 @@ export default function ClaudiaPage() {
   useEffect(() => {
     load();
     api.get('/claudia/status').then(r => setStatus(r.data)).catch(() => {});
+    api.get('/claudia/notes').then(r => setNotes(r.data)).catch(() => {});
   }, [load]);
 
   const shown = items.filter(r => (
@@ -95,6 +98,42 @@ export default function ClaudiaPage() {
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {notes && (
+        <div className={styles.card} style={{ marginBottom: 16 }}>
+          <div className={own.notes}>
+            <div className={own.notesHead}>
+              <div className={own.label}>Claudia's notes</div>
+              <div className={own.meta}>
+                {notes.updated_at && notes.content ? `Last changed ${when(notes.updated_at)} · ` : ''}
+                {notes.content.length.toLocaleString()} of {notes.limit.toLocaleString()} characters
+              </div>
+            </div>
+            <div className={own.meta} style={{ marginBottom: 8 }}>
+              What the team has taught her. She writes these herself and reads them every time she's asked something.
+            </div>
+            {notes.content
+              ? <div className={own.text}>{notes.content}</div>
+              : <div className={own.meta}>Nothing yet. Tell her how you'd like something done from now on, and she'll note it here.</div>}
+            {notes.history.length > 0 && (
+              <button className={own.notesToggle} onClick={() => setShowChanges(v => !v)} aria-expanded={showChanges}>
+                {showChanges ? 'Hide changes' : `Show changes (${notes.history.length})`}
+              </button>
+            )}
+            {showChanges && (
+              <ul className={own.changes}>
+                {notes.history.map(h => (
+                  <li key={h.id}>
+                    <span className={own.when}>{when(h.changed_at)}</span>
+                    {' '}{h.reason || 'Rewrote her notes'}
+                    {h.asked_by_name ? <span className={own.meta}> · asked by {h.asked_by_name}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
 
