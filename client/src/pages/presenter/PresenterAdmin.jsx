@@ -12,6 +12,7 @@ import { compressImage } from '../../lib/image';
 import RichTextEditor from '../../components/RichTextEditor';
 import { htmlToText } from '../../lib/richText';
 import PalingFenceSetup from './PalingFenceSetup';
+import HeatpumpInstallSetup from './HeatpumpInstallSetup';
 import styles from './PresenterAdmin.module.css';
 
 const CALC_TYPES = [
@@ -28,6 +29,7 @@ const CALC_TYPES = [
   { value: 'urban_fence',  label: 'Urban Group Fence (panels, posts, corners)' },
   { value: 'paling_fence_takeoff', label: 'Timber Paling Fence (drawn take-off)' },
   { value: 'paling_fence_guided', label: 'Timber Paling Fence (guided, one question a screen)' },
+  { value: 'heatpump_guided', label: 'Heat Pump Install (guided, one question a screen)' },
 ];
 
 function ImgUpload({ value, onChange, label = '📷 Upload Image', maxMb = 3 }) {
@@ -703,6 +705,7 @@ export default function PresenterAdmin() {
           a page and a half of scrolling away and might as well not have been
           there. Closed until it is wanted: it is set up once and then left. */}
       <PalingFenceSetup />
+      <HeatpumpInstallSetup />
 
       <div className={styles.layout3}>
 

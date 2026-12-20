@@ -1,0 +1,59 @@
+/* The heat pump calculator's own bits. The result card is the shared one in
+   components/calc, and the question chrome is StepFlow's. */
+.page { position: relative; height: 100%; }
+.loading { padding: 40px; color: #64748b; }
+
+/* ── The room ───────────────────────────────────────────────────────────── */
+.roomBlock { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.sideRow { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.sideRow label { display: flex; align-items: center; gap: 7px; font-size: 15px; color: #334155; }
+.sideRow label span { min-width: 54px; color: #64748b; font-size: 13.5px; }
+.sideRow input, .areaRow input {
+  width: 110px; padding: 12px 13px; font-size: 17px;
+  border: 1.5px solid #cbd5e1; border-radius: 10px; color: #0f172a;
+}
+.sideRow input:focus, .areaRow input:focus { outline: none; border-color: #16a34a; }
+.sideRow em, .areaRow em { font-style: normal; color: #64748b; font-size: 14.5px; }
+.times { padding-bottom: 12px; color: #94a3b8; font-size: 18px; }
+.orType { margin: 2px 0 0; font-size: 13.5px; color: #94a3b8; }
+.areaRow { display: flex; align-items: center; gap: 8px; }
+.go {
+  padding: 13px 24px; font-size: 15.5px; font-weight: 650;
+  color: #fff; background: #16a34a; border: none; border-radius: 11px; cursor: pointer;
+}
+.go:hover { background: #15803d; }
+
+/* ── Which unit ─────────────────────────────────────────────────────────── */
+.unitList {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px; width: 100%;
+}
+.unitCard, .unitCardOn {
+  display: flex; flex-direction: column; gap: 3px; align-items: flex-start;
+  padding: 14px 16px; text-align: left; cursor: pointer;
+  background: #fff; border: 1.5px solid #cbd5e1; border-radius: 12px;
+}
+.unitCard:hover { border-color: #94a3b8; }
+.unitCardOn {
+  border-color: #16a34a; border-width: 2px;
+  background: #f0fdf4;
+}
+.unitName { font-size: 15.5px; font-weight: 650; color: #0f172a; }
+.unitModel { font-size: 12.5px; color: #94a3b8; font-variant-numeric: tabular-nums; }
+.unitKw { font-size: 14px; color: #334155; font-weight: 600; }
+.unitPrice { font-size: 13.5px; color: #64748b; }
+
+.unitNone { font-size: 15px; color: #92400e; max-width: 54ch; }
+.unitNone p { margin: 0 0 8px; }
+.alts { color: #64748b; font-size: 14px; }
+
+@media (max-width: 480px) {
+  /* Stacked, the two sides line up under each other and the × between them
+     has nothing left to multiply — left in, it reads as a stray symbol on
+     the end of the first row. */
+  .sideRow { flex-direction: column; align-items: stretch; gap: 10px; }
+  .sideRow label { width: 100%; }
+  .sideRow input { flex: 1; width: auto; }
+  .times { display: none; }
+  .areaRow input { width: 120px; }
+}

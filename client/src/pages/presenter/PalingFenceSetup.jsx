@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import api from '../../lib/api';
 import { readSpec, DEFAULT_SPEC } from './palingFence';
+import ProductPick from '../../components/calc/ProductPick';
 import styles from './PalingFenceSetup.module.css';
 
 // How we build a paling fence, written down where it can be changed.
@@ -13,76 +14,6 @@ import styles from './PalingFenceSetup.module.css';
 // All of it changes. A supplier swaps a paling, concrete goes up, somebody
 // decides a 1500 fence gets three rails. None of that should need anybody to
 // touch the app, which is the whole reason this page exists.
-
-// Finding a Price List item without scrolling the Price List. The same
-// search-as-you-type as the rest of this page.
-function ProductPick({ value, products, onChange, placeholder }) {
-  const [search, setSearch] = useState('');
-  const [open, setOpen] = useState(false);
-  const box = useRef(null);
-  const picked = products.find(p => p.id === value) || null;
-
-  useEffect(() => {
-    const away = e => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
-    document.addEventListener('mousedown', away);
-    return () => document.removeEventListener('mousedown', away);
-  }, []);
-
-  const matches = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return [];
-    return products.filter(p => p.name.toLowerCase().includes(q)
-      || (p.sku || '').toLowerCase().includes(q)).slice(0, 12);
-  }, [search, products]);
-
-  if (picked && !open) {
-    return (
-      <div className={styles.picked}>
-        <span className={styles.pickedName} title={picked.name}>{picked.name}</span>
-        <span className={styles.pickedPrice}>
-          {picked.unit_price ? `$${(picked.unit_price / 100).toFixed(2)}` : 'no price'}
-        </span>
-        <button type="button" onClick={() => { setSearch(''); setOpen(true); }}>Change</button>
-        <button type="button" onClick={() => onChange(null)}>✕</button>
-      </div>
-    );
-  }
-
-  return (
-    <div className={styles.pickBox} ref={box}>
-      <input
-        value={search}
-        autoFocus={open}
-        onChange={e => { setSearch(e.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)}
-        placeholder={placeholder}
-        autoComplete="off"
-      />
-      {open && matches.length > 0 && (
-        <div className={styles.pickList}>
-          {matches.map(p => (
-            <button type="button" key={p.id} className={styles.pickOption}
-              onMouseDown={() => { onChange(p.id); setOpen(false); setSearch(''); }}>
-              <span>{p.name}</span>
-              <em>
-                {p.unit_price ? `$${(p.unit_price / 100).toFixed(2)}` : 'no price'}
-                {p.unit && p.unit !== 'each' ? ` per ${p.unit}` : ''}
-              </em>
-            </button>
-          ))}
-        </div>
-      )}
-      {open && search.trim() && matches.length === 0 && (
-        <div className={styles.pickList}>
-          <p className={styles.pickNone}>
-            Nothing on the Price List matches that. Add it under Price List first, then come
-            back and pick it here.
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function PalingFenceSetup() {
   const [spec, setSpec] = useState(() => readSpec(null));

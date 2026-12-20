@@ -540,6 +540,50 @@ router.put('/paling-fence', authenticate, requireRole('admin', 'office'), async 
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// ── What goes on a heat pump install ────────────────────────────────────────
+//
+// Same arrangement as the fence: the parts, how many of each, which Price List
+// item they are and what the mounting options add. The calculator reads it;
+// nothing about how we install is written into the calculator itself.
+router.get('/heatpump-install', authenticate, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT value FROM settings WHERE key = 'heatpump_install_spec'`);
+    res.json(rows[0]?.value || {});
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/heatpump-install', authenticate, requireRole('admin', 'office'), async (req, res) => {
+  const spec = req.body;
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    return res.status(400).json({ error: 'Send the whole specification' });
+  }
+  // The numbers that would make a take-off nonsense rather than merely
+  // unusual. Trunking that comes in no length is an infinite number of
+  // lengths, and a run of no metres buys no pipe.
+  const r = spec.rules || {};
+  const positive = (v, name) => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return `${name} has to be a number above zero`;
+    return null;
+  };
+  const complaint = positive(r.minPipeMetres, 'The least pipe an install takes')
+    || positive(r.minCableMetres, 'The least cable an install takes')
+    || positive(r.trunkingLengthM, 'The length trunking comes in');
+  if (complaint) return res.status(400).json({ error: complaint });
+  if (!Array.isArray(spec.mounts) || !spec.mounts.length) {
+    return res.status(400).json({ error: 'Keep at least one thing to install the outdoor unit on' });
+  }
+  try {
+    await pool.query(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('heatpump_install_spec', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+      [JSON.stringify(spec)]
+    );
+    res.json(spec);
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
 router.get('/timesheet-grace', authenticate, async (req, res) => {
   try {
     const { rows } = await pool.query(

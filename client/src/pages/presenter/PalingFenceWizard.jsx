@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import api from '../../lib/api';
 import RunPlanner, { segmentsOf } from '../../components/plan/RunPlanner';
 import StepFlow, { visibleSteps, reachedThrough } from '../../components/calc/StepFlow';
+import CalcResult from '../../components/calc/CalcResult';
 import { quoteFromBom, kitFromBom, describeBom } from '../../components/calc/bomToQuote';
 import { takeOff, priceUp, readSpec } from './palingFence';
 import { FenceGlyph, MeasureGlyph } from './palingArt';
@@ -220,13 +221,30 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
     } finally { setBusy(''); }
   }
 
+  // What was answered, in the fence's own words. The card that shows it is
+  // shared with the other calculators; what goes in it is this one's business.
+  const readBack = plan ? [
+    { label: 'Fence', value: `${plan.fenceMetres}m over ${plan.runCount} run${plan.runCount === 1 ? '' : 's'}` },
+    { label: 'Posts', value: `${plan.posts} at ${plan.postLengthMm}mm, ${plan.concreteBags} bags` },
+    { label: 'Bays', value: `${plan.bays}, widest ${(plan.widestBayMm / 1000).toFixed(2)}m` },
+    { label: 'Palings', value: `${plan.palings} at ${plan.palingCoverMm}mm cover` },
+    ...(plan.openings > 0
+      ? [{ label: 'Gateways', value: `${plan.openings} at ${(plan.openingWidthMm / 1000).toFixed(2)}m` }]
+      : []),
+  ] : [];
+
   if (loading) return <div className={styles.loading}>Loading the price list…</div>;
 
   return (
     <div className={styles.page}>
       <StepFlow steps={steps} answers={answers} onAnswer={setAnswer}>
-        <Result
-          plan={plan} total={total} labour={labour} name={name}
+        <CalcResult
+          total={total} labour={labour} readBack={readBack} name={name}
+          note={total && <>
+            Goes on as one line at ${money(total.exGst)} + GST, with each product&rsquo;s
+            Quote Description under it. The posts, palings and concrete are still there
+            to be ordered once the quote is accepted.
+          </>}
           jobId={jobId} busy={busy} err={err} made={made}
           onQuote={() => raiseQuote(true)} onProposal={() => raiseQuote(false)} onKit={saveKit}
           onPickAll={onPick && (() => {
@@ -338,102 +356,6 @@ function TypedRuns({ value, set }) {
           </button>
         )}
       </div>
-    </div>
-  );
-}
-
-/** What it comes to, and the two things worth doing with it. */
-function Result({ plan, total, labour, name, jobId, busy, err, made, onQuote, onProposal, onKit, onPickAll }) {
-  if (!plan || !total) {
-    return <p className={styles.waiting}>Answer the questions above and the price lands here.</p>;
-  }
-  return (
-    <div className={styles.result}>
-      <p className={styles.resultEyebrow}>{name}</p>
-      <h2 className={styles.resultTitle}>${money(total.incGst)}</h2>
-      <p className={styles.resultSub}>
-        including GST · ${money(total.exGst)} + GST
-      </p>
-
-      <ul className={styles.readBack}>
-        <li><span>Fence</span><strong>{plan.fenceMetres}m over {plan.runCount} run{plan.runCount === 1 ? '' : 's'}</strong></li>
-        <li><span>Posts</span><strong>{plan.posts} at {plan.postLengthMm}mm, {plan.concreteBags} bags</strong></li>
-        <li><span>Bays</span><strong>{plan.bays}, widest {(plan.widestBayMm / 1000).toFixed(2)}m</strong></li>
-        <li><span>Palings</span><strong>{plan.palings} at {plan.palingCoverMm}mm cover</strong></li>
-        {plan.openings > 0 && (
-          <li><span>Gateways</span><strong>{plan.openings} at {(plan.openingWidthMm / 1000).toFixed(2)}m</strong></li>
-        )}
-      </ul>
-
-      <table className={styles.lines}>
-        <tbody>
-          {total.lines.map(l => (
-            <tr key={l.key} className={l.product ? '' : styles.lineMissing}>
-              <td>{l.product?.name || l.label}</td>
-              <td className={styles.num}>{l.qty}</td>
-              <td className={styles.num}>{l.product ? `$${money(l.total)}` : 'nothing picked'}</td>
-            </tr>
-          ))}
-          {labour.map(l => (
-            <tr key={l.label}>
-              <td>{l.label}</td>
-              <td className={styles.num}>{l.quantity}</td>
-              <td className={styles.num}>${money(l.charge * l.quantity)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      {total.missing.length > 0 && (
-        <p className={styles.missing}>
-          Nothing is picked on the Price List for {total.missing.join(', ').toLowerCase()},
-          so the figure above is light by whatever they cost. Set them in Presenter Setup.
-        </p>
-      )}
-
-      {err && <p className={styles.err}>{err}</p>}
-      {made?.kind === 'kit' && (
-        <p className={styles.ok}>Saved to the Price List as “{made.name}”.</p>
-      )}
-      {made?.kind === 'proposal' && (
-        <p className={styles.ok}>
-          Saved to this job as a proposal. Raise it as a quote from the job&rsquo;s
-          Proposals, together with anything else being priced for the same job.
-        </p>
-      )}
-
-      <div className={styles.actions}>
-        {jobId ? (
-          made?.kind !== 'proposal' && (
-            <>
-              <button type="button" className={styles.primary} disabled={!!busy} onClick={onQuote}>
-                {busy === 'quote' ? 'Raising…' : 'Add to the job as a quote'}
-              </button>
-              {onProposal && (
-                <button type="button" className={styles.secondary} disabled={!!busy} onClick={onProposal}>
-                  {busy === 'proposal' ? 'Saving…' : 'Keep as a proposal'}
-                </button>
-              )}
-            </>
-          )
-        ) : (
-          onPickAll && (
-            <button type="button" className={styles.primary} onClick={onPickAll}>
-              Add these to the quote
-            </button>
-          )
-        )}
-        <button type="button" className={styles.secondary} disabled={!!busy} onClick={onKit}>
-          {busy === 'kit' ? 'Saving…' : 'Save as a kit on the Price List'}
-        </button>
-      </div>
-      {jobId && (
-        <p className={styles.note}>
-          Goes on as one line at ${money(total.exGst)} + GST, with each product&rsquo;s
-          Quote Description under it. The posts, palings and concrete are still there
-          to be ordered once the quote is accepted.
-        </p>
-      )}
     </div>
   );
 }
