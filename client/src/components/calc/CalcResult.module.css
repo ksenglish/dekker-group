@@ -61,3 +61,12 @@
 @media (max-width: 640px) {
   .resultTitle { font-size: 34px; }
 }
+
+/* Something the quote should carry a note about — a run past what the unit is
+   rated for, a part nobody has set up. Amber rather than red: it is a thing to
+   check, not a thing that has gone wrong. */
+.warn {
+  margin: 0; padding: 11px 14px; font-size: 14px;
+  color: #9a3412; background: #fff7ed;
+  border: 1px solid #fed7aa; border-radius: 10px;
+}

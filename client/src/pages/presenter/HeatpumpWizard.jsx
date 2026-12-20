@@ -8,7 +8,11 @@ import {
   selectionForProduct, DEFAULT_SELECTION, heatLoadKw, INSULATION, HEATPUMP_MODELS,
 } from './heatpumpSizing';
 import { takeOff, priceUp, labourLines, readSpec } from './heatpumpInstall';
-import { RoomGlyph, MountGlyph, InsulationGlyph, UnitGlyph, SpanGlyph } from './heatpumpArt';
+import ProductImage from '../../components/products/ProductImage';
+import BrochureView from '../../components/products/BrochureView';
+import {
+  RoomGlyph, MountGlyph, InsulationGlyph, UnitGlyph, SpanGlyph, DrainGlyph, CornerGlyph,
+} from './heatpumpArt';
 import styles from './HeatpumpWizard.module.css';
 
 // Quoting a single-room heat pump, one question at a time.
@@ -50,6 +54,8 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [made, setMade] = useState(null);
+  // The brochure of whichever unit somebody asked to see.
+  const [brochure, setBrochure] = useState(null);
 
   useEffect(() => {
     Promise.all([
@@ -78,6 +84,9 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
       // back the next time somebody says it is not back to back, as a number
       // nobody chose.
       if (id === 'runKind' && value === 'backToBack') delete next.pipeRun;
+      // No corners means there is no count to remember. Left behind it comes
+      // back the next time there are some, as a number nobody chose.
+      if (id === 'corners' && !value) delete next.cornerCount;
       return next;
     });
   }, []);
@@ -179,7 +188,7 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
         <UnitChoice
           size={size} overCapacity={overCapacity} seriesMaxKw={seriesMaxKw}
           alternatives={alternatives} kw={kwValue} value={value} set={set}
-          products={products}
+          products={products} onBrochure={setBrochure}
         />
       ),
     },
@@ -221,7 +230,49 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
       step: 0.5,
       placeholder: '6',
     },
+    {
+      id: 'condensate',
+      question: 'Does it need a condensate pump?',
+      hint: 'Where the drain cannot fall away on its own — an internal wall, a unit below the outlet, or a run that has to climb.',
+      kind: 'choice',
+      options: [
+        { value: false, label: 'No', sub: 'The drain falls away on its own',
+          node: <DrainGlyph pump={false} /> },
+        { value: true, label: 'Yes, a pump', sub: 'The condensate has to be lifted',
+          node: <DrainGlyph pump /> },
+      ],
+    },
+    {
+      id: 'corners',
+      question: 'Any corners in the trunking?',
+      hint: 'A bend where the trunking turns — round a corner of the house, or up under a soffit. Each one is its own fitting.',
+      kind: 'choice',
+      options: [
+        { value: false, label: 'None', sub: 'The trunking runs straight',
+          node: <CornerGlyph bends={0} /> },
+        { value: true, label: 'Yes, there are bends', sub: 'Say how many next',
+          node: <CornerGlyph bends={2} /> },
+      ],
+    },
+    {
+      id: 'cornerCount',
+      // Only where there are corners to count. A straight run is never asked
+      // and never has to answer "0".
+      when: a => a.corners === true,
+      question: 'How many bends?',
+      hint: 'Count every turn the trunking makes.',
+      kind: 'number',
+      unit: 'bends',
+      min: 1,
+      max: 20,
+      step: 1,
+      placeholder: '2',
+    },
   ], [brand, linked.brand, size, overCapacity, seriesMaxKw, alternatives, kwValue, products, spec]);
+
+  const chosenModel = useMemo(
+    () => variants.find(v => v.model === answers.unit) || null,
+    [variants, answers.unit]);
 
   // Every question that applies, answered. Until then there is no price: a
   // half-answered form has no total, and showing one for the ceiling height it
@@ -232,9 +283,6 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
   }, [steps, answers]);
 
   // ── The take-off ──────────────────────────────────────────────────────────
-  const chosenModel = useMemo(
-    () => variants.find(v => v.model === answers.unit) || null,
-    [variants, answers.unit]);
   const unitProduct = useMemo(
     () => priceProductFor(chosenModel, products),
     [chosenModel, products]);
@@ -243,8 +291,13 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
     pipeMetres: answers.runKind === 'run' ? Number(answers.pipeRun) : 0,
     mount: answers.mount,
     spec,
-    unitKw: size?.kwMax || 0,
-  })), [done, answers.runKind, answers.pipeRun, answers.mount, spec, size]);
+    // The chosen model carries the pipe size and the draw this unit takes, so
+    // the coil and the isolator on the quote are the ones it actually needs.
+    model: chosenModel,
+    condensatePump: answers.condensate === true,
+    corners: answers.corners === true ? Number(answers.cornerCount) || 0 : 0,
+  })), [done, answers.runKind, answers.pipeRun, answers.mount,
+    answers.condensate, answers.corners, answers.cornerCount, spec, chosenModel]);
 
   const total = useMemo(
     () => priceUp({ plan, spec, products, unit: unitProduct }),
@@ -300,8 +353,26 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
         ? `${plan.pipeMetres}m, back to back`
         : `${plan.pipeMetres}m`,
     },
-    { label: 'Trunking', value: `${plan.trunkingLengths} × ${plan.trunkingLengthM}m` },
+    { label: 'Pair coil', value: plan.pipeSizeLabel || 'standard' },
+    { label: 'Isolator', value: plan.isolatorLabel || 'standard' },
+    {
+      label: 'Trunking',
+      value: `${plan.trunkingLengths} × ${plan.trunkingLengthM}m${
+        plan.corners > 0 ? `, ${plan.corners} bend${plan.corners === 1 ? '' : 's'}` : ''}`,
+    },
+    ...(plan.condensatePump ? [{ label: 'Condensate', value: 'Pumped' }] : []),
   ] : [];
+
+  // What the unit's own table will not stand behind, said out loud rather than
+  // quoted quietly. Neither stops a quote: the person in front of the customer
+  // is the one who decides what to do about it.
+  const warnings = [];
+  if (plan?.overPipeLimit) {
+    warnings.push(`${chosenModel?.model} is rated to ${plan.maxPipeM}m of pipe and this run is ${plan.pipeMetres}m. Check it against the manufacturer's table before it goes out.`);
+  }
+  if (plan?.isolatorUnknown) {
+    warnings.push(`${chosenModel?.model} draws up to ${plan.maxAmps}A, which is more than any isolator set up in Presenter Setup. The standard one is on the quote instead.`);
+  }
 
   if (loading) return <div className={styles.loading}>Loading the price list…</div>;
 
@@ -310,6 +381,7 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
       <StepFlow steps={steps} answers={answers} onAnswer={setAnswer}>
         <CalcResult
           name={name} total={total} labour={labour} readBack={readBack}
+          warnings={warnings}
           jobId={jobId} busy={busy} err={err} made={made}
           onQuote={() => raiseQuote(true)} onProposal={() => raiseQuote(false)} onKit={saveKit}
           onPickAll={onPick && (() => {
@@ -319,6 +391,11 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
           })}
         />
       </StepFlow>
+
+      {brochure && (
+        <BrochureView productId={brochure.id} name={brochure.name}
+          onClose={() => setBrochure(null)} />
+      )}
     </div>
   );
 }
@@ -372,7 +449,7 @@ function RoomSize({ value, set }) {
 }
 
 /** Which unit, out of the sizes the range comes in. */
-function UnitChoice({ size, overCapacity, seriesMaxKw, alternatives, kw, value, set, products }) {
+function UnitChoice({ size, overCapacity, seriesMaxKw, alternatives, kw, value, set, products, onBrochure }) {
   const money = cents => (cents / 100).toLocaleString('en-NZ', {
     minimumFractionDigits: 2, maximumFractionDigits: 2,
   });
@@ -408,9 +485,27 @@ function UnitChoice({ size, overCapacity, seriesMaxKw, alternatives, kw, value, 
         const priced = priceProductFor(v, products);
         const on = value === v.model;
         return (
-          <button type="button" key={v.model}
+          // Not a <button>: the card carries a brochure button of its own, and
+          // a button inside a button is markup the browser takes apart.
+          <div key={v.model}
+            role="radio"
+            aria-checked={on}
+            tabIndex={0}
             className={on ? styles.unitCardOn : styles.unitCard}
-            onClick={() => set(v.model)}>
+            onClick={() => set(v.model)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); set(v.model); }
+            }}>
+            {/* The picture off the Price List. A unit with none keeps the room
+                for it, so a row of cards does not go ragged where one product
+                has no photo. */}
+            <span className={styles.unitShot}>
+              {priced?.has_image
+                ? <ProductImage productId={priced.id} size="full" alt={priced.name}
+                    className={styles.unitImg} />
+                : <span className={styles.unitNoShot} aria-hidden="true" />}
+            </span>
+
             {/* A range with colours labels them by colour; one without has
                 nothing to tell its variants apart, so the description is the
                 name and the bare model code would just repeat itself. */}
@@ -419,10 +514,22 @@ function UnitChoice({ size, overCapacity, seriesMaxKw, alternatives, kw, value, 
             </span>
             <span className={styles.unitModel}>{v.model}</span>
             <span className={styles.unitKw}>{v.kwMax.toFixed(2)} kW</span>
+            {v.pipeGasMm > 0 && (
+              <span className={styles.unitSpec}>
+                Pipe {v.pipeLiquidMm} / {v.pipeGasMm}mm{v.maxAmps > 0 ? ` · ${v.maxAmps}A` : ''}
+              </span>
+            )}
             <span className={styles.unitPrice}>
-              {priced ? `$${money(priced.unit_price)} + GST` : 'not on the Price List'}
+              {priced ? `${money(priced.unit_price)} + GST` : 'not on the Price List'}
             </span>
-          </button>
+
+            {priced?.has_brochure && onBrochure && (
+              <button type="button" className={styles.unitBrochure}
+                onClick={e => { e.stopPropagation(); onBrochure({ id: priced.id, name: priced.name }); }}>
+                Brochure
+              </button>
+            )}
+          </div>
         );
       })}
     </div>

@@ -242,3 +242,56 @@ export function SpanGlyph({ minKw, maxKw, needKw = 0, floorKw = 0, ceilKw = 1 })
     </svg>
   );
 }
+
+/** Where the condensate goes: away on its own, or lifted by a pump. */
+export function DrainGlyph({ pump = false }) {
+  const floorY = H - 14;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-hidden="true">
+      <rect x="18" y="18" width="34" height="10" rx="2.5"
+        fill={UNIT} stroke={UNIT_EDGE} strokeWidth="1.2" />
+      <line x1="6" y1={floorY} x2="114" y2={floorY} stroke={GROUND} strokeWidth="3" />
+      {pump ? (
+        <g>
+          {/* Up first, then away: the lift is the reason there is a pump. */}
+          <path d={`M 35 28 L 35 40 L 86 40 L 86 ${floorY - 4}`}
+            fill="none" stroke={COLD} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="28" y="30" width="14" height="10" rx="2" fill="#dbeafe" stroke={COLD} strokeWidth="1.3" />
+          <path d="M 35 36 l 0 -9 m -3.5 3.5 l 3.5 -3.5 l 3.5 3.5"
+            fill="none" stroke={COLD} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+      ) : (
+        // Straight down and out, which needs nothing but a fall.
+        <path d={`M 35 28 L 35 ${floorY - 20} L 92 ${floorY - 4}`}
+          fill="none" stroke={COLD} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
+  );
+}
+
+/** How many turns the trunking makes on its way to the outdoor unit. */
+export function CornerGlyph({ bends = 0 }) {
+  const floorY = H - 14;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-hidden="true">
+      <rect x="14" y="18" width="30" height="9" rx="2.5"
+        fill={UNIT} stroke={UNIT_EDGE} strokeWidth="1.2" />
+      <line x1="6" y1={floorY} x2="114" y2={floorY} stroke={GROUND} strokeWidth="3" />
+      {bends > 0 ? (
+        <g>
+          <path d={`M 29 27 L 29 44 L 72 44 L 72 ${floorY - 22}`}
+            fill="none" stroke={PIPE} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+          {/* The turns themselves, marked so they can be counted. */}
+          <circle cx="29" cy="44" r="5" fill="none" stroke={WARM} strokeWidth="2" />
+          <circle cx="72" cy="44" r="5" fill="none" stroke={WARM} strokeWidth="2" />
+        </g>
+      ) : (
+        <path d={`M 29 27 L 29 ${floorY - 22}`}
+          fill="none" stroke={PIPE} strokeWidth="4" strokeLinecap="round" />
+      )}
+      <rect x="56" y={floorY - 22} width="32" height="20" rx="2.5"
+        fill={UNIT} stroke={UNIT_EDGE} strokeWidth="1.3" />
+      <circle cx="72" cy={floorY - 12} r="6.5" fill="none" stroke={UNIT_EDGE} strokeWidth="1" />
+    </svg>
+  );
+}

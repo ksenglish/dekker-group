@@ -14,13 +14,14 @@ import styles from './CalcResult.module.css';
 //   readBack  [{ label, value }] — the answers, in the calculator's own words
 //   total     { lines, labour, missing, exGst, incGst } from its priceUp
 //   labour    the labour lines, which price separately from the materials
+//   warnings  things worth saying before it goes out, which do not stop it
 //   made      null | { kind: 'proposal' | 'kit', name } once something was
 //
 // A calculator reached from a job offers the quote and the proposal. One
 // reached from the presenter with no job offers to add the picks to whatever
 // quote is open instead.
 export default function CalcResult({
-  name, total, labour = [], readBack = [], waiting,
+  name, total, labour = [], readBack = [], warnings = [], waiting,
   jobId, busy, err, made,
   onQuote, onProposal, onKit, onPickAll,
   note,
@@ -65,6 +66,11 @@ export default function CalcResult({
           ))}
         </tbody>
       </table>
+
+      {/* Said before the money, because somebody reading a figure they are
+          happy with will not read past it. These do not stop a quote: the
+          person in front of the customer decides what to do about them. */}
+      {warnings.map(w => <p key={w} className={styles.warn}>{w}</p>)}
 
       {total.missing.length > 0 && (
         <p className={styles.missing}>

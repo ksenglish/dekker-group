@@ -574,6 +574,27 @@ router.put('/heatpump-install', authenticate, requireRole('admin', 'office'), as
   if (!Array.isArray(spec.mounts) || !spec.mounts.length) {
     return res.status(400).json({ error: 'Keep at least one thing to install the outdoor unit on' });
   }
+  // An isolator that covers no amps would be chosen for every unit, because
+  // the smallest one that covers the draw is the one quoted.
+  for (const iso of Array.isArray(spec.isolators) ? spec.isolators : []) {
+    const amps = Number(iso?.maxAmps);
+    if (!Number.isFinite(amps) || amps <= 0) {
+      return res.status(400).json({ error: 'Every isolator has to cover a number of amps above zero' });
+    }
+  }
+  // A part that goes on an install no number of times is a line nobody can
+  // order against.
+  const parts = [
+    ...(Array.isArray(spec.components) ? spec.components : []),
+    ...(Array.isArray(spec.mounts) ? spec.mounts : []).flatMap(m => (Array.isArray(m?.parts) ? m.parts : [])),
+  ];
+  for (const part of parts) {
+    if (part?.qty === undefined || part.qty === null || part.qty === '') continue;
+    const n = Number(part.qty);
+    if (!Number.isFinite(n) || n < 0) {
+      return res.status(400).json({ error: 'How many of a part goes on cannot be less than nothing' });
+    }
+  }
   try {
     await pool.query(
       `INSERT INTO settings (key, value, updated_at) VALUES ('heatpump_install_spec', $1, NOW())

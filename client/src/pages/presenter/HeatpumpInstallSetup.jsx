@@ -47,9 +47,24 @@ export default function HeatpumpInstallSetup() {
     ...s,
     components: s.components.map(c => (c.key === key ? { ...c, ...patch } : c)),
   }));
-  const mount = (key, patch) => setSpec(s => ({
+  const mountPart = (mountKey, partKey, patch) => setSpec(s => ({
     ...s,
-    mounts: s.mounts.map(m => (m.key === key ? { ...m, ...patch } : m)),
+    mounts: s.mounts.map(m => (m.key === mountKey ? {
+      ...m,
+      parts: m.parts.map(pt => (pt.key === partKey ? { ...pt, ...patch } : pt)),
+    } : m)),
+  }));
+  const pipe = (key, productId) => setSpec(s => ({
+    ...s,
+    pipeSizes: s.pipeSizes.map(x => (x.key === key ? { ...x, productId } : x)),
+  }));
+  const isolator = (key, patch) => setSpec(s => ({
+    ...s,
+    isolators: s.isolators.map(x => (x.key === key ? { ...x, ...patch } : x)),
+  }));
+  const extra = (key, patch) => setSpec(s => ({
+    ...s,
+    extras: { ...s.extras, [key]: { ...s.extras[key], ...patch } },
   }));
   const labour = (key, value) => setSpec(s => ({ ...s, labour: { ...s.labour, [key]: value } }));
 
@@ -137,31 +152,117 @@ export default function HeatpumpInstallSetup() {
             </div>
           ))}
 
-          {/* ── The mount ── */}
-          <h4 className={styles.sub}>What the outdoor unit goes on</h4>
+          {/* ── Pair coil by size ── */}
+          <h4 className={styles.sub}>Pair coil, by the size the unit takes</h4>
           <p className={styles.note}>
-            One of these is always chosen on the calculator, and it is the only answer that adds
-            anything beyond the kit above. Concrete or pavers usually adds nothing — the slab is
-            already there — so leaving it with no product is right, not a gap.
+            A 2.5kW unit takes ¼ – ⅜ and a 9kW takes ⅜ – ⅝. Which size a model needs comes off
+            its own technical table and is already recorded against it; which coil that is on
+            the Price List is this. A model with nothing recorded falls back to the standard
+            pair coil above, so a gap here costs detail, not a quote.
           </p>
           <div className={styles.heightHead}>
-            <div>Installed on</div><div>How many</div><div>Price List item</div><div />
+            <div>Size</div><div>Liquid / gas</div><div>Price List item</div><div />
           </div>
-          {spec.mounts.map(m => (
-            <div key={m.key} className={styles.heightRow}>
-              <div className={styles.heightName}>
-                {m.label}
-                <em>{m.sub}</em>
-              </div>
-              <div>{num(m.qty, v => mount(m.key, { qty: v }))}</div>
+          {spec.pipeSizes.map(ps => (
+            <div key={ps.key} className={styles.heightRow}>
+              <div className={styles.heightName}>{ps.label}</div>
+              <div className={styles.note}>{ps.liquidMm} / {ps.gasMm}mm</div>
               <div>
-                <ProductPick value={m.productId} products={products}
-                  placeholder={`Search for the ${m.label.toLowerCase()}…`}
-                  onChange={id => mount(m.key, { productId: id })} />
+                <ProductPick value={ps.productId} products={products}
+                  placeholder={`Search for the ${ps.label} coil…`}
+                  onChange={id => pipe(ps.key, id)} />
               </div>
               <div />
             </div>
           ))}
+
+          {/* ── Isolators by rating ── */}
+          <h4 className={styles.sub}>Isolator, by what the unit draws</h4>
+          <p className={styles.note}>
+            The smallest one that covers the unit is the one quoted — an install does not get a
+            32A switch because the list happens to run that far. A unit drawing more than
+            anything here falls back to the standard isolator and says so on the quote.
+          </p>
+          <div className={styles.heightHead}>
+            <div>Covers</div><div>Up to</div><div>Price List item</div><div />
+          </div>
+          {spec.isolators.map(iso => (
+            <div key={iso.key} className={styles.heightRow}>
+              <div className={styles.heightName}>{iso.label}</div>
+              <div>{num(iso.maxAmps, v => isolator(iso.key, { maxAmps: v }), 'amps')}</div>
+              <div>
+                <ProductPick value={iso.productId} products={products}
+                  placeholder={`Search for the ${iso.maxAmps}A isolator…`}
+                  onChange={id => isolator(iso.key, { productId: id })} />
+              </div>
+              <div />
+            </div>
+          ))}
+
+          {/* ── The mount ── */}
+          <h4 className={styles.sub}>What the outdoor unit goes on</h4>
+          <p className={styles.note}>
+            One of these is always chosen on the calculator, and it is the only answer that adds
+            anything beyond the kit above. Each carries whatever it takes — a polyslab is the
+            slab and the feet that stand on it. The feet live here rather than in the kit
+            because a unit on a wall or roof bracket bolts to the bracket and never stands on
+            them; in the kit, every bracket install was quoting a set nobody fits.
+          </p>
+          <div className={styles.heightHead}>
+            <div>Installed on</div><div>How many</div><div>Price List item</div><div />
+          </div>
+          {spec.mounts.map(m => m.parts.map((pt, i) => (
+            <div key={`${m.key}-${pt.key}`} className={styles.heightRow}>
+              <div className={styles.heightName}>
+                {i === 0 ? m.label : ''}
+                <em>{i === 0 ? m.sub : `…and the ${pt.label.toLowerCase()}`}</em>
+              </div>
+              <div>{num(pt.qty, v => mountPart(m.key, pt.key, { qty: v }))}</div>
+              <div>
+                <ProductPick value={pt.productId} products={products}
+                  placeholder={`Search for the ${pt.label.toLowerCase()}…`}
+                  onChange={id => mountPart(m.key, pt.key, { productId: id })} />
+              </div>
+              <div />
+            </div>
+          )))}
+
+          {/* ── The two things the calculator asks about ── */}
+          <h4 className={styles.sub}>Asked about on the way through</h4>
+          <p className={styles.note}>
+            Neither is on a standard install. The calculator asks, and each goes on only when
+            the answer says so. With nothing picked the question is still asked and nothing is
+            added, which is a quote that is light rather than wrong.
+          </p>
+          <div className={styles.heightHead}>
+            <div>Part</div><div>How many</div><div>Price List item</div><div />
+          </div>
+          <div className={styles.heightRow}>
+            <div className={styles.heightName}>
+              Condensate pump
+              <em>Where the drain cannot fall away on its own</em>
+            </div>
+            <div>{num(spec.extras.condensatePump.qty, v => extra('condensatePump', { qty: v }))}</div>
+            <div>
+              <ProductPick value={spec.extras.condensatePump.productId} products={products}
+                placeholder="Search for the condensate pump…"
+                onChange={id => extra('condensatePump', { productId: id })} />
+            </div>
+            <div />
+          </div>
+          <div className={styles.heightRow}>
+            <div className={styles.heightName}>
+              Trunking corner bend
+              <em>One per turn the trunking makes, counted on the calculator</em>
+            </div>
+            <div className={styles.note}>per bend</div>
+            <div>
+              <ProductPick value={spec.extras.cornerBend.productId} products={products}
+                placeholder="Search for the corner bend…"
+                onChange={id => extra('cornerBend', { productId: id })} />
+            </div>
+            <div />
+          </div>
 
           {/* ── Labour ── */}
           <h4 className={styles.sub}>Putting it in</h4>

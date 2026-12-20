@@ -9,6 +9,14 @@
 // the thickness of the wall plus enough to turn into each unit. Three metres
 // covers it, so three metres is the minimum we price.
 //
+// Two of the parts are not the same on every install. A 2.5kW unit takes
+// ¼ – ⅜ pair coil and a 9kW takes ⅜ – ⅝; the bigger unit draws more and wants
+// a bigger isolator. Which size a model takes is printed in its own technical
+// table and lives on the model in shared/heatpumpModels.json. Which product
+// that size is on the Price List is set in Presenter Setup. A model with
+// nothing recorded falls back to the standard coil and isolator, so a table
+// that has not been filled in yet still quotes.
+//
 // None of the quantities below are law. They are the defaults; the real ones
 // live in Presenter Setup, because what goes on an install and which Price
 // List item each part is are decisions the business makes and changes. What is
@@ -28,12 +36,16 @@ export const DEFAULT_SPEC = {
     minCableMetres: 3,
   },
 
-  // What goes on every install.
+  // What goes on every install, whatever unit it is.
   //
   //   per: 'install'    one per job, however long the run
   //   per: 'pipeMetre'  one per metre of refrigerant pipe
   //   per: 'cableMetre' one per metre of cable run
   //   per: 'trunking'   one per length of trunking
+  //
+  // The pair coil and the isolator here are the fallback: wherever the chosen
+  // model's technical figures are recorded, the size-specific ones under
+  // pipeSizes and isolators are quoted instead.
   //
   // The order is the order they appear on the take-off, which is roughly the
   // order they come off the van.
@@ -42,32 +54,62 @@ export const DEFAULT_SPEC = {
     { key: 'isolator', label: 'Isolator switch', per: 'install', qty: 1, productId: null },
     { key: 'trunking', label: 'Trunking', per: 'trunking', productId: null },
     { key: 'trunkingCap', label: 'Trunking top cap', per: 'install', qty: 1, productId: null },
-    // Feet are in the standard kit because that is how the kit was given to
-    // us. A unit on a wall or roof bracket bolts to the bracket and arguably
-    // does not need them; if that is right, set the quantity to 0 here and
-    // add the feet to the ground and polyslab mounts instead. Left as it was
-    // asked for rather than quietly decided.
-    { key: 'feet', label: 'Outdoor unit feet', per: 'install', qty: 1, productId: null },
     { key: 'tps15', label: '1.5mm 3C+E TPS BU sheath', per: 'cableMetre', productId: null },
     { key: 'tps25', label: '2.5mm 2C+E TPS', per: 'cableMetre', productId: null },
   ],
 
+  // Pair coil by the size the unit takes, in millimetres, liquid then gas.
+  // The sizes are the ones the trade sells; a unit whose figures match none of
+  // them falls back to the generic coil rather than being priced on the wrong
+  // one.
+  pipeSizes: [
+    { key: '6.35-9.5', label: '¼ – ⅜', liquidMm: 6.35, gasMm: 9.5, productId: null },
+    { key: '6.35-12.7', label: '¼ – ½', liquidMm: 6.35, gasMm: 12.7, productId: null },
+    { key: '6.35-15.9', label: '¼ – ⅝', liquidMm: 6.35, gasMm: 15.9, productId: null },
+    { key: '9.52-15.9', label: '⅜ – ⅝', liquidMm: 9.52, gasMm: 15.9, productId: null },
+  ],
+
+  // The isolator the unit's draw calls for. The smallest one that covers it is
+  // the one quoted — an install does not get a 32A switch because the list
+  // happens to run that far.
+  isolators: [
+    { key: 'iso20', label: 'Up to 20A', maxAmps: 20, productId: null },
+    { key: 'iso25', label: 'Up to 25A', maxAmps: 25, productId: null },
+    { key: 'iso32', label: 'Up to 32A', maxAmps: 32, productId: null },
+  ],
+
   // What the outdoor unit stands on or hangs off. One of these is always
-  // chosen, and it is the only question that changes what gets carried beyond
-  // the standard kit.
+  // chosen, and each carries whatever it takes — a polyslab is the slab and
+  // the feet that sit on it, not just the slab.
   //
-  // Concrete or pavers is the one that usually adds nothing — the slab is
-  // already there — so it is left with no product rather than a made-up one.
+  // The feet live here rather than in the kit above because a unit on a wall
+  // or roof bracket bolts to the bracket and never stands on feet. In the kit,
+  // every bracket install was quoting a set nobody fits.
   mounts: [
     { key: 'ground', label: 'Concrete or pavers',
-      sub: 'Already there. The unit sits on its feet.', productId: null, qty: 1 },
+      sub: 'Already there. The unit sits on its feet.',
+      parts: [{ key: 'feet', label: 'Outdoor unit feet', productId: null, qty: 1 }] },
     { key: 'polyslab', label: 'Polyslab',
-      sub: 'A moulded base, laid on the ground.', productId: null, qty: 1 },
+      sub: 'A moulded base, laid on the ground.',
+      parts: [
+        { key: 'slab', label: 'Polyslab', productId: null, qty: 1 },
+        { key: 'feet', label: 'Outdoor unit feet', productId: null, qty: 1 },
+      ] },
     { key: 'wall', label: 'Wall bracket',
-      sub: 'Bolted to the wall, clear of the ground.', productId: null, qty: 1 },
+      sub: 'Bolted to the wall, clear of the ground.',
+      parts: [{ key: 'bracket', label: 'Wall bracket', productId: null, qty: 1 }] },
     { key: 'roof', label: 'Roof bracket',
-      sub: 'On a flat or low-pitch roof.', productId: null, qty: 1 },
+      sub: 'On a flat or low-pitch roof.',
+      parts: [{ key: 'bracket', label: 'Roof bracket', productId: null, qty: 1 }] },
   ],
+
+  // Asked about on the calculator and added when the answer says so.
+  extras: {
+    // Where the condensate cannot fall away on its own.
+    condensatePump: { label: 'Condensate pump', productId: null, qty: 1 },
+    // Trunking does not go round a corner on its own.
+    cornerBend: { label: 'Trunking corner bend', productId: null },
+  },
 
   // Put in at whatever the business charges. Left at nothing rather than a
   // made-up rate, because a made-up rate is a quote nobody checked.
@@ -82,20 +124,22 @@ export const DEFAULT_SPEC = {
 
 const num = (v, fallback) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback);
 
+// Matched up by key rather than by position, so a spec saved before a part was
+// added still reads, and a part dropped from the defaults stops being asked
+// about.
+function keyed(list) {
+  const m = new Map();
+  for (const x of Array.isArray(list) ? list : []) if (x && x.key) m.set(x.key, x);
+  return m;
+}
+
 /** The spec as stored, with anything missing filled from the defaults. */
 export function readSpec(stored) {
   const s = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
-
-  // Components and mounts are matched up by key rather than by position, so a
-  // spec saved before a part was added still reads, and a part dropped from
-  // the defaults stops being asked about.
-  const storedBy = (list, key) => {
-    const m = new Map();
-    for (const x of Array.isArray(list) ? list : []) if (x && x[key]) m.set(x[key], x);
-    return m;
-  };
-  const byComponent = storedBy(s.components, 'key');
-  const byMount = storedBy(s.mounts, 'key');
+  const byComponent = keyed(s.components);
+  const byPipe = keyed(s.pipeSizes);
+  const byIsolator = keyed(s.isolators);
+  const byMount = keyed(s.mounts);
 
   return {
     rules: {
@@ -108,13 +152,75 @@ export function readSpec(stored) {
       productId: byComponent.get(d.key)?.productId ?? null,
       qty: num(byComponent.get(d.key)?.qty, d.qty ?? 1),
     })),
-    mounts: DEFAULT_SPEC.mounts.map(d => ({
+    pipeSizes: DEFAULT_SPEC.pipeSizes.map(d => ({
       ...d,
-      productId: byMount.get(d.key)?.productId ?? null,
-      qty: num(byMount.get(d.key)?.qty, d.qty ?? 1),
+      productId: byPipe.get(d.key)?.productId ?? null,
     })),
+    isolators: DEFAULT_SPEC.isolators.map(d => ({
+      ...d,
+      productId: byIsolator.get(d.key)?.productId ?? null,
+    })),
+    mounts: DEFAULT_SPEC.mounts.map(d => {
+      const saved = byMount.get(d.key);
+      // A spec saved when a mount was a single product carries a bare
+      // productId. Read it onto the mount's first part rather than dropping
+      // it, so an upgrade does not quietly empty somebody's setup.
+      const savedParts = Array.isArray(saved?.parts)
+        ? keyed(saved.parts)
+        : keyed(saved?.productId
+          ? [{ key: d.parts[0].key, productId: saved.productId, qty: saved.qty }]
+          : []);
+      return {
+        ...d,
+        parts: d.parts.map(dp => ({
+          ...dp,
+          productId: savedParts.get(dp.key)?.productId ?? null,
+          qty: num(savedParts.get(dp.key)?.qty, dp.qty ?? 1),
+        })),
+      };
+    }),
+    extras: {
+      condensatePump: {
+        ...DEFAULT_SPEC.extras.condensatePump,
+        productId: s.extras?.condensatePump?.productId ?? null,
+        qty: num(s.extras?.condensatePump?.qty, 1),
+      },
+      cornerBend: {
+        ...DEFAULT_SPEC.extras.cornerBend,
+        productId: s.extras?.cornerBend?.productId ?? null,
+      },
+    },
     labour: { ...DEFAULT_SPEC.labour, ...(s.labour || {}) },
   };
+}
+
+/**
+ * Which pair coil a model takes, by the pipe its own table says it needs.
+ *
+ * Null where the model has no figures recorded, or they match no size we
+ * stock — the caller falls back to the generic coil, which is light on detail
+ * but is never silently the wrong size.
+ */
+export function pipeSizeFor(model, spec) {
+  if (!model || !(model.pipeGasMm > 0)) return null;
+  const s = spec && spec.pipeSizes ? spec : readSpec(spec);
+  return s.pipeSizes.find(p => p.gasMm === model.pipeGasMm
+    && (!model.pipeLiquidMm || p.liquidMm === model.pipeLiquidMm)) || null;
+}
+
+/**
+ * Which isolator a model takes: the smallest that covers what it draws.
+ *
+ * An install does not get a 32A switch because the list happens to run that
+ * far. Null where the draw is not recorded, or is beyond every switch on the
+ * list — the second is worth seeing rather than rounding down.
+ */
+export function isolatorFor(model, spec) {
+  if (!model || !(model.maxAmps > 0)) return null;
+  const s = spec && spec.isolators ? spec : readSpec(spec);
+  return [...s.isolators]
+    .sort((a, b) => a.maxAmps - b.maxAmps)
+    .find(i => i.maxAmps >= model.maxAmps) || null;
 }
 
 /**
@@ -127,8 +233,13 @@ export function readSpec(stored) {
  * `mount` is one of the mount keys. An unknown one is treated as no mount
  * rather than guessed at — a quote missing a bracket is a question somebody
  * asks, where a quote with the wrong bracket on it is one nobody does.
+ *
+ * `model` is the row out of the sizing table, which carries the pipe size and
+ * the draw this unit needs.
  */
-export function takeOff({ pipeMetres, mount, spec, unitKw = 0 }) {
+export function takeOff({
+  pipeMetres, mount, spec, model = null, condensatePump = false, corners = 0,
+}) {
   const s = readSpec(spec);
   const { minPipeMetres, trunkingLengthM, minCableMetres } = s.rules;
 
@@ -142,6 +253,8 @@ export function takeOff({ pipeMetres, mount, spec, unitKw = 0 }) {
   const trunking = trunkingLengthM > 0 ? Math.ceil(pipe / trunkingLengthM) : 0;
 
   const chosen = s.mounts.find(m => m.key === mount) || null;
+  const pipeSize = pipeSizeFor(model, s);
+  const isolator = isolatorFor(model, s);
 
   return {
     backToBack,
@@ -153,7 +266,24 @@ export function takeOff({ pipeMetres, mount, spec, unitKw = 0 }) {
     trunkingLengthM,
     mount: chosen ? chosen.key : null,
     mountLabel: chosen ? chosen.label : null,
-    unitKw,
+
+    model: model ? model.model : null,
+    unitKw: model?.kwMax || 0,
+    pipeSize,
+    pipeSizeLabel: pipeSize ? pipeSize.label : null,
+    isolator,
+    isolatorLabel: isolator ? isolator.label : null,
+    // Beyond what the unit's own table allows. Worth saying out loud rather
+    // than quoting a run the manufacturer will not stand behind.
+    overPipeLimit: !!(model?.maxPipeM > 0 && pipe > model.maxPipeM),
+    maxPipeM: model?.maxPipeM || 0,
+    // The unit draws more than any switch on the list covers, which is a
+    // setup to fix rather than a number to round down.
+    isolatorUnknown: !!(model?.maxAmps > 0 && !isolator),
+    maxAmps: model?.maxAmps || 0,
+
+    condensatePump: !!condensatePump,
+    corners: Math.max(0, Math.round(Number(corners) || 0)),
   };
 }
 
@@ -188,15 +318,56 @@ export function priceUp({ plan, spec, products, unit = null }) {
   }
 
   for (const c of s.components) {
+    // The coil and the isolator this unit actually takes stand in for the
+    // generic ones wherever the model's table says which they are.
+    if (c.key === 'paircoil' && plan.pipeSize) {
+      lines.push({
+        key: 'paircoil',
+        label: `Pair coil ${plan.pipeSize.label}`,
+        qty: plan.pipeMetres,
+        product: find(plan.pipeSize.productId),
+      });
+      continue;
+    }
+    if (c.key === 'isolator' && plan.isolator) {
+      lines.push({
+        key: 'isolator',
+        label: `Isolator switch, ${plan.isolator.label.toLowerCase()}`,
+        qty: c.qty ?? 1,
+        product: find(plan.isolator.productId),
+      });
+      continue;
+    }
     const qty = quantityFor(c, plan);
     if (qty > 0) lines.push({ key: c.key, label: c.label, qty, product: find(c.productId) });
   }
 
-  // The mount, where the chosen one has a product. Concrete usually does not:
-  // the slab is already there and there is nothing to buy.
+  // The mount, and everything it takes. Concrete usually has only the feet:
+  // the slab is already there and there is nothing else to buy.
   const mount = s.mounts.find(m => m.key === plan.mount);
-  if (mount && mount.productId) {
-    lines.push({ key: `mount_${mount.key}`, label: mount.label, qty: mount.qty, product: find(mount.productId) });
+  for (const part of mount?.parts || []) {
+    if (!part.productId || !(part.qty > 0)) continue;
+    lines.push({
+      key: `mount_${mount.key}_${part.key}`,
+      label: part.label,
+      qty: part.qty,
+      product: find(part.productId),
+    });
+  }
+
+  // What was asked about on the way through.
+  const { condensatePump, cornerBend } = s.extras;
+  if (plan.condensatePump && condensatePump.productId) {
+    lines.push({
+      key: 'condensatePump', label: condensatePump.label,
+      qty: condensatePump.qty || 1, product: find(condensatePump.productId),
+    });
+  }
+  if (plan.corners > 0 && cornerBend.productId) {
+    lines.push({
+      key: 'cornerBend', label: cornerBend.label,
+      qty: plan.corners, product: find(cornerBend.productId),
+    });
   }
 
   const priced = lines.map(l => ({
@@ -212,8 +383,8 @@ export function priceUp({ plan, spec, products, unit = null }) {
   return {
     lines: priced,
     // Which parts have nothing picked for them yet, so a total that is light
-    // says why rather than just being wrong. A mount with no product is not
-    // missing — concrete is meant to have none.
+    // says why rather than just being wrong. A mount part or an extra with no
+    // product is not missing — it was never going to be on this quote.
     missing: priced.filter(l => !l.product).map(l => l.label),
     materials,
     labour: Math.round(labour),
