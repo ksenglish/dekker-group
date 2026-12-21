@@ -53,6 +53,7 @@ function UserModal({ user, currentUserId, canGrantSuper, onSave, onClose }) {
     // ticks a box, so turning this on is not the day the team cannot log time.
     billing_rate_ids: Array.isArray(user?.billing_rate_ids) ? user.billing_rate_ids : [],
     cost_rate: user?.cost_rate != null ? String(user.cost_rate) : '',
+    pay_rate: user?.pay_rate != null ? Number(user.pay_rate).toFixed(2) : '',
     licence_number: user?.licence_number || '',
     mobile: user?.mobile || '',
     mobile_nav: user?.mobile_nav === 'menu' ? 'menu' : 'rail',
@@ -113,6 +114,8 @@ function UserModal({ user, currentUserId, canGrantSuper, onSave, onClose }) {
         // Sent as '' when cleared, which the server stores as "not set" rather
         // than zero — zero would read as free labour in the job profit figures.
         cost_rate: form.cost_rate === '' ? '' : form.cost_rate,
+        // '' clears it; the server refuses anything that isn't a dollar amount.
+        pay_rate: form.pay_rate,
         licence_number: form.licence_number || null, mobile: form.mobile || null,
         mobile_nav: form.mobile_nav,
         address: form.address || null, gst_number: form.gst_number || null,
@@ -265,6 +268,15 @@ function UserModal({ user, currentUserId, canGrantSuper, onSave, onClose }) {
               </p>
               <input type="number" min="0" step="0.50" value={form.cost_rate}
                 onChange={e => set('cost_rate', e.target.value)} placeholder="e.g. 38.00" />
+            </div>
+            <div className={styles.field} style={{ gridColumn: '1/-1' }}>
+              <label>Pay Rate ($/hour)</label>
+              <p className={styles.hint}>
+                What this person is paid per hour, before tax (ordinary time). Used for the amount due on
+                Timesheets › Pay summary. Only admins see it. Leave blank for contractors or anyone not paid hourly.
+              </p>
+              <input type="number" min="0" step="0.01" value={form.pay_rate}
+                onChange={e => set('pay_rate', e.target.value)} placeholder="e.g. 32.50" />
             </div>
             <div className={styles.field}>
               <label>Licence Number</label>

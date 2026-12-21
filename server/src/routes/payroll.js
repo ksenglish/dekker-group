@@ -72,7 +72,8 @@ router.get('/smartly.csv', async (req, res) => {
 //
 // For checking the week's pay before it is approved: each person's hours,
 // their pay rate and hours x rate, like the sheet Fe prepares for Kyle. Pay
-// rates are admins' business alone, so office accounts can't reach these.
+// rates are set in each person's user setup (routes/users.js) and are admins'
+// business alone, so office accounts can't reach this.
 const adminOnly = requireRole('admin');
 const round2 = n => Math.round(n * 100) / 100;
 
@@ -96,28 +97,6 @@ router.get('/pay-summary', adminOnly, async (req, res) => {
     }));
   } catch (err) {
     console.error('[payroll] pay summary failed:', err.message);
-    res.status(500).json({ error: 'Server error' });
-  }
-});
-
-router.put('/pay-rate/:userId', adminOnly, async (req, res) => {
-  const raw = req.body?.pay_rate;
-  let rate = null;
-  if (raw !== null && raw !== undefined && String(raw).trim() !== '') {
-    rate = Number(String(raw).replace(/[$,\s]/g, ''));
-    if (!Number.isFinite(rate) || rate < 0 || rate > 10000) {
-      return res.status(400).json({ error: 'A pay rate is dollars per hour, e.g. 32.50' });
-    }
-    rate = round2(rate);
-  }
-  try {
-    const { rows: [u] } = await pool.query(
-      'UPDATE users SET pay_rate = $1, updated_at = NOW() WHERE id = $2 RETURNING id, pay_rate',
-      [rate, req.params.userId]);
-    if (!u) return res.status(404).json({ error: 'No such person' });
-    res.json({ id: u.id, pay_rate: u.pay_rate == null ? null : Number(u.pay_rate) });
-  } catch (err) {
-    console.error('[payroll] pay rate failed:', err.message);
     res.status(500).json({ error: 'Server error' });
   }
 });

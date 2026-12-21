@@ -11,8 +11,8 @@ import own from './Payroll.module.css';
 // has been preparing for Kyle by hand. Viewing only: the Smartly file is made
 // on the Payroll page, as before.
 //
-// Admin only, since it shows pay rates. The rate is typed in here and kept on
-// the person. Who is in follows the Payroll page's ticks (same computer), so
+// Admin only, since it shows pay rates. Each person's rate is set in their
+// user setup (Users › edit › Pay Rate) and read from there. Who is in follows the Payroll page's ticks (same computer), so
 // contractors left out of the Smartly export are left out here too.
 
 const TICKS_KEY = 'dekker.payroll.ticked';
@@ -74,20 +74,6 @@ export default function PaySummaryPage() {
   const totalPay = shown.reduce((s, p) => s + (p.amount || 0), 0);
   const noRate = shown.filter(p => p.total_hours > 0 && p.pay_rate == null);
 
-  const saveRate = async (p, value) => {
-    const typed = value.trim();
-    if ((p.pay_rate == null ? '' : String(p.pay_rate)) === typed) return;
-    setError('');
-    try {
-      const { data } = await api.put(`/payroll/pay-rate/${p.user_id}`, { pay_rate: typed });
-      setPeople(list => list.map(x => (x.user_id === p.user_id
-        ? { ...x, pay_rate: data.pay_rate, amount: data.pay_rate == null ? null : Math.round(x.total_hours * data.pay_rate * 100) / 100 }
-        : x)));
-    } catch (err) {
-      setError(err.response?.data?.error || 'Could not save that rate');
-    }
-  };
-
   return (
     <div className={styles.page}>
       <div className={styles.pageHeader}>
@@ -112,7 +98,7 @@ export default function PaySummaryPage() {
       {error && <div className={own.error}>{error}</div>}
       {noRate.length > 0 && (
         <div className={own.error}>
-          No pay rate yet for {noRate.map(p => p.name).join(', ')}, so they aren&apos;t in the total. Type it in below.
+          No pay rate yet for {noRate.map(p => p.name).join(', ')}, so they aren&apos;t in the total. Add it in Users (edit the person › Pay Rate).
         </div>
       )}
 
@@ -141,13 +127,9 @@ export default function PaySummaryPage() {
                   <td>{p.name}</td>
                   <td className={own.num}>{p.total_hours.toFixed(2)}</td>
                   <td className={own.num}>
-                    <input key={`${p.user_id}-${p.pay_rate}`}
-                      className={`${own.code} ${own.rate} ${own.noPrint} ${p.total_hours > 0 && p.pay_rate == null ? own.codeMissing : ''}`}
-                      defaultValue={p.pay_rate == null ? '' : p.pay_rate.toFixed(2)} placeholder="Rate" inputMode="decimal"
-                      aria-label={`Pay rate for ${p.name}`}
-                      onBlur={e => saveRate(p, e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }} />
-                    <span className={own.printOnly}>{p.pay_rate == null ? '–' : money(p.pay_rate)}</span>
+                    {p.pay_rate == null
+                      ? <Link to="/users" className={own.missing}>Not set</Link>
+                      : money(p.pay_rate)}
                   </td>
                   <td className={own.num}><strong>{p.amount == null ? '–' : money(p.amount)}</strong></td>
                 </tr>
@@ -184,7 +166,7 @@ export default function PaySummaryPage() {
       <p className={`${own.note} ${own.noPrint}`}>
         Amount due is total hours × pay rate, before tax, all at the ordinary rate: overtime, allowances
         and leave aren&apos;t included. Hours come from Timesheets. Who is in follows the ticks on the
-        Payroll page. Pay rates are kept on each person and only admins can see them.
+        Payroll page. Pay rates are set in Users (edit the person › Pay Rate) and only admins can see them.
       </p>
     </div>
   );
