@@ -153,3 +153,10 @@
   background: var(--color-bg); border: 1px solid var(--color-border);
   padding: 0 6px; border-radius: 99px; white-space: nowrap;
 }
+
+.onCost { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 10px 14px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); font-size: 14px; }
+.onCost label { font-weight: 600; }
+.onCost input { width: 80px; padding: 6px 8px; border: 1px solid var(--color-border); border-radius: 6px; font: inherit; text-align: right; }
+.onCost .btnSecondary { padding: 6px 12px; }
+.onCostHint { flex: 1 1 320px; font-size: 12px; color: var(--color-text-muted); }
+.readOnly { background: #f1f5f9 !important; color: var(--color-text-muted); }

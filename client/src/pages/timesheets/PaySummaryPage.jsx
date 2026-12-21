@@ -98,7 +98,7 @@ export default function PaySummaryPage() {
       {error && <div className={own.error}>{error}</div>}
       {noRate.length > 0 && (
         <div className={own.error}>
-          No pay rate yet for {noRate.map(p => p.name).join(', ')}, so they aren&apos;t in the total. Add it in Users (edit the person › Pay Rate).
+          No pay rate yet for {noRate.map(p => p.name).join(', ')}, so they aren&apos;t in the total. Add it in Users (edit the person › Hourly Pay Rate).
         </div>
       )}
 
@@ -166,7 +166,7 @@ export default function PaySummaryPage() {
       <p className={`${own.note} ${own.noPrint}`}>
         Amount due is total hours × pay rate, before tax, all at the ordinary rate: overtime, allowances
         and leave aren&apos;t included. Hours come from Timesheets. Who is in follows the ticks on the
-        Payroll page. Pay rates are set in Users (edit the person › Pay Rate) and only admins can see them.
+        Payroll page. Pay rates are set in Users (edit the person › Hourly Pay Rate) and only admins can see them.
       </p>
     </div>
   );

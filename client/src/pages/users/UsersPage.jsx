@@ -42,7 +42,7 @@ function diariesFromRole(role) {
   return [];
 }
 
-function UserModal({ user, currentUserId, canGrantSuper, onSave, onClose }) {
+function UserModal({ user, currentUserId, canGrantSuper, onCost, onSave, onClose }) {
   const [form, setForm] = useState({
     name: user?.name || '',
     email: user?.email || '',
@@ -75,6 +75,11 @@ function UserModal({ user, currentUserId, canGrantSuper, onSave, onClose }) {
   const [grantableRoles, setGrantableRoles] = useState([]);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const isNew = !user;
+  // With a pay rate, the hourly cost is worked out (pay + on-costs) and not
+  // typed; the server does the same sum when it saves.
+  const pay = form.pay_rate === '' ? null : Number(form.pay_rate);
+  const hasPay = pay != null && Number.isFinite(pay) && pay >= 0;
+  const workedCost = hasPay && onCost != null ? Math.round(pay * (1 + onCost / 100) * 100) / 100 : null;
 
   useEffect(() => {
     api.get('/settings/billing-rates').then(r => setBillingRates(r.data)).catch(() => {});
@@ -258,25 +263,37 @@ function UserModal({ user, currentUserId, canGrantSuper, onSave, onClose }) {
                 </p>
               )}
             </div>
-            <div className={styles.field} style={{ gridColumn: '1/-1' }}>
-              <label>Hourly Cost</label>
+            <div className={styles.field}>
+              <label>Hourly Pay Rate ($/hour)</label>
               <p className={styles.hint}>
-                What this person costs the business per hour, excl. GST. Applied to every hour they log
-                on a job — including non-billable time — to work out the job’s cost and gross profit on
-                the Time tab. Leave blank if you’d rather not track it; their hours then add nothing to
-                the cost, and the Time tab says so.
-              </p>
-              <input type="number" min="0" step="0.50" value={form.cost_rate}
-                onChange={e => set('cost_rate', e.target.value)} placeholder="e.g. 38.00" />
-            </div>
-            <div className={styles.field} style={{ gridColumn: '1/-1' }}>
-              <label>Pay Rate ($/hour)</label>
-              <p className={styles.hint}>
-                What this person is paid per hour, before tax (ordinary time). Used for the amount due on
-                Timesheets › Pay summary. Only admins see it. Leave blank for contractors or anyone not paid hourly.
+                Entered here. Their straight wage per hour, before tax, not including KiwiSaver, ACC,
+                holiday pay or other on-costs. Used for Timesheets › Pay summary. Leave blank for
+                contractors. Only admins see it.
               </p>
               <input type="number" min="0" step="0.01" value={form.pay_rate}
                 onChange={e => set('pay_rate', e.target.value)} placeholder="e.g. 32.50" />
+            </div>
+            <div className={styles.field}>
+              <label>Hourly Cost ($/hour)</label>
+              {hasPay ? (
+                <>
+                  <p className={styles.hint}>
+                    Worked out: pay rate + {onCost ?? '…'}% on-costs (KiwiSaver, ACC, holiday pay and the like;
+                    the percentage is set on the Team Members page). Used for job costs and gross profit.
+                  </p>
+                  <input value={workedCost == null ? '' : workedCost.toFixed(2)} readOnly
+                    aria-label="Hourly cost, worked out" className={styles.readOnly} />
+                </>
+              ) : (
+                <>
+                  <p className={styles.hint}>
+                    Worked out from the pay rate once one is entered. Without one (a contractor, say), type
+                    what an hour of theirs costs, excl. GST, or leave blank and the job&apos;s Time tab says so.
+                  </p>
+                  <input type="number" min="0" step="0.50" value={form.cost_rate}
+                    onChange={e => set('cost_rate', e.target.value)} placeholder="e.g. 38.00" />
+                </>
+              )}
             </div>
             <div className={styles.field}>
               <label>Licence Number</label>
@@ -366,12 +383,29 @@ export default function UsersPage() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null);
+  const [onCost, setOnCost] = useState(null);
+  const [onCostDraft, setOnCostDraft] = useState('');
+  const [onCostMsg, setOnCostMsg] = useState('');
   const [adding, setAdding] = useState(false);
   const [inviting, setInviting] = useState(null); // userId
 
   useEffect(() => {
     api.get('/users').then(r => setUsers(r.data)).finally(() => setLoading(false));
+    api.get('/users/on-cost').then(r => { setOnCost(r.data.percent); setOnCostDraft(String(r.data.percent)); }).catch(() => {});
   }, []);
+
+  // One percentage for the whole company, added to each pay rate to make the
+  // hourly cost. Saving it recalculates everybody's cost on the server.
+  async function saveOnCost(e) {
+    e.preventDefault();
+    setOnCostMsg('');
+    try {
+      const { data } = await api.put('/users/on-cost', { percent: onCostDraft });
+      setOnCost(data.percent); setOnCostDraft(String(data.percent));
+      const r = await api.get('/users'); setUsers(r.data);
+      setOnCostMsg(`Saved. ${data.updated} hourly cost${data.updated === 1 ? '' : 's'} recalculated.`);
+    } catch (err) { setOnCostMsg(err.response?.data?.error || 'Could not save that'); }
+  }
 
   async function sendInvite(u) {
     setInviting(u.id);
@@ -420,6 +454,19 @@ export default function UsersPage() {
         </div>
         <button className={styles.btnPrimary} onClick={() => setAdding(true)}>+ Add User</button>
       </div>
+
+      <form className={styles.onCost} onSubmit={saveOnCost}>
+        <label htmlFor="on-cost">Labour on-costs</label>
+        <input id="on-cost" type="number" min="0" max="100" step="0.1" value={onCostDraft}
+          onChange={e => setOnCostDraft(e.target.value)} />
+        <span>%</span>
+        <button type="submit" className={styles.btnSecondary}
+          disabled={onCostDraft === '' || String(onCost) === onCostDraft}>Save</button>
+        <span className={styles.onCostHint}>
+          Added to each person&apos;s hourly pay rate to make their hourly cost on jobs: KiwiSaver, ACC,
+          holiday pay, public holidays, sick leave. {onCostMsg}
+        </span>
+      </form>
 
       {loading ? (
         <div className={styles.loading}>Loading…</div>
@@ -470,6 +517,7 @@ export default function UsersPage() {
           user={editing}
           currentUserId={currentUser.id}
           canGrantSuper={superAdmin}
+          onCost={onCost}
           onSave={onSaved}
           onClose={() => { setAdding(false); setEditing(null); }}
         />
