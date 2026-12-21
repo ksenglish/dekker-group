@@ -113,6 +113,9 @@ export default function PayrollPage() {
         </div>
         <div className={`${styles.headerActions} ${own.noPrint}`}>
           <Link to={`/timesheets`} className={styles.btnSecondary} style={{ textDecoration: 'none' }}>← Timesheets</Link>
+          {user.role === 'admin' && (
+            <Link to={`/timesheets/pay-summary?week=${from}`} className={styles.btnSecondary} style={{ textDecoration: 'none' }}>Pay summary</Link>
+          )}
           <button className={styles.btnSecondary} onClick={() => window.print()}>Print</button>
           <button className={styles.btnPrimary} onClick={exportFile}
             disabled={busy || !ticked.length || missingCode.length > 0}

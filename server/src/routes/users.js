@@ -5,6 +5,7 @@ const pool = require('../db/pool');
 const { authenticate, requireRole, requireDeleter, isSuperAdmin } = require('../middleware/auth');
 const { PERMISSIONS, cleanPermissions, GRANTABLE_ROLES } = require('../utils/permissions');
 const { sendResetEmail } = require('../controllers/authController');
+const { onCostPercent, setOnCostPercent } = require('../services/labourCost');
 
 // Which diaries (Schedule calendars) a user can appear under
 const VALID_DIARIES = ['admin', 'sales', 'operations', 'subcontractor'];
@@ -29,6 +30,39 @@ function costRateOrNull(value) {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+// Hourly pay rate (migration 157): the straight wage, for the weekly pay
+// summary, and what the hourly cost is worked out from. Admin only, like
+// cost_rate. Unlike cost_rate a bad value is refused rather than quietly
+// cleared, since it decides what somebody is shown as owed.
+// Returns { value } or { error }; value null means "not set".
+function payRateFrom(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return { value: null };
+  const n = Number(String(value).replace(/[$,\s]/g, ''));
+  if (!Number.isFinite(n) || n < 0 || n > 10000) return { error: 'A pay rate is dollars per hour, e.g. 32.50' };
+  return { value: Math.round(n * 100) / 100 };
+}
+
+// Saves the pay rate (or keeps it, when payRate is undefined) and, for anyone
+// with one, works the hourly cost out from it: pay plus the on-cost
+// percentage. Nobody with a pay rate has their cost typed in, so whatever cost
+// the form sent is replaced here. Without a pay rate the typed cost stands.
+// Done apart from the rest of the account so the long insert and update
+// statements stay as they were. Puts both figures on the row it is given.
+async function settlePay(row, payRate) {
+  const pct = await onCostPercent();
+  const set = payRate !== undefined;
+  const { rows: [r] } = await pool.query(
+    `UPDATE users
+        SET pay_rate = CASE WHEN $2 THEN $1::numeric ELSE pay_rate END,
+            cost_rate = CASE WHEN (CASE WHEN $2 THEN $1::numeric ELSE pay_rate END) IS NULL THEN cost_rate
+                             ELSE ROUND((CASE WHEN $2 THEN $1::numeric ELSE pay_rate END) * (1 + $3::numeric / 100), 2) END
+      WHERE id = $4
+      RETURNING pay_rate::float AS pay_rate, cost_rate`,
+    [set ? payRate : null, set, pct, row.id]);
+  if (r) { row.pay_rate = r.pay_rate; row.cost_rate = r.cost_rate; }
+  return row;
 }
 
 // Extra access is only offered to the roles it means anything for: an admin
@@ -74,7 +108,7 @@ router.get('/', authenticate, async (req, res) => {
     // Hourly cost and who holds which extra access are both admin's business.
     // This endpoint is readable by the whole team, so the columns are left out
     // of the query rather than fetched and stripped.
-    const adminOnly = req.user.role === 'admin' ? ', cost_rate, permissions' : '';
+    const adminOnly = req.user.role === 'admin' ? ', cost_rate, pay_rate::float AS pay_rate, permissions' : '';
     const { rows } = await pool.query(
       `SELECT id, name, email, role, is_super_admin, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, is_active, created_at${adminOnly} FROM users ORDER BY name`
     );
@@ -90,6 +124,26 @@ router.get('/permission-options', authenticate, requireRole('admin'), (req, res)
   res.json({ permissions: PERMISSIONS, grantable_roles: GRANTABLE_ROLES });
 });
 
+// The on-cost percentage added to each person's pay rate to make their hourly
+// cost (KiwiSaver, ACC, holiday pay and the like). One figure for the whole
+// company; changing it recalculates every worked-out hourly cost.
+router.get('/on-cost', authenticate, requireRole('admin'), async (req, res) => {
+  try { res.json({ percent: await onCostPercent() }); }
+  catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/on-cost', authenticate, requireRole('admin'), async (req, res) => {
+  const percent = Number(String(req.body?.percent ?? '').replace(/[%\s]/g, ''));
+  if (String(req.body?.percent ?? '').trim() === '' || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+    return res.status(400).json({ error: 'Give the on-cost as a percentage between 0 and 100, e.g. 15' });
+  }
+  try { res.json(await setOnCostPercent(Math.round(percent * 100) / 100)); }
+  catch (err) {
+    console.error('[users] on-cost failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // Create user (admin only)
 router.post('/', authenticate, requireRole('admin'), async (req, res) => {
   const { name, email, password, role, diaries, default_billing_rate_id, billing_rate_ids,
@@ -98,6 +152,8 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
   if (!name || !email || !password || !role) {
     return res.status(400).json({ error: 'All fields are required' });
   }
+  const payRate = payRateFrom(req.body.pay_rate);
+  if (payRate.error) return res.status(400).json({ error: payRate.error });
   if (!['admin', 'sales', 'operations', 'subcontractor', 'office', 'field_tech'].includes(role)) {
     return res.status(400).json({ error: 'Invalid role' });
   }
@@ -118,7 +174,7 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
        mobileNav(mobile_nav), address || null, gst_number || null, !!gst_registered, costRateOrNull(cost_rate),
        permissionsFor(role, permissions, null), !!is_super_admin]
     );
-    res.status(201).json(rows[0]);
+    res.status(201).json(await settlePay(rows[0], payRate.value));
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Email already in use' });
     res.status(500).json({ error: 'Server error' });
@@ -135,6 +191,11 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
   if (diaries !== undefined && !validDiaries(diaries)) {
     return res.status(400).json({ error: 'Invalid diaries' });
   }
+  // Left as it was when the request doesn't mention it.
+  const payRate = req.body.pay_rate === undefined ? null : payRateFrom(req.body.pay_rate);
+  if (payRate?.error) return res.status(400).json({ error: payRate.error });
+  // The pay rate, kept or changed, and the cost worked out from it.
+  const withPayRate = row => settlePay(row, payRate ? payRate.value : undefined);
   try {
     // Keep existing diaries/rate/billing details when the request omits them
     const { rows: existingRows } = await pool.query(
@@ -184,14 +245,14 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
         [name, email.toLowerCase().trim(), role, password_hash, is_active !== false, finalDiaries, finalRateId, licence_number || null, mobile || null,
          finalAddress, finalGstNumber, finalGstRegistered, finalCostRate, finalPermissions, req.params.id, finalMobileNav, finalRateIds, finalSuper]
       );
-      return res.json(rows[0]);
+      return res.json(await withPayRate(rows[0]));
     }
     const { rows } = await pool.query(
       'UPDATE users SET name=$1, email=$2, role=$3, is_active=$4, diaries=$5, default_billing_rate_id=$6, licence_number=$7, mobile=$8, mobile_nav=$15, address=$9, gst_number=$10, gst_registered=$11, cost_rate=$12, permissions=$13, billing_rate_ids=$16, is_super_admin=$17, updated_at=NOW() WHERE id=$14 RETURNING id, name, email, role, is_super_admin, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, cost_rate, permissions, is_active, created_at',
       [name, email.toLowerCase().trim(), role, is_active !== false, finalDiaries, finalRateId, licence_number || null, mobile || null,
        finalAddress, finalGstNumber, finalGstRegistered, finalCostRate, finalPermissions, req.params.id, finalMobileNav, finalRateIds, finalSuper]
     );
-    res.json(rows[0]);
+    res.json(await withPayRate(rows[0]));
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Email already in use' });
     res.status(500).json({ error: 'Server error' });
