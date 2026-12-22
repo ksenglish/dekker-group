@@ -130,7 +130,10 @@ export default function StepFlow({
                       className={`${styles.option} ${value === o.value ? styles.optionOn : ''}`}
                       onClick={() => answer(step, o.value)}
                     >
-                      <span className={styles.art}>
+                      {/* Taller where the picture is the point of the card —
+                          a brand logo or a photograph of the unit — rather
+                          than a small drawing explaining the question. */}
+                      <span className={o.artTall ? styles.artTall : styles.art}>
                         {o.node || (o.image
                           ? <img src={o.image} alt="" className={styles.photo} />
                           : <span className={styles.noArt} aria-hidden="true">▢</span>)}

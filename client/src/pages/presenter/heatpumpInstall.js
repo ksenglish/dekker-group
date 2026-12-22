@@ -29,8 +29,11 @@ export const DEFAULT_SPEC = {
     // minimum however short the actual run, because the coil is bought in a
     // length and the offcut is not worth chasing.
     minPipeMetres: 3,
-    // Trunking comes in lengths and is bought whole. A back-to-back takes one.
+    // Trunking comes in lengths and is bought whole.
     trunkingLengthM: 2,
+    // Trunking does not cover the whole run: the last stretch is behind the
+    // wall or into the unit. A 3m back-to-back is 2m of trunking.
+    trunkingLessThanPipeM: 1,
     // Cable follows the pipe, so a longer run is more of both. Kept separate
     // from the pipe in case the two ever stop matching.
     minCableMetres: 3,
@@ -62,12 +65,22 @@ export const DEFAULT_SPEC = {
   // The sizes are the ones the trade sells; a unit whose figures match none of
   // them falls back to the generic coil rather than being priced on the wrong
   // one.
+  // rollMetres is how much pipe the Price List product is: these are sold as
+  // a roll, so the product's price is the roll's price and an install that
+  // uses 3 metres of a 20 metre roll carries 3/20 of it, not three of them.
+  // The rest stays on the van for the next job. Set to nothing where the
+  // product really is priced by the metre.
   pipeSizes: [
-    { key: '6.35-9.5', label: '¼ – ⅜', liquidMm: 6.35, gasMm: 9.5, productId: null },
-    { key: '6.35-12.7', label: '¼ – ½', liquidMm: 6.35, gasMm: 12.7, productId: null },
-    { key: '6.35-15.9', label: '¼ – ⅝', liquidMm: 6.35, gasMm: 15.9, productId: null },
-    { key: '9.52-15.9', label: '⅜ – ⅝', liquidMm: 9.52, gasMm: 15.9, productId: null },
+    { key: '6.35-9.5', label: '¼ – ⅜', liquidMm: 6.35, gasMm: 9.5, rollMetres: 20, productId: null },
+    { key: '6.35-12.7', label: '¼ – ½', liquidMm: 6.35, gasMm: 12.7, rollMetres: 20, productId: null },
+    { key: '6.35-15.9', label: '¼ – ⅝', liquidMm: 6.35, gasMm: 15.9, rollMetres: 20, productId: null },
+    { key: '9.52-15.9', label: '⅜ – ⅝', liquidMm: 9.52, gasMm: 15.9, rollMetres: 20, productId: null },
   ],
+
+  // The logo shown when the customer is choosing a brand, as a file in the
+  // Marketing Library. Nothing picked leaves the brand's name set large,
+  // which is a card that still works rather than an empty box.
+  brandLogos: {},
 
   // The isolator the unit's draw calls for. The smallest one that covers it is
   // the one quoted — an install does not get a 32A switch because the list
@@ -123,6 +136,12 @@ export const DEFAULT_SPEC = {
 };
 
 const num = (v, fallback) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback);
+const atLeastZero = (v, fallback) =>
+  (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : fallback);
+
+/** Quantities go to the job as NUMERIC(10,2), so the screen rounds the same
+ *  way the database will and the two cannot disagree by a cent. */
+const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
 
 // Matched up by key rather than by position, so a spec saved before a part was
 // added still reads, and a part dropped from the defaults stops being asked
@@ -145,6 +164,10 @@ export function readSpec(stored) {
     rules: {
       minPipeMetres: num(s.rules?.minPipeMetres, DEFAULT_SPEC.rules.minPipeMetres),
       trunkingLengthM: num(s.rules?.trunkingLengthM, DEFAULT_SPEC.rules.trunkingLengthM),
+      // Zero is a real answer here — trunking the whole length of the run —
+      // so this one is read as "a number at all", not "a number above zero".
+      trunkingLessThanPipeM: atLeastZero(
+        s.rules?.trunkingLessThanPipeM, DEFAULT_SPEC.rules.trunkingLessThanPipeM),
       minCableMetres: num(s.rules?.minCableMetres, DEFAULT_SPEC.rules.minCableMetres),
     },
     components: DEFAULT_SPEC.components.map(d => ({
@@ -155,7 +178,12 @@ export function readSpec(stored) {
     pipeSizes: DEFAULT_SPEC.pipeSizes.map(d => ({
       ...d,
       productId: byPipe.get(d.key)?.productId ?? null,
+      // Zero means the product is priced by the metre after all, so this is
+      // read as "a number at all" rather than "a number above zero".
+      rollMetres: atLeastZero(byPipe.get(d.key)?.rollMetres, d.rollMetres),
     })),
+    brandLogos: (s.brandLogos && typeof s.brandLogos === 'object'
+      && !Array.isArray(s.brandLogos)) ? { ...s.brandLogos } : {},
     isolators: DEFAULT_SPEC.isolators.map(d => ({
       ...d,
       productId: byIsolator.get(d.key)?.productId ?? null,
@@ -241,16 +269,19 @@ export function takeOff({
   pipeMetres, mount, spec, model = null, condensatePump = false, corners = 0,
 }) {
   const s = readSpec(spec);
-  const { minPipeMetres, trunkingLengthM, minCableMetres } = s.rules;
+  const { minPipeMetres, trunkingLengthM, trunkingLessThanPipeM, minCableMetres } = s.rules;
 
   const asked = Number(pipeMetres) || 0;
   const pipe = Math.max(minPipeMetres, asked);
   const cable = Math.max(minCableMetres, asked);
   const backToBack = pipe <= minPipeMetres;
 
-  // Trunking is bought in lengths and cut, so a run needs as many whole
-  // lengths as it takes to reach. The standard install takes one.
-  const trunking = trunkingLengthM > 0 ? Math.ceil(pipe / trunkingLengthM) : 0;
+  // Trunking does not cover the whole run — the last stretch goes through
+  // the wall and into the unit — so it is the pipe less that much. It is then
+  // bought in whole lengths, because it is cut from them: a 3m back-to-back
+  // is 2m of trunking, which is one 2m length.
+  const trunkMetres = Math.max(0, pipe - trunkingLessThanPipeM);
+  const trunking = trunkingLengthM > 0 ? Math.ceil(trunkMetres / trunkingLengthM) : 0;
 
   const chosen = s.mounts.find(m => m.key === mount) || null;
   const pipeSize = pipeSizeFor(model, s);
@@ -264,6 +295,8 @@ export function takeOff({
     minPipeMetres,
     trunkingLengths: trunking,
     trunkingLengthM,
+    trunkingMetres: Math.round(trunkMetres * 100) / 100,
+    trunkingLessThanPipeM,
     mount: chosen ? chosen.key : null,
     mountLabel: chosen ? chosen.label : null,
 
@@ -271,6 +304,9 @@ export function takeOff({
     unitKw: model?.kwMax || 0,
     pipeSize,
     pipeSizeLabel: pipeSize ? pipeSize.label : null,
+    // How much pipe the roll holds, so the read-back can say what fraction of
+    // one this job takes.
+    pipeRollMetres: pipeSize?.rollMetres > 0 ? pipeSize.rollMetres : 0,
     isolator,
     isolatorLabel: isolator ? isolator.label : null,
     // Beyond what the unit's own table allows. Worth saying out loud rather
@@ -321,10 +357,20 @@ export function priceUp({ plan, spec, products, unit = null }) {
     // The coil and the isolator this unit actually takes stand in for the
     // generic ones wherever the model's table says which they are.
     if (c.key === 'paircoil' && plan.pipeSize) {
+      // The product is a roll, and its price is the roll's. An install that
+      // uses 3 metres of a 20 metre roll carries 3/20 of it — the remaining
+      // 17 metres is still on the van and still ours to sell. Quoting three
+      // whole rolls for a back-to-back was costing the customer $900 of pipe
+      // on a job that uses $46 of it.
+      const roll = plan.pipeSize.rollMetres;
       lines.push({
         key: 'paircoil',
-        label: `Pair coil ${plan.pipeSize.label}`,
-        qty: plan.pipeMetres,
+        label: roll > 0
+          ? `Pair coil ${plan.pipeSize.label} — ${plan.pipeMetres}m off a ${roll}m roll`
+          : `Pair coil ${plan.pipeSize.label}`,
+        // Rounded here, to the two places the job's own quantity column keeps,
+        // so what the screen adds up and what lands on the job agree.
+        qty: roll > 0 ? round2(plan.pipeMetres / roll) : plan.pipeMetres,
         product: find(plan.pipeSize.productId),
       });
       continue;
@@ -373,7 +419,10 @@ export function priceUp({ plan, spec, products, unit = null }) {
   const priced = lines.map(l => ({
     ...l,
     unitPrice: l.product?.unit_price || 0,
-    total: (l.product?.unit_price || 0) * l.qty,
+    // Rounded at the line, where an invoice rounds. A part of a roll is a
+    // fraction of a quantity, and carrying a third of a cent through to the
+    // total is how a quote and the job it becomes end up a cent apart.
+    total: Math.round((l.product?.unit_price || 0) * l.qty),
   }));
 
   const materials = priced.reduce((t, l) => t + l.total, 0);

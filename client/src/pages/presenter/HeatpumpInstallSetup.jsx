@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import api from '../../lib/api';
 import ProductPick from '../../components/calc/ProductPick';
+import MarketingPick from '../../components/calc/MarketingPick';
+import { brandList } from './heatpumpSizing';
 import { readSpec, DEFAULT_SPEC } from './heatpumpInstall';
 import styles from './PalingFenceSetup.module.css';
 
@@ -54,9 +56,13 @@ export default function HeatpumpInstallSetup() {
       parts: m.parts.map(pt => (pt.key === partKey ? { ...pt, ...patch } : pt)),
     } : m)),
   }));
-  const pipe = (key, productId) => setSpec(s => ({
+  const pipe = (key, patch) => setSpec(s => ({
     ...s,
-    pipeSizes: s.pipeSizes.map(x => (x.key === key ? { ...x, productId } : x)),
+    pipeSizes: s.pipeSizes.map(x => (x.key === key ? { ...x, ...patch } : x)),
+  }));
+  const logo = (brand, assetId) => setSpec(s => ({
+    ...s,
+    brandLogos: { ...s.brandLogos, [brand]: assetId || undefined },
   }));
   const isolator = (key, patch) => setSpec(s => ({
     ...s,
@@ -121,6 +127,15 @@ export default function HeatpumpInstallSetup() {
               Trunking comes in
               {num(spec.rules.trunkingLengthM, v => rule('trunkingLengthM', v), 'metre lengths')}
             </label>
+            <label>
+              Trunking runs the pipe less
+              {num(spec.rules.trunkingLessThanPipeM,
+                v => rule('trunkingLessThanPipeM', v), 'metres')}
+              <em>
+                The last stretch goes through the wall and into the unit with no trunking on
+                it, so a 3 metre back-to-back is 2 metres of trunking — one 2m length
+              </em>
+            </label>
           </div>
 
           {/* ── What goes on every one ── */}
@@ -152,6 +167,29 @@ export default function HeatpumpInstallSetup() {
             </div>
           ))}
 
+          {/* ── Brand logos ── */}
+          <h4 className={styles.sub}>Brand logos</h4>
+          <p className={styles.note}>
+            What the customer sees on the screen where they pick a brand. These come out of the
+            Marketing Library, so upload the logo there once and it is here. A brand with none
+            picked shows its own name set large, which still reads — it is just not the logo.
+          </p>
+          <div className={styles.heightHead}>
+            <div>Brand</div><div /><div>Marketing Library file</div><div />
+          </div>
+          {brandList().map(b => (
+            <div key={b} className={styles.heightRow}>
+              <div className={styles.heightName}>{b}</div>
+              <div />
+              <div>
+                <MarketingPick value={spec.brandLogos?.[b] || null}
+                  placeholder={`Search for the ${b} logo…`}
+                  onChange={id => logo(b, id)} />
+              </div>
+              <div />
+            </div>
+          ))}
+
           {/* ── Pair coil by size ── */}
           <h4 className={styles.sub}>Pair coil, by the size the unit takes</h4>
           <p className={styles.note}>
@@ -160,17 +198,27 @@ export default function HeatpumpInstallSetup() {
             the Price List is this. A model with nothing recorded falls back to the standard
             pair coil above, so a gap here costs detail, not a quote.
           </p>
+          <p className={styles.note}>
+            These are sold on a roll, so the Price List price is the roll's. Say how long the
+            roll is and an install carries the metres it uses out of it — a 3 metre back-to-back
+            off a 20 metre roll is 3/20 of one, not three of them, and the other 17 metres is
+            still on the van and still ours to sell. Set the roll to 0 where the product really
+            is priced by the metre.
+          </p>
           <div className={styles.heightHead}>
-            <div>Size</div><div>Liquid / gas</div><div>Price List item</div><div />
+            <div>Size</div><div>Roll is</div><div>Price List item</div><div />
           </div>
           {spec.pipeSizes.map(ps => (
             <div key={ps.key} className={styles.heightRow}>
-              <div className={styles.heightName}>{ps.label}</div>
-              <div className={styles.note}>{ps.liquidMm} / {ps.gasMm}mm</div>
+              <div className={styles.heightName}>
+                {ps.label}
+                <em>{ps.liquidMm} / {ps.gasMm}mm</em>
+              </div>
+              <div>{num(ps.rollMetres, v => pipe(ps.key, { rollMetres: v }), 'metres')}</div>
               <div>
                 <ProductPick value={ps.productId} products={products}
                   placeholder={`Search for the ${ps.label} coil…`}
-                  onChange={id => pipe(ps.key, id)} />
+                  onChange={id => pipe(ps.key, { productId: id })} />
               </div>
               <div />
             </div>

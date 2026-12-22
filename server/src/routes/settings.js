@@ -586,6 +586,25 @@ router.put('/heatpump-install', authenticate, requireRole('admin', 'office'), as
   if (!Array.isArray(spec.mounts) || !spec.mounts.length) {
     return res.status(400).json({ error: 'Keep at least one thing to install the outdoor unit on' });
   }
+  // How far the trunking stops short of the pipe. Zero is a real answer —
+  // trunking the whole run — but more than the run itself is not.
+  if (spec.rules?.trunkingLessThanPipeM !== undefined
+    && spec.rules.trunkingLessThanPipeM !== null
+    && spec.rules.trunkingLessThanPipeM !== '') {
+    const less = Number(spec.rules.trunkingLessThanPipeM);
+    if (!Number.isFinite(less) || less < 0) {
+      return res.status(400).json({ error: 'Trunking cannot run a negative amount less than the pipe' });
+    }
+  }
+  // The roll a pipe size comes on. Zero means the product is priced by the
+  // metre after all; a negative roll would price pipe as a credit.
+  for (const ps of Array.isArray(spec.pipeSizes) ? spec.pipeSizes : []) {
+    if (ps?.rollMetres === undefined || ps.rollMetres === null || ps.rollMetres === '') continue;
+    const roll = Number(ps.rollMetres);
+    if (!Number.isFinite(roll) || roll < 0) {
+      return res.status(400).json({ error: 'A roll of pipe cannot be less than nothing long' });
+    }
+  }
   // An isolator that covers no amps would be chosen for every unit, because
   // the smallest one that covers the draw is the one quoted.
   for (const iso of Array.isArray(spec.isolators) ? spec.isolators : []) {

@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import api from '../../lib/api';
 
 // Product images and brochures sit behind the same authentication as
@@ -57,4 +58,27 @@ export async function fetchAsDataUrl(path) {
 export async function fetchAuthedObjectUrl(path) {
   const { data: blob } = await api.get(path, { responseType: 'blob' });
   return { url: URL.createObjectURL(blob), type: blob.type || '' };
+}
+
+/**
+ * A file behind authentication, as a URL an <img> can use.
+ *
+ * Product photos, brochures and Marketing Library files all sit behind the
+ * same bearer token, and all of them end up in an <img src> sooner or later.
+ * Pass null for the path to show nothing without breaking the rule about
+ * where hooks may be called.
+ */
+export function useAuthedUrl(path) {
+  const [url, setUrl] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!path) { setUrl(null); setFailed(false); return undefined; }
+    let cancelled = false;
+    setUrl(null); setFailed(false);
+    loadAuthedFile(path)
+      .then(f => { if (!cancelled) setUrl(f.url); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [path]);
+  return { url, failed };
 }

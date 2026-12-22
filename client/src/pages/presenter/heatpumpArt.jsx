@@ -42,11 +42,13 @@ export function RoomGlyph({ heightM = 2.4, tallestM = 3.0 }) {
       <path d={`M 37 ${ceilY + 17} q 10 6 20 4`} fill="none" stroke={WARM} strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
       <path d={`M 37 ${ceilY + 22} q 14 8 28 5`} fill="none" stroke={WARM} strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
 
-      {/* The stud, dimensioned, because that is the thing being chosen. */}
+      {/* The stud, dimensioned, because that is the thing being chosen. As
+          many decimal places as the height actually has: a card reading 2.55m
+          with 2.5m drawn beside it is two different answers. */}
       <line x1="98" y1={ceilY} x2="98" y2={floorY} stroke={UNIT_EDGE} strokeWidth="0.9"
         markerStart="url(#hpTick)" markerEnd="url(#hpTick)" />
       <text x="94" y={(ceilY + floorY) / 2 + 3} textAnchor="end"
-        fontSize="11" fill={UNIT_EDGE} fontWeight="600">{heightM.toFixed(1)}m</text>
+        fontSize="11" fill={UNIT_EDGE} fontWeight="600">{Math.round(heightM * 100) / 100}m</text>
 
       <defs>
         <marker id="hpTick" markerWidth="5" markerHeight="5" refX="2.5" refY="2.5" orient="auto">
@@ -206,7 +208,7 @@ export function UnitGlyph({ kind = 'backToBack' }) {
  * mark where the room being quoted falls — so a range that cannot do the job
  * says so before it is chosen rather than two questions later.
  */
-export function SpanGlyph({ minKw, maxKw, needKw = 0, floorKw = 0, ceilKw = 1 }) {
+export function SpanGlyph({ minKw, maxKw, needKw = 0, floorKw = 0, ceilKw = 1, compact = false }) {
   const x0 = 12, x1 = W - 12;
   const y = 52;
   const at = kw => {
@@ -216,7 +218,9 @@ export function SpanGlyph({ minKw, maxKw, needKw = 0, floorKw = 0, ceilKw = 1 })
   const covers = needKw > 0 && needKw >= minKw && needKw <= maxKw;
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-hidden="true">
+    // Cropped to the band the bar and its labels actually occupy, for a card
+    // where the bar is a footnote under a logo rather than the whole picture.
+    <svg viewBox={compact ? `0 26 ${W} 52` : `0 0 ${W} ${H}`} role="img" aria-hidden="true">
       {/* Everything on offer, faint, so each range is seen against the rest. */}
       <line x1={x0} y1={y} x2={x1} y2={y} stroke="#e2e8f0" strokeWidth="5" strokeLinecap="round" />
       {/* This range. */}

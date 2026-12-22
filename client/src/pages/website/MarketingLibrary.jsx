@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
-import { loadAuthedFile } from '../../components/products/authedFile';
+import { useAuthedUrl } from '../../components/products/authedFile';
 import fileTypes from '../../../../shared/marketingFileTypes.json';
 import styles from './Marketing.module.css';
 import { useMayDelete } from '../../lib/useMayDelete';
@@ -36,21 +36,6 @@ const KIND_ICON = { pdf: '📄', video: '🎬', image: '🖼', file: '📎' };
 
 // A file from the library, fetched with the login token (an <img src> can't
 // send one) and cached for the page, so scrolling back up doesn't refetch.
-function useAuthedUrl(path) {
-  const [url, setUrl] = useState(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!path) return undefined;
-    let cancelled = false;
-    setUrl(null); setFailed(false);
-    loadAuthedFile(path)
-      .then(f => { if (!cancelled) setUrl(f.url); })
-      .catch(() => { if (!cancelled) setFailed(true); });
-    return () => { cancelled = true; };
-  }, [path]);
-  return { url, failed };
-}
-
 function Thumb({ asset }) {
   const { url, failed } = useAuthedUrl(asset.has_thumb ? `/marketing/assets/${asset.id}/thumb` : null);
   if (!asset.has_thumb || failed) {

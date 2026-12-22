@@ -10,6 +10,7 @@ import {
 import { takeOff, priceUp, labourLines, readSpec } from './heatpumpInstall';
 import ProductImage from '../../components/products/ProductImage';
 import BrochureView from '../../components/products/BrochureView';
+import { BrandMark, RangeShot } from './heatpumpShowcase';
 import {
   RoomGlyph, MountGlyph, InsulationGlyph, UnitGlyph, SpanGlyph, DrainGlyph, CornerGlyph,
 } from './heatpumpArt';
@@ -40,10 +41,12 @@ const EVERYTHING = spanOf(HEATPUMP_MODELS);
 
 const CEILINGS = [
   { value: 2.4, label: '2.4m', sub: 'Standard' },
-  { value: 2.1, label: '2.1m', sub: 'Low, or a sloping ceiling at its lowest' },
+  { value: 2.55, label: '2.55m', sub: 'A little over standard' },
   { value: 2.7, label: '2.7m', sub: 'High stud' },
-  { value: 3.0, label: '3.0m', sub: 'Very high, or a raked ceiling' },
 ];
+// Anything else — a raked ceiling, an old villa, a converted garage — gets
+// measured rather than rounded to the nearest card.
+const CEILING_OTHER = 'other';
 
 export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChange }) {
   const [spec, setSpec] = useState(() => readSpec(null));
@@ -87,6 +90,7 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
       // No corners means there is no count to remember. Left behind it comes
       // back the next time there are some, as a number nobody chose.
       if (id === 'corners' && !value) delete next.cornerCount;
+      if (id === 'ceiling' && value !== CEILING_OTHER) delete next.ceilingOther;
       return next;
     });
   }, []);
@@ -97,9 +101,12 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
   // shown and the only one there is stands as the answer. Asking a question
   // with a single card on it wastes a screen and reads as a mistake.
   const series = answers.series || seriesList(brand)[0] || linked.series;
+  const ceilingM = answers.ceiling === CEILING_OTHER
+    ? Number(answers.ceilingOther) || 0
+    : Number(answers.ceiling) || 0;
   const kwValue = heatLoadKw({
     m2: answers.m2,
-    ceilingHeightM: answers.ceiling,
+    ceilingHeightM: ceilingM,
     insulation: answers.insulation,
   });
 
@@ -122,10 +129,32 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
       question: 'How high is the ceiling?',
       hint: 'It is the volume that decides the load, so a high stud needs a bigger unit for the same floor.',
       kind: 'choice',
-      options: CEILINGS.map(c => ({
-        value: c.value, label: c.label, sub: c.sub,
-        node: <RoomGlyph heightM={c.value} />,
-      })),
+      options: [
+        ...CEILINGS.map(c => ({
+          value: c.value, label: c.label, sub: c.sub,
+          node: <RoomGlyph heightM={c.value} />,
+        })),
+        {
+          value: CEILING_OTHER,
+          label: 'Other',
+          sub: 'Measure it and type it in',
+          node: <RoomGlyph heightM={3.2} />,
+        },
+      ],
+    },
+    {
+      id: 'ceilingOther',
+      // Only where none of the three fitted. Nobody who picked 2.4m is asked
+      // to confirm it is 2.4m.
+      when: a => a.ceiling === CEILING_OTHER,
+      question: 'How high is it?',
+      hint: 'Floor to ceiling. On a raked ceiling, take the average of the low end and the high.',
+      kind: 'number',
+      unit: 'm',
+      min: 1.8,
+      max: 6,
+      step: 0.05,
+      placeholder: '',
     },
     {
       id: 'insulation',
@@ -148,9 +177,17 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
           value: b,
           label: b,
           sub: span ? `${span.minKw.toFixed(1)} – ${span.maxKw.toFixed(1)} kW across its ranges` : '',
-          node: span && (
-            <SpanGlyph minKw={span.minKw} maxKw={span.maxKw} needKw={kwValue}
-              floorKw={EVERYTHING.minKw} ceilKw={EVERYTHING.maxKw} />
+          artTall: true,
+          // The logo is what the customer recognises; the kW bar under it is
+          // what decides whether the brand can do this room at all.
+          node: (
+            <span className={styles.brandCard}>
+              <BrandMark brand={b} assetId={spec.brandLogos?.[b]} />
+              {span && (
+                <SpanGlyph minKw={span.minKw} maxKw={span.maxKw} needKw={kwValue}
+                  floorKw={EVERYTHING.minKw} ceilKw={EVERYTHING.maxKw} compact />
+              )}
+            </span>
           ),
         };
       }),
@@ -162,14 +199,21 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
       hint: 'The series within that brand.',
       kind: 'choice',
       options: seriesList(brand).map(s => {
-        const span = spanOf(HEATPUMP_MODELS.filter(m => m.brand === brand && m.series === s));
+        const inRange = HEATPUMP_MODELS.filter(m => m.brand === brand && m.series === s);
+        const span = spanOf(inRange);
         return {
           value: s,
           label: s,
           sub: span ? `${span.minKw.toFixed(1)} – ${span.maxKw.toFixed(1)} kW` : '',
-          node: span && (
-            <SpanGlyph minKw={span.minKw} maxKw={span.maxKw} needKw={kwValue}
-              floorKw={EVERYTHING.minKw} ceilKw={EVERYTHING.maxKw} />
+          artTall: true,
+          node: (
+            <span className={styles.rangeCard}>
+              <RangeShot models={inRange} products={products} />
+              {span && (
+                <SpanGlyph minKw={span.minKw} maxKw={span.maxKw} needKw={kwValue}
+                  floorKw={EVERYTHING.minKw} ceilKw={EVERYTHING.maxKw} compact />
+              )}
+            </span>
           ),
         };
       }),
@@ -343,7 +387,7 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
   }
 
   const readBack = plan ? [
-    { label: 'Room', value: `${answers.m2}m² at ${answers.ceiling}m` },
+    { label: 'Room', value: `${answers.m2}m² at ${ceilingM}m` },
     { label: 'Heating load', value: `${kwValue.toFixed(2)} kW` },
     { label: 'Unit', value: chosenModel ? chosenModel.model : 'none chosen' },
     { label: 'Outdoor unit on', value: plan.mountLabel || 'nothing chosen' },
@@ -353,11 +397,21 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
         ? `${plan.pipeMetres}m, back to back`
         : `${plan.pipeMetres}m`,
     },
-    { label: 'Pair coil', value: plan.pipeSizeLabel || 'standard' },
+    {
+      label: 'Pair coil',
+      // How much of a roll this job takes, said here so the figure on the
+      // quote is not a surprise. A back-to-back is a sixth of one.
+      value: plan.pipeSizeLabel
+        ? `${plan.pipeSizeLabel}${plan.pipeRollMetres > 0
+          ? `, ${plan.pipeMetres}m off a ${plan.pipeRollMetres}m roll` : ''}`
+        : 'standard',
+    },
     { label: 'Isolator', value: plan.isolatorLabel || 'standard' },
     {
       label: 'Trunking',
-      value: `${plan.trunkingLengths} × ${plan.trunkingLengthM}m${
+      // The metres first, because that is the thing somebody can check against
+      // the wall; the lengths are how it gets bought.
+      value: `${plan.trunkingMetres}m — ${plan.trunkingLengths} × ${plan.trunkingLengthM}m${
         plan.corners > 0 ? `, ${plan.corners} bend${plan.corners === 1 ? '' : 's'}` : ''}`,
     },
     ...(plan.condensatePump ? [{ label: 'Condensate', value: 'Pumped' }] : []),
@@ -420,14 +474,14 @@ function RoomSize({ value, set }) {
         <label>
           <span>Length</span>
           <input type="number" inputMode="decimal" min="0" step="0.1" value={length}
-            onChange={e => sides(e.target.value, width)} placeholder="4.5" />
+            onChange={e => sides(e.target.value, width)} placeholder="" />
           <em>m</em>
         </label>
         <span className={styles.times}>×</span>
         <label>
           <span>Width</span>
           <input type="number" inputMode="decimal" min="0" step="0.1" value={width}
-            onChange={e => sides(length, e.target.value)} placeholder="3.8" />
+            onChange={e => sides(length, e.target.value)} placeholder="" />
           <em>m</em>
         </label>
       </div>
@@ -435,7 +489,7 @@ function RoomSize({ value, set }) {
       <p className={styles.orType}>or type the floor area straight in</p>
       <label className={styles.areaRow}>
         <input type="number" inputMode="decimal" min="0" step="0.1" value={area}
-          onChange={e => setArea(e.target.value)} placeholder="17.1" />
+          onChange={e => setArea(e.target.value)} placeholder="" />
         <em>m²</em>
       </label>
 
