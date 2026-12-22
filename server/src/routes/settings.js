@@ -448,6 +448,18 @@ const phoneLineIn = text => String(text || '').split('\n')
     && !/[a-z]{4}/i.test(l.replace(/^(ph|tel|phone|mob|mobile)[\s.:]*/i, '')))
   || '';
 
+// Day-before reminder emails to customers (services/jobReminders.js). Off
+// until an admin turns it on.
+router.get('/job-reminders', authenticate, requireRole('admin'), async (req, res) => {
+  try { res.json(await require('../services/jobReminders').getSettings()); }
+  catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/job-reminders', authenticate, requireRole('admin'), async (req, res) => {
+  try { res.json(await require('../services/jobReminders').setEnabled(req.body?.enabled === true)); }
+  catch { res.status(500).json({ error: 'Server error' }); }
+});
+
 router.get('/office-contact', authenticate, async (req, res) => {
   try {
     const { rows } = await pool.query(

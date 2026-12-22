@@ -1,0 +1,54 @@
+import { useEffect, useState } from 'react';
+import api from '../../lib/api';
+import styles from './Settings.module.css';
+
+// Day-before reminder emails to customers (server: services/jobReminders.js).
+export default function JobRemindersCard() {
+  const [enabled, setEnabled] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.get('/settings/job-reminders')
+      .then(r => setEnabled(r.data.enabled === true))
+      .catch(() => setError('Could not load the reminder setting.'));
+  }, []);
+
+  async function toggle(next) {
+    setSaving(true); setError('');
+    try {
+      const { data } = await api.put('/settings/job-reminders', { enabled: next });
+      setEnabled(data.enabled === true);
+    } catch {
+      setError('Could not save. Please try again.');
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <div className={styles.card} style={{ marginTop: 20 }}>
+      <div className={styles.cardHeader}><h2>Customer reminders</h2></div>
+      <div className={styles.cardBody}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 600 }}>
+          <input type="checkbox" checked={enabled === true} disabled={enabled === null || saving}
+            onChange={e => toggle(e.target.checked)} style={{ width: 'auto' }} />
+          Email customers a reminder the day before a booked job
+        </label>
+        <p style={{ marginTop: 10, fontSize: 13, color: '#64748b', lineHeight: 1.5 }}>
+          Goes out between 3pm and 8pm the day before, for operations bookings in the diary (not
+          sales appointments), with the earliest start time that day. One per job per day. Not sent
+          when the job is complete, invoiced or cancelled, when the customer has no email address, or
+          when the customer is ticked &ldquo;No reminder emails&rdquo;. Replies go to the office.
+        </p>
+        <div style={{ marginTop: 12, padding: 14, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 13, lineHeight: 1.6 }}>
+          <div style={{ color: '#64748b', marginBottom: 6 }}>Subject: Reminder: we&rsquo;re with you tomorrow at 9:00am</div>
+          Hi Jim,<br /><br />
+          Just a reminder that the Dekker Group team is booked to be with you <strong>tomorrow,
+          Thursday 24 December, starting at 9:00am</strong> at 12 Example Street.<br /><br />
+          If that no longer suits, just reply to this email or call us on (office number).<br /><br />
+          Thanks,<br />The Dekker Group team
+        </div>
+        {error && <div className={styles.errorMsg} style={{ marginTop: 12 }}>{error}</div>}
+      </div>
+    </div>
+  );
+}

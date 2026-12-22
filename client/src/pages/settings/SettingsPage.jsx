@@ -13,6 +13,7 @@ import ProposalTemplatesTab from './ProposalTemplatesTab';
 import SuppliersTab from './SuppliersTab';
 import SubcontractorsTab from './SubcontractorsTab';
 import styles from './Settings.module.css';
+import JobRemindersCard from './JobRemindersCard';
 import { overlayClose } from '../../lib/overlayClose';
 import RichTextEditor from '../../components/RichTextEditor';
 import { isHtml } from '../../lib/richText';
@@ -177,6 +178,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
               </div>
+              {isAdmin(user?.role) && <JobRemindersCard />}
             </div>
           )}
 
