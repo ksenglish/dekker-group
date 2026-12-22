@@ -5,20 +5,22 @@ import styles from './Settings.module.css';
 // Day-before reminder emails to customers (server: services/jobReminders.js).
 export default function JobRemindersCard() {
   const [enabled, setEnabled] = useState(null);
+  const [signAs, setSignAs] = useState('team');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     api.get('/settings/job-reminders')
-      .then(r => setEnabled(r.data.enabled === true))
+      .then(r => { setEnabled(r.data.enabled === true); setSignAs(r.data.sign_as === 'claudia' ? 'claudia' : 'team'); })
       .catch(() => setError('Could not load the reminder setting.'));
   }, []);
 
-  async function toggle(next) {
+  async function save(change) {
     setSaving(true); setError('');
     try {
-      const { data } = await api.put('/settings/job-reminders', { enabled: next });
+      const { data } = await api.put('/settings/job-reminders', change);
       setEnabled(data.enabled === true);
+      setSignAs(data.sign_as === 'claudia' ? 'claudia' : 'team');
     } catch {
       setError('Could not save. Please try again.');
     } finally { setSaving(false); }
@@ -30,7 +32,7 @@ export default function JobRemindersCard() {
       <div className={styles.cardBody}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 600 }}>
           <input type="checkbox" checked={enabled === true} disabled={enabled === null || saving}
-            onChange={e => toggle(e.target.checked)} style={{ width: 'auto' }} />
+            onChange={e => save({ enabled: e.target.checked })} style={{ width: 'auto' }} />
           Email customers a reminder the day before a booked job
         </label>
         <p style={{ marginTop: 10, fontSize: 13, color: '#64748b', lineHeight: 1.5 }}>
@@ -42,13 +44,21 @@ export default function JobRemindersCard() {
           (&ldquo;starting on your new fence&rdquo;, &ldquo;mowing your lawns&rdquo;); if she
           can&rsquo;t, a plain wording from the job type is used.
         </p>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, fontSize: 13 }}>
+          Signed by
+          <select value={signAs} disabled={enabled === null || saving}
+            onChange={e => save({ sign_as: e.target.value })} style={{ width: 'auto' }}>
+            <option value="team">The Dekker Group team</option>
+            <option value="claudia">Claudia, on behalf of the Dekker Group team</option>
+          </select>
+        </label>
         <div style={{ marginTop: 12, padding: 14, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 13, lineHeight: 1.6 }}>
           <div style={{ color: '#64748b', marginBottom: 6 }}>Subject: Reminder: we&rsquo;re starting on your new fence tomorrow at 9:00am</div>
           Hi Jim,<br /><br />
           Just a reminder that we&rsquo;re starting on your new fence <strong>tomorrow, Thursday,
           24 December, from 9:00am</strong>, at 12 Example Street.<br /><br />
           If that no longer suits, just reply to this email or call us on (office number).<br /><br />
-          Thanks,<br />The Dekker Group team
+          Thanks,<br />{signAs === 'claudia' ? <>Claudia<br />on behalf of the Dekker Group team</> : 'The Dekker Group team'}
         </div>
         {error && <div className={styles.errorMsg} style={{ marginTop: 12 }}>{error}</div>}
       </div>

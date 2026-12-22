@@ -456,7 +456,7 @@ router.get('/job-reminders', authenticate, requireRole('admin'), async (req, res
 });
 
 router.put('/job-reminders', authenticate, requireRole('admin'), async (req, res) => {
-  try { res.json(await require('../services/jobReminders').setEnabled(req.body?.enabled === true)); }
+  try { res.json(await require('../services/jobReminders').saveSettings(req.body || {})); }
   catch { res.status(500).json({ error: 'Server error' }); }
 });
 

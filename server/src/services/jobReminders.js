@@ -26,7 +26,8 @@ const SETTING_KEY = 'job_reminder_emails';
 const FROM_HOUR = 15;
 const UNTIL_HOUR = 20;
 const EVERY = 15 * 60 * 1000;
-const SIGN_OFF = 'The Dekker Group team';
+// How the email is signed: chosen in Settings, the team unless Claudia.
+const SIGN_OFFS = { team: ['The Dekker Group team'], claudia: ['Claudia', 'on behalf of the Dekker Group team'] };
 
 const escapeHtml = s => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -58,14 +59,30 @@ function timeLabel(t) {
 async function getSettings() {
   const { rows } = await pool.query('SELECT value FROM settings WHERE key = $1', [SETTING_KEY]);
   const v = rows[0]?.value;
-  return { enabled: !!(v && typeof v === 'object' && v.enabled === true) };
+  const o = v && typeof v === 'object' ? v : {};
+  return { enabled: o.enabled === true, sign_as: o.sign_as === 'claudia' ? 'claudia' : 'team' };
+}
+
+// Either or both of { enabled, sign_as }; what isn't given is kept.
+async function saveSettings(change = {}) {
+  const now = await getSettings();
+  const next = {
+    enabled: typeof change.enabled === 'boolean' ? change.enabled : now.enabled,
+    sign_as: change.sign_as === 'claudia' || change.sign_as === 'team' ? change.sign_as : now.sign_as,
+  };
+  await pool.query(
+    `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, NOW())
+     ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = NOW()`,
+    [SETTING_KEY, JSON.stringify(next)]
+  );
+  return getSettings();
 }
 
 async function setEnabled(enabled) {
   await pool.query(
     `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, NOW())
      ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = NOW()`,
-    [SETTING_KEY, JSON.stringify({ enabled: !!enabled })]
+    [SETTING_KEY, JSON.stringify({ ...(await getSettings()), enabled: !!enabled })]
   );
   return getSettings();
 }
@@ -184,7 +201,8 @@ async function visitPhrase(job) {
   return fallbackPhrase(job);
 }
 
-function reminderEmail({ job, visitDate, phone, phrase = fallbackPhrase(job) }) {
+function reminderEmail({ job, visitDate, phone, phrase = fallbackPhrase(job), signAs = 'team' }) {
+  const signOff = SIGN_OFFS[signAs] || SIGN_OFFS.team;
   const name = String(job.contact_name || job.customer_name || '').trim().split(/\s+/)[0] || 'there';
   const day = dayLabel(visitDate);
   const time = timeLabel(job.start_time);
@@ -202,7 +220,7 @@ function reminderEmail({ job, visitDate, phone, phrase = fallbackPhrase(job) }) 
     contact,
     '',
     'Thanks,',
-    SIGN_OFF,
+    ...signOff,
   ].join('\n');
   const html = `
 <div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1f2937;max-width:560px">
@@ -210,7 +228,7 @@ function reminderEmail({ job, visitDate, phone, phrase = fallbackPhrase(job) }) 
   <p>Just a reminder that we're ${escapeHtml(phrase)}
      <strong>${escapeHtml(when)}</strong>${escapeHtml(where)}.</p>
   <p>${escapeHtml(contact)}</p>
-  <p>Thanks,<br>${escapeHtml(SIGN_OFF)}</p>
+  <p>Thanks,<br>${signOff.map(escapeHtml).join('<br>')}</p>
 </div>`;
   return { subject, html, text };
 }
@@ -218,8 +236,9 @@ function reminderEmail({ job, visitDate, phone, phrase = fallbackPhrase(job) }) 
 // One pass. `force` skips the on/off setting and the time window (tests only).
 async function runReminders({ now = new Date(), force = false } = {}) {
   const result = { sent: [], failed: [], skipped: null, visitDate: null };
+  const settings = await getSettings();
   if (!force) {
-    if (!(await getSettings()).enabled) { result.skipped = 'turned off'; return result; }
+    if (!settings.enabled) { result.skipped = 'turned off'; return result; }
     const h = nzHour(now);
     if (h < FROM_HOUR || h >= UNTIL_HOUR) { result.skipped = 'outside 3pm–8pm'; return result; }
   }
@@ -239,7 +258,7 @@ async function runReminders({ now = new Date(), force = false } = {}) {
     if (!rowCount) continue;
     try {
       const phrase = await visitPhrase(job);
-      await sendMail({ to: job.email, replyTo: OFFICE_RECORDS_EMAIL, ...reminderEmail({ job, visitDate, phone, phrase }) });
+      await sendMail({ to: job.email, replyTo: OFFICE_RECORDS_EMAIL, ...reminderEmail({ job, visitDate, phone, phrase, signAs: settings.sign_as }) });
       await pool.query(`UPDATE job_reminders SET status = 'sent', sent_at = NOW() WHERE job_id = $1 AND visit_date = $2`, [job.id, visitDate]);
       await pool.query(
         `INSERT INTO email_log (job_id, customer_id, type, recipient, status) VALUES ($1, $2, 'reminder', $3, 'sent')`,
@@ -271,7 +290,7 @@ function startJobReminders() {
 }
 
 module.exports = {
-  runReminders, startJobReminders, findDue, reminderEmail, getSettings, setEnabled, timeLabel, dayLabel,
+  runReminders, startJobReminders, findDue, reminderEmail, getSettings, setEnabled, saveSettings, timeLabel, dayLabel,
   fallbackPhrase, usablePhrase, visitPhrase,
   _setPhraseWriter: fn => { phraseWriter = fn; },
 };
