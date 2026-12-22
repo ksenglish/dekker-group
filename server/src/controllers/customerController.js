@@ -118,13 +118,14 @@ async function create(req, res) {
   try {
     const { rows } = await pool.query(
       `INSERT INTO customers (name, company, contact_name, phone, mobile, email, lead_source,
-         address_street, address_city, address_region, address_postcode, address_country, extra_emails)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+         address_street, address_city, address_region, address_postcode, address_country, extra_emails,
+         no_reminder_emails)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
       [name, company || null, contact_name || null, phone || null, mobile || null,
        email || null, lead_source || null,
        address_street || null, address_city || null, address_region || null,
        address_postcode || null, address_country || 'New Zealand',
-       cleanExtraEmails(req.body?.extra_emails, email)]
+       cleanExtraEmails(req.body?.extra_emails, email), req.body?.no_reminder_emails === true]
     );
     // Auto-create the default site from the customer's own address. It stays
     // in sync with that address on every later update (see syncPrimarySite).
@@ -150,13 +151,15 @@ async function update(req, res) {
       `UPDATE customers SET name=$1, company=$2, contact_name=$3, phone=$4, mobile=$5,
          email=$6, lead_source=$7, address_street=$8, address_city=$9,
          address_region=$10, address_postcode=$11, address_country=$12,
-         extra_emails=$13, updated_at=NOW()
+         extra_emails=$13,
+         no_reminder_emails=COALESCE($15, no_reminder_emails), updated_at=NOW()
        WHERE id=$14 RETURNING *`,
       [name, company || null, contact_name || null, phone || null, mobile || null,
        email || null, lead_source || null,
        address_street || null, address_city || null, address_region || null,
        address_postcode || null, address_country || 'New Zealand',
-       cleanExtraEmails(req.body?.extra_emails, email), req.params.id]
+       cleanExtraEmails(req.body?.extra_emails, email), req.params.id,
+       typeof req.body?.no_reminder_emails === 'boolean' ? req.body.no_reminder_emails : null]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Customer not found' });
     await syncPrimarySite(rows[0]);

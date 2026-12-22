@@ -21,6 +21,8 @@ const EMPTY_FORM = {
   // Everybody else at this customer who should get a quote. The main address
   // above stays the one it is addressed to.
   extra_emails: [],
+  // Day-before visit reminders (Settings › Customer reminders) are not sent.
+  no_reminder_emails: false,
   lead_source: '',
   address_street: '', address_city: '', address_region: '', address_postcode: '',
   address_country: 'New Zealand',
@@ -86,6 +88,7 @@ export default function CustomerDetail() {
           mobile:           data.mobile || '',
           email:            data.email || '',
           extra_emails:     Array.isArray(data.extra_emails) ? data.extra_emails : [],
+          no_reminder_emails: data.no_reminder_emails === true,
           lead_source:      data.lead_source || '',
           address_street:   data.address_street || '',
           address_city:     data.address_city || '',
@@ -425,6 +428,11 @@ export default function CustomerDetail() {
                       </span>
                     )}
                   </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 13, fontWeight: 400 }}>
+                    <input type="checkbox" checked={form.no_reminder_emails}
+                      onChange={e => set('no_reminder_emails', e.target.checked)} style={{ width: 'auto' }} />
+                    No reminder emails (the day before a booked job)
+                  </label>
                 </div>
                 {user?.role !== 'operations' && (
                   <div className={styles.field}>
