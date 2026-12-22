@@ -38,12 +38,15 @@ export default function JobRemindersCard() {
           sales appointments), with the earliest start time that day. One per job per day. Not sent
           when the job is complete, invoiced or cancelled, when the customer has no email address, or
           when the customer is ticked &ldquo;No reminder emails&rdquo;. Replies go to the office.
+          Claudia words what the visit is for from the job&rsquo;s type and description
+          (&ldquo;starting on your new fence&rdquo;, &ldquo;mowing your lawns&rdquo;); if she
+          can&rsquo;t, a plain wording from the job type is used.
         </p>
         <div style={{ marginTop: 12, padding: 14, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 13, lineHeight: 1.6 }}>
-          <div style={{ color: '#64748b', marginBottom: 6 }}>Subject: Reminder: we&rsquo;re with you tomorrow at 9:00am</div>
+          <div style={{ color: '#64748b', marginBottom: 6 }}>Subject: Reminder: we&rsquo;re starting on your new fence tomorrow at 9:00am</div>
           Hi Jim,<br /><br />
-          Just a reminder that the Dekker Group team is booked to be with you <strong>tomorrow,
-          Thursday 24 December, starting at 9:00am</strong> at 12 Example Street.<br /><br />
+          Just a reminder that we&rsquo;re starting on your new fence <strong>tomorrow, Thursday,
+          24 December, from 9:00am</strong>, at 12 Example Street.<br /><br />
           If that no longer suits, just reply to this email or call us on (office number).<br /><br />
           Thanks,<br />The Dekker Group team
         </div>
