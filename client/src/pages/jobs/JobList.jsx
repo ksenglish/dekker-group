@@ -7,6 +7,7 @@ import { canAct, isAdmin as isAdminRole } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import styles from './Jobs.module.css';
 import { overlayClose } from '../../lib/overlayClose';
+import { repeatLabel } from '../../lib/repeat';
 
 const STATUSES = ['new', 'quoted', 'scheduled', 'in_progress', 'invoiced', 'complete', 'cancelled'];
 const PRIORITIES = ['low', 'medium', 'high'];
@@ -334,7 +335,7 @@ export default function JobList() {
                       {tpl.description && <div className={styles.templateDesc}>{tpl.description}</div>}
                       <div className={styles.templateMeta}>
                         Priority: {tpl.priority}
-                        {tpl.is_recurring && ` · Recurring ${tpl.recurrence_interval}`}
+                        {tpl.is_recurring && ` · Recurring ${repeatLabel(tpl.recurrence_interval)}`}
                       </div>
                     </button>
                   ))}

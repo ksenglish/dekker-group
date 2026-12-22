@@ -200,6 +200,7 @@ router.get('/notify-targets', c.getNotifyTargets);
 router.get('/:id', c.get);
 router.put('/:id', requireRole('admin'), c.update);
 router.patch('/:id/status', requireRole('admin', 'office'), c.updateStatus);
+router.post('/:id/copy', requireRole('admin', 'office'), c.copy);
 router.delete('/:id', requireDeleter, c.remove);
 
 // Hours on this job broken down by billing rate, and — for admins — what they

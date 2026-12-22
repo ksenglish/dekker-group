@@ -209,7 +209,12 @@ async function notifyJobComplete({ jobId, actor }) {
 async function onJobStatusChanged({ jobId, status, actor }) {
   if (!jobId) return null;
   try {
-    if (await isCompleteStatus(status)) return await notifyJobComplete({ jobId, actor });
+    if (await isCompleteStatus(status)) {
+      // A recurring job's next visit (services/repeatJobs.js). Required here:
+      // that module reaches this one through jobStatusFlow.
+      await require('../services/repeatJobs').repeatCompletedJob(jobId);
+      return await notifyJobComplete({ jobId, actor });
+    }
     await pool.query(
       'UPDATE jobs SET complete_notified_at = NULL WHERE id = $1 AND complete_notified_at IS NOT NULL',
       [jobId]

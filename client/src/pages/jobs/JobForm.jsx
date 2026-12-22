@@ -5,6 +5,7 @@ import { formatJobNumber } from '../../lib/formatJobNumber';
 import RichTextEditor from '../../components/RichTextEditor';
 import TeamMemberMultiSelect from '../../components/TeamMemberMultiSelect';
 import styles from './Jobs.module.css';
+import { REPEAT_OPTIONS, repeatBooksDiary } from '../../lib/repeat';
 
 export default function JobForm({ initial, onSave, onCancel }) {
   const [searchParams] = useSearchParams();
@@ -159,16 +160,22 @@ export default function JobForm({ initial, onSave, onCancel }) {
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', marginBottom: 0 }}>
             <input type="checkbox" checked={form.is_recurring} onChange={e => set('is_recurring', e.target.checked)}
               style={{ width: 16, height: 16, accentColor: 'var(--color-primary)', cursor: 'pointer' }} />
-            Recurring maintenance job
+            Recurring job (repeats when completed)
           </label>
           {form.is_recurring && (
             <select value={form.recurrence_interval} onChange={e => set('recurrence_interval', e.target.value)}
               style={{ padding: '6px 10px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius)', fontSize: 14 }}>
-              <option value="monthly">Monthly</option>
-              <option value="quarterly">Quarterly</option>
-              <option value="biannual">Every 6 months</option>
-              <option value="annual">Annual</option>
+              {REPEAT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
+          )}
+          {form.is_recurring && (
+            <span style={{ fontSize: 12, color: 'var(--color-text-muted)', flexBasis: '100%' }}>
+              When this job is completed, the next one is made with the same line items and team
+              {repeatBooksDiary(form.recurrence_interval)
+                ? ', and booked into the diary at the same time, one interval after this visit.'
+                : ', due one interval later, for the office to book.'}
+              {' '}Untick on the upcoming job to stop the repeat.
+            </span>
           )}
         </div>
 

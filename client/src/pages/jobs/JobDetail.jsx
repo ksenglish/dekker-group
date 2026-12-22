@@ -5,7 +5,8 @@ import api from '../../lib/api';
 import OutsideScheduleDialog from '../../components/time/OutsideScheduleDialog';
 import RunningTimers from '../../components/time/RunningTimers';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin, canAct, canSeeCosts, canPresent, mayDelete } from '../../lib/permissions';
+import { isAdmin, canAct, canSeeCosts, canPresent, mayDelete, isOfficeLevel } from '../../lib/permissions';
+import { repeatLabel, repeatBooksDiary } from '../../lib/repeat';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
 import { isHtml, safeHtml, renderHtml, textToHtml, hasWords } from '../../lib/richText';
@@ -1820,6 +1821,20 @@ export default function JobDetail() {
     setTimeout(() => setBillFlash(''), 5000);
   }
 
+  // A new job with the same customer, site, type, description, team and line
+  // items; nothing booked or invoiced. Opens the copy.
+  const [copying, setCopying] = useState(false);
+  async function handleCopy() {
+    if (!confirm(`Copy job ${formatJobNumber(job)}? A new job is made with the same customer, team and line items, with nothing booked.`)) return;
+    setCopying(true);
+    try {
+      const { data } = await api.post(`/jobs/${id}/copy`);
+      navigate(`/jobs/${data.id}`);
+    } catch (err) {
+      alert(err.response?.data?.error || 'Could not copy the job.');
+    } finally { setCopying(false); }
+  }
+
   async function handleDelete() {
     if (!confirm(`Delete job ${formatJobNumber(job)}? This cannot be undone.`)) return;
     try {
@@ -1942,6 +1957,11 @@ export default function JobDetail() {
                   📊 Sales Presenter
                 </button>
               )}
+              {isOfficeLevel(user?.role) && (
+                <button className={styles.btnSecondary} onClick={handleCopy} disabled={copying}>
+                  {copying ? 'Copying…' : '⧉ Copy Job'}
+                </button>
+              )}
               {isAdmin(user?.role) && (
                 <button className={styles.btnSecondary} onClick={() => setEditMode(true)}>Edit</button>
               )}
@@ -2047,9 +2067,17 @@ export default function JobDetail() {
                   <span>Team Members</span>
                   <strong>{job.technicians?.length ? job.technicians.map(t => t.name).join(', ') : (job.tech_name || '—')}</strong>
                 </div>
-                {job.is_recurring && (
-                  <div className={styles.detailItem}><span>Recurrence</span>
-                    <strong style={{ color: '#0891b2' }}>🔁 {job.recurrence_interval} · Next: {job.recurrence_next_date ? new Date(job.recurrence_next_date).toLocaleDateString('en-NZ') : '—'}</strong>
+                {(job.is_recurring || job.repeated_job_id || job.parent_job_id) && (
+                  <div className={styles.detailItem}><span>Repeats</span>
+                    <strong style={{ color: '#0891b2' }}>
+                      {job.is_recurring ? `🔁 ${repeatLabel(job.recurrence_interval)}` : 'Not repeating'}
+                      {job.repeated_job_id
+                        ? <> · <Link to={`/jobs/${job.repeated_job_id}`}>Next visit →</Link></>
+                        : job.is_recurring && (repeatBooksDiary(job.recurrence_interval)
+                          ? ' · next visit booked when this is completed'
+                          : ' · next job made when this is completed')}
+                      {job.parent_job_id && <> · <Link to={`/jobs/${job.parent_job_id}`}>← Previous visit</Link></>}
+                    </strong>
                   </div>
                 )}
                 <div className={styles.detailItem}>

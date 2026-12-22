@@ -16,7 +16,7 @@
    the left, instead of pageHeader's default title-left/actions-right split
    (used by the Jobs list and Tradify import, which stay as they are). */
 .detailHeaderLeft { justify-content: flex-start; flex-wrap: wrap; }
-.detailHeaderLeft .headerActions { flex-wrap: wrap; }
+.detailHeaderLeft .headerActions { flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
 
 .toolbar {
   display: flex;
