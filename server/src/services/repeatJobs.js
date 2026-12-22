@@ -10,7 +10,10 @@
 //     date it was booked for, not the day somebody got round to ticking it
 //     off (but never in the past);
 //   - for the short repeats (weekly to monthly) is booked into the diary with
-//     the same people at the same times as this visit. The longer ones
+//     the same people at the same times as this visit's operations bookings,
+//     or, with none, the job's operations person (lead tech, else an
+//     operations member of the team). The office moves or reassigns it in the
+//     diary like any other booking. The longer ones
 //     (quarterly and up) get the due date only, as before: a time months out
 //     is a guess, and the office books those when they come up;
 //   - is itself recurring, so the chain carries on until somebody unticks
@@ -107,15 +110,41 @@ async function repeatCompletedJob(jobId) {
 
     let booked = 0;
     let operations = false;
-    if (BOOKS_DIARY.has(interval) && last?.d) {
-      const { rows } = await client.query(
+    if (BOOKS_DIARY.has(interval)) {
+      // Whoever did this visit, at the same times: the operations bookings on
+      // its last day. An ordinary diary booking, so the office can drag it to
+      // another day or give it to someone else.
+      let { rows } = await client.query(
         `INSERT INTO schedules (job_id, user_id, scheduled_date, start_time, end_time, appointment_type)
          SELECT $1, s.user_id, $2, s.start_time, s.end_time, s.appointment_type
            FROM schedules s JOIN users u ON u.id = s.user_id
           WHERE s.job_id = $3 AND s.scheduled_date = $4 AND u.is_active
+            AND s.appointment_type = 'operations'
           ORDER BY s.start_time NULLS LAST
          RETURNING user_id, appointment_type`,
         [made, next, j.id, visit]);
+      // Nobody booked for operations on it: the job's operations person. The
+      // lead tech, else an operations member of the team, else a field tech,
+      // at the time this visit started (8am if it had none).
+      if (!rows.length) {
+        const { rows: [who] } = await client.query(
+          `SELECT u.id FROM users u
+            WHERE u.is_active AND (u.id = $2
+               OR u.id IN (SELECT user_id FROM job_technicians WHERE job_id = $1))
+              AND (u.id = $2 OR u.role IN ('operations', 'field_tech'))
+            ORDER BY (u.id = $2) DESC NULLS LAST, (u.role = 'operations') DESC, u.name
+            LIMIT 1`,
+          [j.id, j.lead_tech_id]);
+        if (who) {
+          const { rows: [t] } = await client.query(
+            `SELECT MIN(start_time) AS st, MIN(end_time) AS et FROM schedules
+              WHERE job_id = $1 AND scheduled_date = $2`, [j.id, visit]);
+          ({ rows } = await client.query(
+            `INSERT INTO schedules (job_id, user_id, scheduled_date, start_time, end_time, appointment_type)
+             VALUES ($1, $2, $3, $4, $5, 'operations') RETURNING user_id, appointment_type`,
+            [made, who.id, next, t?.st || '08:00', t?.st ? t.et : null]));
+        }
+      }
       booked = rows.length;
       operations = rows.some(r => r.appointment_type === 'operations');
       for (const r of rows) {
