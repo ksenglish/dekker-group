@@ -9,6 +9,7 @@ import AddressAutocomplete from '../../components/AddressAutocomplete';
 import NewQuoteModal from '../quotes/NewQuoteModal';
 import styles from './Customers.module.css';
 import { overlayClose } from '../../lib/overlayClose';
+import { repeatLabel } from '../../lib/repeat';
 
 const STATUS_COLOURS = {
   new: '#1e40af', quoted: '#7c3aed', scheduled: '#0891b2',
@@ -759,7 +760,7 @@ export default function CustomerDetail() {
                       {tpl.type && <div className={styles.templateMeta}>{tpl.type}</div>}
                       {tpl.description && <div className={styles.templateDesc}>{tpl.description}</div>}
                       <div className={styles.templateMeta}>
-                        Priority: {tpl.priority}{tpl.is_recurring && ` · Recurring ${tpl.recurrence_interval}`}
+                        Priority: {tpl.priority}{tpl.is_recurring && ` · Recurring ${repeatLabel(tpl.recurrence_interval)}`}
                       </div>
                     </button>
                   ))}

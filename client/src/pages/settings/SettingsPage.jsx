@@ -16,6 +16,7 @@ import styles from './Settings.module.css';
 import { overlayClose } from '../../lib/overlayClose';
 import RichTextEditor from '../../components/RichTextEditor';
 import { isHtml } from '../../lib/richText';
+import { REPEAT_OPTIONS, repeatLabel } from '../../lib/repeat';
 
 const TABS = ['My Account', 'Security', 'Document Themes', 'Email', 'Email Templates', 'Billing Rates', 'Job Types & Templates', 'Forms', 'Website Pricing', 'Integrations'];
 // Proposal templates carry cost rates, so the tab is only offered to admins —
@@ -1720,7 +1721,7 @@ function JobTypesTab() {
             <div key={tpl.id} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', padding: '12px', background: '#f8fafc', borderRadius: 6, border: '1px solid var(--color-border)', marginBottom: 8 }}>
               <div>
                 <div style={{ fontWeight: 600, fontSize: 14 }}>{tpl.name}</div>
-                {tpl.type && <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 2 }}>{tpl.type} · {tpl.priority} priority{tpl.is_recurring ? ` · ${tpl.recurrence_interval}` : ''}</div>}
+                {tpl.type && <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 2 }}>{tpl.type} · {tpl.priority} priority{tpl.is_recurring ? ` · ${repeatLabel(tpl.recurrence_interval)}` : ''}</div>}
                 {tpl.description && <div style={{ fontSize: 13, marginTop: 4, color: 'var(--color-text)' }}>{tpl.description}</div>}
               </div>
               <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
@@ -1766,7 +1767,7 @@ function JobTypesTab() {
               {tplForm.is_recurring && (
                 <select value={tplForm.recurrence_interval} onChange={e => setTplForm(f => ({ ...f, recurrence_interval: e.target.value }))}
                   style={{ padding: '8px 10px', border: '1px solid var(--color-border)', borderRadius: 6, fontSize: 13 }}>
-                  {[['monthly','Monthly'],['quarterly','Quarterly'],['biannual','Every 6 months'],['annual','Annual']].map(([v,l]) => <option key={v} value={v}>{l}</option>)}
+                  {REPEAT_OPTIONS.map(([v,l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               )}
             </div>
