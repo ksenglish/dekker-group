@@ -8,6 +8,7 @@ const pool = require('../db/pool');
 const xero = require('../utils/xero');
 const { applyInvoicePayment, settleInvoice } = require('./invoices');
 const invoiceDoc = require('../services/invoiceDocument');
+const { logActivity } = require('../utils/activity');
 
 async function handleInvoiceEvent(event) {
   const invoice = await xero.getInvoice(event.resourceId);
@@ -19,6 +20,24 @@ async function handleInvoiceEvent(event) {
   // there: the app's copy stops being a draft, and its lines are kept as
   // they were pushed.
   const xeroStatus = String(invoice.status || '').toUpperCase();
+
+  // Voided (or a draft deleted) in Xero: the app's invoice is Cancelled, and
+  // stops showing as owed (Kyle, 23/12/2026). One already marked Paid in the
+  // app is left alone — money has changed hands, and that needs a person.
+  if (xeroStatus === 'VOIDED' || xeroStatus === 'DELETED') {
+    const { rows: [was] } = await pool.query(
+      `UPDATE invoices SET status = 'cancelled', updated_at = NOW()
+        WHERE id = $1 AND status NOT IN ('paid', 'cancelled')
+        RETURNING id`, [inv.id]);
+    if (was) {
+      await logActivity({
+        type: 'invoice_cancelled', entity_type: 'invoice', entity_id: inv.id,
+        message: `Invoice ${xeroStatus === 'VOIDED' ? 'voided' : 'deleted'} in Xero, marked Cancelled`,
+      }).catch(() => {});
+    }
+    return;
+  }
+
   if (xeroStatus === 'AUTHORISED' || xeroStatus === 'PAID') {
     const found = await invoiceDoc.current(inv.id);
     if (found) {
