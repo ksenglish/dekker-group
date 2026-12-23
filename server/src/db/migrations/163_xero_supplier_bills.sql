@@ -11,3 +11,8 @@ ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS xero_bill_sent_at TIMESTAMPT
 CREATE INDEX IF NOT EXISTS job_cost_scans_xero_bill ON job_cost_scans (xero_bill_id) WHERE xero_bill_id IS NOT NULL;
 
 ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS xero_contact_id UUID;
+
+-- Who approved it for Xero, and when. Nothing goes to Xero before someone in
+-- the office approves it; approving sends it (Kyle, 23/12/2026).
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS xero_bill_approved_by UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS xero_bill_approved_at TIMESTAMPTZ;

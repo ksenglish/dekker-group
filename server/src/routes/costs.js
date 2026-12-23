@@ -125,6 +125,7 @@ router.get('/direct', async (req, res) => {
     const { rows } = await pool.query(
       `SELECT s.id, s.supplier, s.invoice_number, s.mime_type, s.created_at, s.job_id,
               s.document_type, s.xero_bill_id, s.xero_bill_status, s.xero_bill_linked, s.xero_bill_sent_at,
+              s.xero_bill_approved_at, (SELECT name FROM users u WHERE u.id = s.xero_bill_approved_by) AS xero_bill_approved_by_name,
               j.job_number, j.external_ref, j.description AS job_description,
               c.name AS customer_name,
               s.parsed_items,
@@ -152,7 +153,8 @@ router.get('/operating', async (req, res) => {
     const { rows } = await pool.query(
       `SELECT s.id, s.supplier, s.invoice_number, s.mime_type, s.created_at,
               s.folder_id, s.parsed_items, f.name AS folder_name,
-              s.document_type, s.xero_bill_id, s.xero_bill_status, s.xero_bill_linked, s.xero_bill_sent_at
+              s.document_type, s.xero_bill_id, s.xero_bill_status, s.xero_bill_linked, s.xero_bill_sent_at,
+              s.xero_bill_approved_at, (SELECT name FROM users u WHERE u.id = s.xero_bill_approved_by) AS xero_bill_approved_by_name
        FROM job_cost_scans s
        LEFT JOIN cost_folders f ON f.id = s.folder_id
        WHERE s.status = 'filed'
@@ -301,10 +303,11 @@ router.post('/documents', requireRole('admin', 'office'), async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// Sends a scanned supplier bill or credit note to Xero (services/xeroBills.js).
+// Approves a scanned supplier bill or credit note, which sends it to Xero
+// (services/xeroBills.js). Nothing reaches Xero without this.
 router.post('/documents/:id/xero', async (req, res) => {
   try {
-    res.json(await xeroBills.send(req.params.id));
+    res.json(await xeroBills.send(req.params.id, req.user?.id || null));
   } catch (err) {
     if (err instanceof xeroBills.BillError) return res.status(err.status).json({ error: err.message });
     console.error('[xero bills] send failed:', err?.response?.body || err.message);

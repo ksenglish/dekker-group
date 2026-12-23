@@ -2,6 +2,10 @@
 // stops typing them into Xero by hand and only matches the payment in the
 // bank feed (Kyle, 23/12/2026).
 //
+// When: never on its own. A scanned bill waits in the app (on its job, when
+// it's for one) until someone in the office approves it; approving it sends
+// it to Xero there and then. Who approved it and when is kept.
+//
 // What goes: a scanned document the scanner read as an invoice becomes a
 // Xero bill (ACCPAY); one read as a credit note becomes a supplier credit
 // note (ACCPAYCREDIT). Statements, remittances and anything it couldn't tell
@@ -145,20 +149,20 @@ async function attachDocument(scan, kind, id) {
 }
 
 // Sends one scanned document. Returns what happened, for the button.
-async function send(scanId) {
+async function send(scanId, approvedBy = null) {
   const lock = await pool.connect();
   try {
     const { rows: [{ ok }] } = await lock.query('SELECT pg_try_advisory_lock(hashtext($1)) AS ok', [`xero-bill:${scanId}`]);
     if (!ok) throw new BillError('This document is already being sent to Xero.', 409);
     try {
-      return await sendLocked(scanId);
+      return await sendLocked(scanId, approvedBy);
     } finally {
       await lock.query('SELECT pg_advisory_unlock(hashtext($1))', [`xero-bill:${scanId}`]);
     }
   } finally { lock.release(); }
 }
 
-async function sendLocked(scanId) {
+async function sendLocked(scanId, approvedBy) {
   const scan = await loadScan(scanId);
   if (!scan) throw new BillError('Document not found', 404);
   if (!KIND[scan.document_type]) {
@@ -207,6 +211,7 @@ async function sendLocked(scanId) {
         `UPDATE job_cost_scans SET xero_bill_id=$1, xero_bill_kind=$2, xero_bill_status=$3,
                 xero_bill_linked=true, xero_bill_sent_at=NOW() WHERE id=$4`,
         [live[0].id, kind, live[0].status, scan.id]);
+      await stampApproval(scan.id, approvedBy);
       return { result: 'linked', xero_bill_id: live[0].id, status: live[0].status, kind };
     }
   }
@@ -217,7 +222,15 @@ async function sendLocked(scanId) {
     `UPDATE job_cost_scans SET xero_bill_id=$1, xero_bill_kind=$2, xero_bill_status=$3, xero_bill_linked=false,
             xero_bill_sent_at=NOW(), xero_bill_attached=COALESCE($4, xero_bill_attached) WHERE id=$5`,
     [saved.id, kind, saved.status, attached, scan.id]);
+  await stampApproval(scan.id, approvedBy);
   return { result: existingId ? 'updated' : 'created', xero_bill_id: saved.id, status: saved.status, kind, attached };
+}
+
+// The first approval is the one kept; sending again later doesn't rewrite it.
+async function stampApproval(scanId, userId) {
+  await pool.query(
+    `UPDATE job_cost_scans SET xero_bill_approved_by = COALESCE(xero_bill_approved_by, $1),
+            xero_bill_approved_at = COALESCE(xero_bill_approved_at, NOW()) WHERE id = $2`, [userId, scanId]);
 }
 
 module.exports = { send, BillError, dueDate, buildBody };

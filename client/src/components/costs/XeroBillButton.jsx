@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import api from '../../lib/api';
 
-// Sends a scanned supplier invoice or credit note to Xero as a bill
-// (server: services/xeroBills.js), and says where it stands once it has.
+// Approves a scanned supplier invoice or credit note for Xero, which sends it
+// there as a bill (server: services/xeroBills.js). Nothing goes to Xero until
+// someone approves it here. Says where it stands once it has.
 // Statements, remittances and the like don't go, so they get no button.
 const SENDABLE = ['invoice', 'credit_note'];
 const STATUS_WORD = { DRAFT: 'draft', SUBMITTED: 'awaiting approval', AUTHORISED: 'awaiting payment', PAID: 'paid', VOIDED: 'voided', DELETED: 'deleted' };
@@ -34,7 +35,7 @@ export default function XeroBillButton({ doc, className, onSent }) {
   const sent = !!state.id;
   const word = STATUS_WORD[String(state.status || '').toUpperCase()] || 'sent';
   const label = busy ? 'Sending…'
-    : !sent ? 'Send to Xero'
+    : !sent ? 'Approve → Xero'
       : state.linked ? `In Xero (already there, ${word})`
         : `In Xero (${word})`;
   // Only a draft can be updated from here; past that it's Xero's.
@@ -43,9 +44,9 @@ export default function XeroBillButton({ doc, className, onSent }) {
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
       <button type="button" className={className} onClick={send} disabled={busy || !canResend}
-        title={!sent ? `Send this ${noun} to Xero`
+        title={!sent ? `Approve this ${noun}: it goes to Xero as a ${noun === 'bill' ? 'bill' : 'supplier credit note'} straight away`
           : state.linked ? `This ${noun} was already in Xero, entered by hand, so it was linked rather than sent again`
-            : canResend ? `Send again to update the draft ${noun} in Xero` : `Approved in Xero: make any changes there`}
+            : canResend ? `Approved${doc.xero_bill_approved_by_name ? ` by ${doc.xero_bill_approved_by_name}` : ''}. Send again to update the draft ${noun} in Xero` : `Approved in Xero: make any changes there`}
         style={sent ? { color: '#15803d', borderColor: '#bbf7d0', background: '#f0fdf4' } : undefined}>
         {sent && !busy ? '✓ ' : ''}{label}
       </button>

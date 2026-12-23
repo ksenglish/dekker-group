@@ -1288,7 +1288,8 @@ function IntegrationsTab() {
                 </div>
               </div>
               <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
-                Scanned supplier invoices and credit notes can be sent to Xero from Operating Costs and Direct Costs.
+                Scanned supplier invoices and credit notes wait in the app until someone approves them (Approve → Xero, in
+                Reports › Costs); approving sends them to Xero straight away. Nothing goes before that.
                 Each line goes to its job type's expense account where it's on a job, otherwise to this one.
                 Statements and remittances aren't sent. A bill already entered in Xero by hand, with the same supplier
                 and number, is linked instead of sent twice. Due date: the 20th of the following month.
