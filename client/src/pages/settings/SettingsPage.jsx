@@ -1142,6 +1142,10 @@ function IntegrationsTab() {
   const [taxRates, setTaxRates] = useState([]);
   const [defaultAccountCode, setDefaultAccountCode] = useState('');
   const [defaultTaxType, setDefaultTaxType] = useState('');
+  // The app's next invoice number, which is also its number in Xero.
+  const [nextNumber, setNextNumber] = useState('');
+  const [nextNumberMin, setNextNumberMin] = useState(1);
+  const [xeroError, setXeroError] = useState('');
   const [xeroSaving, setXeroSaving] = useState(false);
   const [xeroSaved, setXeroSaved] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -1152,6 +1156,8 @@ function IntegrationsTab() {
       setXeroStatus(r.data);
       setDefaultAccountCode(r.data.default_account_code || '');
       setDefaultTaxType(r.data.default_tax_type || '');
+      setNextNumber(r.data.next_invoice_number ? String(r.data.next_invoice_number) : '');
+      setNextNumberMin(r.data.next_invoice_number || 1);
       if (r.data.connected) {
         api.get('/xero/accounts').then(res => setAccounts(res.data)).catch(() => {});
         api.get('/xero/tax-rates').then(res => setTaxRates(res.data)).catch(() => {});
@@ -1176,8 +1182,15 @@ function IntegrationsTab() {
   async function saveXeroDefaults() {
     setXeroSaving(true);
     try {
-      await api.put('/settings/xero', { default_account_code: defaultAccountCode, default_tax_type: defaultTaxType });
+      setXeroError('');
+      const { data } = await api.put('/settings/xero', {
+        default_account_code: defaultAccountCode, default_tax_type: defaultTaxType,
+        next_invoice_number: nextNumber && Number(nextNumber) !== nextNumberMin ? Number(nextNumber) : undefined,
+      });
+      if (data.next_invoice_number) { setNextNumber(String(data.next_invoice_number)); setNextNumberMin(data.next_invoice_number); }
       setXeroSaved(true); setTimeout(() => setXeroSaved(false), 3000);
+    } catch (e) {
+      setXeroError(e.response?.data?.error || 'Could not save');
     } finally { setXeroSaving(false); }
   }
 
@@ -1249,6 +1262,20 @@ function IntegrationsTab() {
               <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
                 Used for every line item when an invoice is pushed to Xero, unless another sales account (e.g. Sales - HVAC) is chosen on the invoice itself.
               </p>
+
+              <div className={styles.formGrid} style={{ marginTop: 16 }}>
+                <div className={styles.field}>
+                  <label>Next invoice number</label>
+                  <input type="number" min={nextNumberMin} step="1" value={nextNumber}
+                    onChange={e => setNextNumber(e.target.value)} />
+                </div>
+              </div>
+              <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
+                The next invoice will be INV-{String(Number(nextNumber) || nextNumberMin).padStart(4, '0')}, and that's its number in Xero too.
+                Xero won't take a number it already has, so set this above the last invoice number used in Xero (including Tradify's).
+                It can only go up.
+              </p>
+              {xeroError && <p style={{ fontSize: 13, color: '#dc2626', marginTop: 8 }}>{xeroError}</p>}
 
               <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>
                 <button className={styles.btnSecondary} onClick={disconnectXero} disabled={disconnecting}>
