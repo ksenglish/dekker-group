@@ -14,6 +14,7 @@ import SuppliersTab from './SuppliersTab';
 import SubcontractorsTab from './SubcontractorsTab';
 import styles from './Settings.module.css';
 import JobRemindersCard from './JobRemindersCard';
+import QuoteAcceptanceCard from './QuoteAcceptanceCard';
 import { overlayClose } from '../../lib/overlayClose';
 import RichTextEditor from '../../components/RichTextEditor';
 import { isHtml } from '../../lib/richText';
@@ -195,6 +196,7 @@ export default function SettingsPage() {
           {activeTab === 'Website Pricing' && <WebsitePricingTab />}
 
           {activeTab === 'Integrations' && <IntegrationsTab />}
+          {activeTab === 'Integrations' && isAdmin(user?.role) && <QuoteAcceptanceCard />}
 
           {activeTab === 'Forms' && <FormsTab />}
 

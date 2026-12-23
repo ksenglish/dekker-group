@@ -50,8 +50,7 @@ async function load(id, db = pool) {
 }
 
 // The lines this invoice bills, as { description, quantity, unit_price, product_id }.
-async function lines(inv, db = pool) {
-  if (Array.isArray(inv.line_items_snapshot)) return inv.line_items_snapshot;
+async function billedLines(inv, db) {
   if (inv.job_id) {
     const { rows } = await db.query(
       `SELECT id, description, quantity, unit_price, product_id FROM line_items
@@ -66,6 +65,30 @@ async function lines(inv, db = pool) {
     return rows;
   }
   return [];
+}
+
+// A deposit already invoiced on the job (made when the quote was accepted,
+// services/quoteAcceptance.js) comes off the job's next invoice, one line
+// per deposit, so the customer isn't billed for it twice. A cancelled
+// deposit doesn't. Only for the job's ordinary invoices, while they follow
+// the job's lines; one that has gone out keeps what it went out with.
+async function depositsTaken(inv, db) {
+  if (inv.is_deposit || !inv.job_id) return [];
+  const { rows } = await db.query(
+    `SELECT id, invoice_number, subtotal FROM invoices
+      WHERE job_id = $1 AND is_deposit AND status <> 'cancelled' AND id <> $2
+      ORDER BY created_at`, [inv.job_id, inv.id]);
+  return rows.map(d => ({
+    description: `Less deposit invoiced (${invoiceNumber(d)})`,
+    quantity: 1, unit_price: -Number(d.subtotal), product_id: null,
+  }));
+}
+
+async function lines(inv, db = pool) {
+  if (Array.isArray(inv.line_items_snapshot)) return inv.line_items_snapshot;
+  const billed = await billedLines(inv, db);
+  if (!billed.length) return billed;
+  return [...billed, ...await depositsTaken(inv, db)];
 }
 
 // Cents throughout, GST on the rounded subtotal: the way the app works an

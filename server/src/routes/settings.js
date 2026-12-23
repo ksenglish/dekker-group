@@ -460,6 +460,21 @@ router.put('/job-reminders', authenticate, requireRole('admin'), async (req, res
   catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// When a customer accepts a quote: the deposit invoice and the booking link
+// (services/quoteAcceptance.js). Both off until an admin turns them on.
+router.get('/quote-acceptance', authenticate, requireRole('admin'), async (req, res) => {
+  try { res.json(await require('../services/quoteAcceptance').getSettings()); }
+  catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/quote-acceptance', authenticate, requireRole('admin'), async (req, res) => {
+  const qa = require('../services/quoteAcceptance');
+  try { res.json(await qa.saveSettings(req.body || {})); } catch (err) {
+    if (err instanceof qa.SettingsError) return res.status(400).json({ error: err.message });
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 router.get('/office-contact', authenticate, async (req, res) => {
   try {
     const { rows } = await pool.query(

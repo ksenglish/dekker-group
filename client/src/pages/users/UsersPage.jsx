@@ -48,6 +48,7 @@ function UserModal({ user, currentUserId, canGrantSuper, onCost, onSave, onClose
     email: user?.email || '',
     role: user?.role || 'operations',
     diaries: user ? (user.diaries || []) : diariesFromRole('operations'),
+    trades: Array.isArray(user?.trades) ? user.trades : [],
     default_billing_rate_id: user?.default_billing_rate_id || '',
     // Empty means every rate — which is what everybody has until somebody
     // ticks a box, so turning this on is not the day the team cannot log time.
@@ -73,6 +74,7 @@ function UserModal({ user, currentUserId, canGrantSuper, onCost, onSave, onClose
   // checks that use it can't drift apart.
   const [permOptions, setPermOptions] = useState([]);
   const [grantableRoles, setGrantableRoles] = useState([]);
+  const [jobTypes, setJobTypes] = useState([]);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const isNew = !user;
   // With a pay rate, the hourly cost is worked out (pay + on-costs) and not
@@ -83,6 +85,7 @@ function UserModal({ user, currentUserId, canGrantSuper, onCost, onSave, onClose
 
   useEffect(() => {
     api.get('/settings/billing-rates').then(r => setBillingRates(r.data)).catch(() => {});
+    api.get('/settings/job-types').then(r => setJobTypes(Array.isArray(r.data) ? r.data : [])).catch(() => {});
     api.get('/users/permission-options').then(r => {
       setPermOptions(r.data.permissions || []);
       setGrantableRoles(r.data.grantable_roles || []);
@@ -113,7 +116,7 @@ function UserModal({ user, currentUserId, canGrantSuper, onCost, onSave, onClose
     setSaving(true); setErr('');
     try {
       const payload = {
-        name: form.name, email: form.email, role: form.role, diaries: form.diaries,
+        name: form.name, email: form.email, role: form.role, diaries: form.diaries, trades: form.trades,
         default_billing_rate_id: form.default_billing_rate_id || null, is_active: form.is_active,
         billing_rate_ids: form.billing_rate_ids,
         // Sent as '' when cleared, which the server stores as "not set" rather
@@ -196,6 +199,24 @@ function UserModal({ user, currentUserId, canGrantSuper, onCost, onSave, onClose
                 ))}
               </div>
             </div>
+            {/* The kinds of job this person installs. A customer picking their
+                installation date is offered the days this crew is free
+                (Settings › Integrations › When a quote is accepted). */}
+            {jobTypes.length > 0 && (
+              <div className={styles.field} style={{ gridColumn: '1/-1' }}>
+                <label>Installs (trades)</label>
+                <p className={styles.hint}>The kinds of job this person does. When a customer picks their installation date online, only the crew for that kind of job is checked.</p>
+                <div className={styles.diaryChecks}>
+                  {[...new Set([...jobTypes, ...form.trades])].map(t => (
+                    <label key={t} className={styles.diaryCheck}>
+                      <input type="checkbox" checked={form.trades.includes(t)}
+                        onChange={() => set('trades', form.trades.includes(t) ? form.trades.filter(x => x !== t) : [...form.trades, t])} />
+                      {t}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
             {/* Extra access, for someone who needs more than their role gives
                 without needing to be an admin. Only offered to the roles it
                 means anything for; switching to any other role clears it. */}
