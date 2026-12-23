@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import api from '../../lib/api';
 import styles from './Settings.module.css';
 
-// When a customer accepts a quote online (server: services/quoteAcceptance.js).
-// Both off until switched on here, so nothing goes to a customer before then.
+// Deposits, the booking link and the final invoice (server:
+// services/quoteAcceptance.js). Off for jobs unless switched on here, or on
+// the job itself (its Invoices tab).
 export default function QuoteAcceptanceCard() {
   const [s, setS] = useState(null);
   const [draft, setDraft] = useState({});
@@ -18,7 +19,7 @@ export default function QuoteAcceptanceCard() {
   }, []);
 
   const asText = d => Object.fromEntries(
-    ['deposit_percent', 'deposit_due_days', 'lead_days', 'window_days', 'crew_per_job', 'hours_per_day']
+    ['deposit_due_days', 'lead_days', 'window_days', 'crew_per_job', 'hours_per_day']
       .map(k => [k, d[k] == null ? '' : String(d[k])]));
 
   async function save(change, note = 'Saved') {
@@ -45,32 +46,33 @@ export default function QuoteAcceptanceCard() {
 
   return (
     <div className={styles.card} style={{ marginTop: 20 }}>
-      <div className={styles.cardHeader}><h2>When a quote is accepted</h2></div>
+      <div className={styles.cardHeader}><h2>Deposits, booking and final invoices</h2></div>
       <div className={styles.cardBody}>
         <p style={{ ...hint, marginTop: 0 }}>
-          What happens straight away when a customer accepts a quote online. Both are off until you switch
-          them on. When both are on, the customer gets one email: the deposit invoice, with the link to pick
-          their date in it.
+          On a job where this is on: when the customer accepts its quote, a <strong>draft deposit invoice</strong> is
+          made from the quote&rsquo;s lines at the job type&rsquo;s deposit % (Settings &rarr; Job Types), for you to check
+          and send. When the job is marked complete, a <strong>draft final invoice</strong> is made from the job&rsquo;s
+          lines, less the deposit if it has been paid. If the deposit shows unpaid, the final bills in full and says so,
+          and approving it voids the unpaid deposit in Xero. Nothing is sent without you.
         </p>
 
         <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 600, marginTop: 14 }}>
-          <input type="checkbox" checked={s?.deposit_enabled === true} disabled={!s || saving}
-            onChange={e => save({ deposit_enabled: e.target.checked }, e.target.checked ? 'Deposit invoices on' : 'Deposit invoices off')}
+          <input type="checkbox" checked={s?.default_on === true} disabled={!s || saving}
+            onChange={e => save({ default_on: e.target.checked }, e.target.checked ? 'On for jobs by default' : 'Off for jobs by default')}
             style={{ width: 'auto' }} />
-          Email the customer a deposit invoice
+          On for jobs by default
         </label>
         <p style={hint}>
-          An invoice for the deposit share of the quote, on the job, emailed with its PDF. The job&rsquo;s
-          next invoice takes the deposit off. Set the percentage first.
+          Off: it only runs on jobs where you switch it on (the job&rsquo;s Invoices tab). On: it runs on every job
+          unless switched off there.
         </p>
-        {field('deposit_percent', 'Deposit', '% of the quote')}
-        {field('deposit_due_days', 'Deposit due', 'days after it’s sent')}
+        {field('deposit_due_days', 'Deposit due', 'days after it’s made')}
 
         <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 600, marginTop: 20 }}>
           <input type="checkbox" checked={s?.booking_enabled === true} disabled={!s || saving}
             onChange={e => save({ booking_enabled: e.target.checked }, e.target.checked ? 'Booking link on' : 'Booking link off')}
             style={{ width: 'auto' }} />
-          Send the customer a link to pick their installation date
+          Put a link to pick their installation date in the deposit invoice&rsquo;s email
         </label>
         <p style={hint}>
           They&rsquo;re offered the working days, after the lead time, when enough of the crew for that kind

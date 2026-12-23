@@ -1,8 +1,7 @@
 // Emails an invoice to its customer, with the PDF, and marks it sent. Used
 // by the invoice page's Email button (controllers/invoiceController.js) and
-// for the deposit invoice made when a quote is accepted
-// (services/quoteAcceptance.js), which adds a paragraph (extraHtml) and its
-// own opening line (intro).
+// for a deposit invoice from an accepted quote, which adds the link to pick an
+// installation date (services/quoteAcceptance.js).
 const pool = require('../db/pool');
 const email = require('../utils/email');
 const invoiceDoc = require('./invoiceDocument');
@@ -30,6 +29,13 @@ async function emailInvoice(invoiceId, { userId = null, intro = '', extraHtml = 
   const company = theme.companyName || 'us';
   // The online copy, where the app's address is known (utils/appUrl).
   const onlineUrl = appUrl() && inv.public_token ? `${appUrl()}/i/${inv.public_token}` : '';
+  // A deposit invoice from an accepted quote carries the link to pick an
+  // installation date, where that's switched on (services/quoteAcceptance.js).
+  const acceptance = require('./quoteAcceptance');
+  const booking = inv.is_deposit && !extraHtml ? await acceptance.bookingForEmail(inv).catch(err => {
+    console.error('[invoice email] the booking link could not be added:', err.message); return null;
+  }) : null;
+  if (booking) extraHtml = booking.html;
   await email.sendMail({
     to: inv.customer_email,
     subject: `${inv.is_deposit ? 'Deposit invoice' : 'Invoice'} ${number} from ${company}${job ? ` (${job})` : ''}`,
@@ -47,6 +53,12 @@ ${extraHtml}
   await pool.query(
     `UPDATE invoices SET status = CASE WHEN status = 'paid' THEN status ELSE 'sent' END,
             delivery_status = 'sent', updated_at = NOW() WHERE id = $1`, [invoiceId]);
+  if (booking) await acceptance.bookingSent(booking.quoteId, inv.customer_email);
+  // Sent is approved: a final invoice drafted with its deposit unpaid voids it.
+  if (inv.void_deposit_on_approval) {
+    await acceptance.onFinalApproved(invoiceId).catch(err =>
+      console.error('[invoice email] voiding the unpaid deposit failed:', err.message));
+  }
   await logActivity({ type: 'invoice_sent', entity_type: 'invoice', entity_id: invoiceId, user_id: userId,
     message: `${inv.is_deposit ? 'Deposit invoice' : 'Invoice'} ${number} emailed to ${inv.customer_email} (${money(inv.total)})` });
   await pool.query(

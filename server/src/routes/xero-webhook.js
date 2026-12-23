@@ -45,6 +45,12 @@ async function handleInvoiceEvent(event) {
       if (found.inv.status === 'draft') {
         await pool.query(`UPDATE invoices SET status='sent', updated_at=NOW() WHERE id=$1`, [inv.id]);
       }
+      // Authorised in Xero is approved: a final invoice drafted with its
+      // deposit unpaid voids that deposit (services/quoteAcceptance.js).
+      if (found.inv.void_deposit_on_approval) {
+        await require('../services/quoteAcceptance').onFinalApproved(inv.id).catch(err =>
+          console.error('[xero webhook] voiding the unpaid deposit failed:', err.message));
+      }
     }
   }
 

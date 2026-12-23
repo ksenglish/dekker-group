@@ -238,7 +238,7 @@ const STATUS_COLOURS = {
 // photoPages are site photographs — [{ buffer, caption }] — laid two to a row
 // on pages of their own after the document body. Used by the service report to
 // carry the crew's post-install photos to the customer.
-async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, subtotal, gst, total, status, dueDate, expiresAt, notes, terms, paymentTerms, issuedAt, theme = {}, appendixImages = [], appendixPdfs = [], photoPages = [], photoPagesTitle = 'Photos', partyLabel = 'BILL TO', amountPaid = 0 }) {
+async function buildPDF({ type, title, number, customer, jobNumber, jobAddress, items, subtotal, gst, total, status, dueDate, expiresAt, notes, terms, paymentTerms, issuedAt, theme = {}, appendixImages = [], appendixPdfs = [], photoPages = [], photoPagesTitle = 'Photos', partyLabel = 'BILL TO', amountPaid = 0 }) {
   const t = { ...DEFAULT_THEME, ...theme };
   t.companyName = stripDiacritics(t.companyName);
   t.contactDetails = stripDiacritics(t.contactDetails);
@@ -381,7 +381,7 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
 
     // ── Document type + number ───────────────────────────────────
     const docY = 140;
-    doc.fontSize(26).font('Helvetica-Bold').fillColor(BRAND).text(type.toUpperCase(), 50, docY);
+    doc.fontSize(26).font('Helvetica-Bold').fillColor(BRAND).text((title || type).toUpperCase(), 50, docY);
 
     const numText = `#${number}`;
     doc.fontSize(11).font('Helvetica-Bold').fillColor(TEXT).text(numText, 50, docY + 34);

@@ -1648,7 +1648,7 @@ function JobTypesTab() {
     const name = newType.trim();
     if (!name || typeConfig.some(t => t.name.toLowerCase() === name.toLowerCase())) return;
     setTypeConfig(ts => [...ts, { name, theme_id: null, pre_install_form_ids: [], post_install_form_ids: [],
-      xero_sales_account_code: null, xero_expense_account_code: null }]);
+      xero_sales_account_code: null, xero_expense_account_code: null, deposit_percent: null }]);
     setNewType('');
     setTypesDirty(true);
   }
@@ -1714,7 +1714,8 @@ function JobTypesTab() {
             These appear in the Job Type dropdown on a job. Each type can set which document theme its quotes and
             invoices use, and which forms load onto the job automatically — build those under Settings → Forms.
             With Xero connected, each type can also set the Xero sales account its invoices go to (still changeable
-            on each invoice), and an expense account for its costs.
+            on each invoice), and an expense account for its costs. The deposit % is the share of an accepted
+            quote drafted as a deposit invoice, on jobs with deposits and booking switched on (Settings → Integrations).
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
             {typeConfig.map((t, i) => (
@@ -1734,6 +1735,12 @@ function JobTypesTab() {
                         <option key={th.id} value={th.id}>{th.name}</option>
                       ))}
                     </select>
+                  </div>
+                  <div className={styles.field}>
+                    <label>Deposit %</label>
+                    <input type="number" min="0" max="100" step="1" placeholder="No deposit"
+                      value={t.deposit_percent ?? ''}
+                      onChange={e => updateType(i, { deposit_percent: e.target.value === '' ? null : Number(e.target.value) })} />
                   </div>
                   {xeroAccounts && [
                     ['xero_sales_account_code', 'Xero Sales Account', 'REVENUE', 'Use the default sales account'],

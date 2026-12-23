@@ -64,7 +64,14 @@ async function update(req, res) {
       `UPDATE invoices SET status=$1, due_date=$2, notes=$3, paid_at=${paidAt}, updated_at=NOW() WHERE id=$4 RETURNING *`,
       [status, due_date || null, notes ?? null, req.params.id]
     );
-    if (status === 'paid') {
+    // Out of draft by hand counts as approved: a final invoice drafted with
+    // its deposit unpaid now voids that deposit (services/quoteAcceptance.js).
+    if ((status === 'sent' || status === 'paid') && rows[0]?.void_deposit_on_approval) {
+      await require('../services/quoteAcceptance').onFinalApproved(rows[0].id).catch(err =>
+        console.error('[invoices] voiding the unpaid deposit failed:', err.message));
+    }
+    // A deposit paid is the start of the job, not the end of it.
+    if (status === 'paid' && !rows[0]?.is_deposit) {
       await pool.query(`UPDATE jobs SET status='complete', updated_at=NOW() WHERE id=$1`, [rows[0].job_id]);
       await logActivity({ type: 'invoice_paid', entity_type: 'invoice', entity_id: rows[0].id, user_id: req.user?.id,
         message: `Invoice ${rows[0].invoice_number ? `INV-${String(rows[0].invoice_number).padStart(4,'0')}` : `INV-${rows[0].id.slice(0,8).toUpperCase()}`} marked as paid ($${(rows[0].total/100).toFixed(2)})` });
@@ -85,6 +92,8 @@ async function markPaid(req, res) {
       `UPDATE invoices SET status='paid', paid_at=NOW(), updated_at=NOW() WHERE id=$1 RETURNING *`,
       [req.params.id]
     );
+    // A deposit paid is the start of the job, not the end of it.
+    if (rows[0].is_deposit) return res.json(rows[0]);
     if (rows[0].job_id) await pool.query(`UPDATE jobs SET status='complete', updated_at=NOW() WHERE id=$1`, [rows[0].job_id]);
     res.json(rows[0]);
     onJobStatusChanged({ jobId: rows[0].job_id, status: 'complete', actor: req.user });
