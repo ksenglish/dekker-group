@@ -176,6 +176,15 @@ async function createOrUpdateInvoice(invoiceBody, existingXeroInvoiceId) {
   return res.body.invoices[0];
 }
 
+// Deletes a draft (or awaiting-approval) invoice in Xero. Xero only allows
+// that while it is unapproved; an approved one has to be voided in Xero.
+async function deleteDraftInvoice(xeroInvoiceId) {
+  const { client, tenantId } = await getAuthenticatedClient();
+  const res = await client.accountingApi.updateInvoice(tenantId, xeroInvoiceId,
+    { invoices: [{ invoiceID: xeroInvoiceId, status: 'DELETED' }] });
+  return res.body.invoices[0];
+}
+
 async function getInvoice(xeroInvoiceId) {
   const { client, tenantId } = await getAuthenticatedClient();
   const res = await client.accountingApi.getInvoice(tenantId, xeroInvoiceId);
@@ -311,7 +320,7 @@ async function revokeConnection() {
 module.exports = {
   getXeroConnection, saveXeroConnection, clearXeroConnection,
   buildAuthorizeUrl, completeConnection, getAuthenticatedClient,
-  createOrUpdateInvoice, getInvoice, xeroDate,
+  createOrUpdateInvoice, getInvoice, deleteDraftInvoice, xeroDate,
   findOrCreateContact, getContact,
   findOrCreateSupplierContact, findSupplierDocuments, getSupplierDocument,
   saveSupplierDocument, attachToSupplierDocument,
