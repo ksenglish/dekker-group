@@ -5,6 +5,7 @@ const { authenticate, requireRole, requireDeleter } = require('../middleware/aut
 const xero = require('../utils/xero');
 const invoiceDoc = require('../services/invoiceDocument');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
+const { findJobType } = require('../services/jobTypes');
 
 // The customer's online copy, before sign-in (controllers/publicInvoiceController).
 const publicInvoice = require('../controllers/publicInvoiceController');
@@ -103,6 +104,22 @@ router.delete('/:id/payments/:payId', requireDeleter, async (req, res) => {
 // shouldn't finalise a real invoice in the customer's accounting system
 // without a human reviewing it in Xero first). Pushing again updates that
 // draft, as long as it is still a draft in Xero.
+//
+// Which sales account the revenue goes to is chosen per invoice (Kyle,
+// 23/12/2026: Building by default, or Dekker Hire, HVAC, Landscaping), so
+// Xero can report revenue by trade. Every line of the invoice uses it.
+router.put('/:id/xero-account', async (req, res) => {
+  try {
+    const raw = req.body?.account_code;
+    const code = raw == null || String(raw).trim() === '' ? null : String(raw).trim();
+    if (code && !/^[A-Za-z0-9._-]{1,20}$/.test(code)) return res.status(400).json({ error: 'Not an account code' });
+    const { rows: [row] } = await pool.query(
+      `UPDATE invoices SET xero_account_code=$1, updated_at=NOW() WHERE id=$2 RETURNING id, xero_account_code`, [code, req.params.id]);
+    if (!row) return res.status(404).json({ error: 'Invoice not found' });
+    res.json(row);
+  } catch (err) { console.error('[invoices] set Xero account failed:', err.message); res.status(500).json({ error: 'Server error' }); }
+});
+
 router.post('/:id/push-to-xero', async (req, res) => {
   try {
     const found = await invoiceDoc.current(req.params.id);
@@ -115,6 +132,22 @@ router.post('/:id/push-to-xero', async (req, res) => {
     if (!conn?.tenantId) return res.status(400).json({ error: 'Xero is not connected' });
     if (!conn.defaultAccountCode || !conn.defaultTaxType) {
       return res.status(400).json({ error: 'Set a default Xero account code and tax rate in Settings → Integrations first' });
+    }
+
+    // The invoice's own sales account, else its job type's, else the default.
+    // One that isn't the default is checked against Xero's chart first, so an
+    // account that was archived or never added there gets a plain answer,
+    // not Xero's.
+    const jobType = await findJobType(inv.job_type);
+    const accountCode = inv.xero_account_code || jobType?.xero_sales_account_code || conn.defaultAccountCode;
+    if (accountCode !== conn.defaultAccountCode) {
+      const accounts = await xero.listAccounts();
+      const acct = (accounts || []).find(a => a.code === accountCode);
+      if (!acct || String(acct.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+        return res.status(400).json({
+          error: `Sales account ${accountCode}${inv.xero_account_code ? '' : ` (the default for ${jobType.name} jobs)`} isn't an active account in Xero. Add it to Xero's chart of accounts, or pick another ${inv.xero_account_code ? 'on the invoice' : 'on the invoice or the job type'}.`,
+        });
+      }
     }
 
     // Once it has been approved (or paid, or voided) in Xero, it is Xero's:
@@ -147,14 +180,17 @@ router.post('/:id/push-to-xero', async (req, res) => {
       lineAmountTypes: 'Exclusive',
       date: xero.xeroDate(inv.created_at),
       dueDate: xero.xeroDate(inv.due_date) || undefined,
-      // Xero numbers the invoice itself; the app's number and the job go in
-      // the reference, which is what the customer quotes when they pay.
-      reference: [number, job].filter(Boolean).join(' · '),
+      // The app's number is the Xero number, as Tradify's was (Kyle,
+      // 23/12/2026), so the customer, the app and Xero all say the same thing.
+      // A draft pushed earlier under Xero's own number takes the app's on its
+      // next push. The job goes in the reference.
+      invoiceNumber: number,
+      reference: job || undefined,
       lineItems: items.map(item => ({
         description: item.description,
         quantity: parseFloat(item.quantity),
         unitAmount: Number(item.unit_price) / 100,
-        accountCode: conn.defaultAccountCode,
+        accountCode,
         taxType: conn.defaultTaxType,
       })),
       status: 'DRAFT',
@@ -188,6 +224,9 @@ function xeroError(err) {
   const messages = [];
   for (const el of body?.Elements || body?.elements || []) {
     for (const v of el.ValidationErrors || el.validationErrors || []) messages.push(v.Message || v.message);
+  }
+  if (messages.some(m => /unique/i.test(m || ''))) {
+    return `Xero already has an invoice with this number (likely one from Tradify). Raise "Next invoice number" in Settings > Integrations above the last number used in Xero, then push again. Xero said: ${messages.filter(Boolean).join('; ')}`;
   }
   if (messages.length) return `Xero said: ${messages.filter(Boolean).join('; ')}`;
   if (body?.Detail || body?.detail) return `Xero said: ${body.Detail || body.detail}`;

@@ -1,6 +1,7 @@
 const pool = require('../db/pool');
 const { sendMail } = require('../utils/email');
 const invoiceDoc = require('../services/invoiceDocument');
+const { findJobType } = require('../services/jobTypes');
 const { logActivity } = require('../utils/activity');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
 const { appUrl } = require('../utils/appUrl');
@@ -41,7 +42,11 @@ async function get(req, res) {
     if (!found) return res.status(404).json({ error: 'Invoice not found' });
     const { inv, items } = found;
     // lines_frozen: it has gone out, and its lines no longer follow the job.
-    res.json({ ...inv, line_items: items, lines_frozen: Array.isArray(inv.line_items_snapshot) });
+    // The job type's Xero sales account, which the invoice uses unless one is
+    // chosen on it (routes/invoices.js push-to-xero).
+    const jobType = await findJobType(inv.job_type).catch(() => null);
+    res.json({ ...inv, line_items: items, lines_frozen: Array.isArray(inv.line_items_snapshot),
+      job_type_sales_account: jobType?.xero_sales_account_code || null });
   } catch (err) { console.error('[invoices] get failed:', err.message); res.status(500).json({ error: 'Server error' }); }
 }
 

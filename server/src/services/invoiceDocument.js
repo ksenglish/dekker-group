@@ -36,7 +36,7 @@ async function load(id, db = pool) {
             c.address_street AS customer_address_street, c.address_city AS customer_address_city,
             c.address_region AS customer_address_region, c.address_postcode AS customer_address_postcode,
             c.address_country AS customer_address_country,
-            j.job_number, j.external_ref, j.site_address AS job_freeform_address,
+            j.job_number, j.external_ref, j.type AS job_type, j.site_address AS job_freeform_address,
             s.address AS job_site_address,
             q.payment_terms AS quote_payment_terms, q.terms_and_conditions AS quote_terms,
             COALESCE((SELECT SUM(amount) FROM invoice_payments p WHERE p.invoice_id = i.id), 0)::bigint AS amount_paid

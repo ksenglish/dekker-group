@@ -79,7 +79,8 @@ router.post('/disconnect', authenticate, requireRole('admin'), async (req, res) 
 router.get('/accounts', authenticate, requireRole('admin', 'office'), async (req, res) => {
   try {
     const accounts = await xero.listAccounts();
-    res.json(accounts.map(a => ({ code: a.code, name: a.name })));
+    // class and status so a picker can offer live revenue accounts only.
+    res.json(accounts.map(a => ({ code: a.code, name: a.name, type: a.type, class: a._class ?? a['class'], status: a.status })));
   } catch (err) {
     console.error('Xero list accounts failed:', err);
     res.status(502).json({ error: err.message || 'Failed to load Xero accounts' });

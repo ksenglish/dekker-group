@@ -10,15 +10,28 @@ const pool = require('../db/pool');
 
 const DEFAULT_JOB_TYPES = ['Installation', 'Service', 'Inspection', 'Repair', 'Quote Only'];
 
+// A Xero account code, or null. Codes are short letters and digits.
+const accountCode = v => {
+  const s = v == null ? '' : String(v).trim();
+  return /^[A-Za-z0-9._-]{1,20}$/.test(s) ? s : null;
+};
+
 function normaliseOne(entry) {
   if (typeof entry === 'string') {
-    return { name: entry, theme_id: null, pre_install_form_ids: [], post_install_form_ids: [] };
+    return { name: entry, theme_id: null, pre_install_form_ids: [], post_install_form_ids: [],
+      xero_sales_account_code: null, xero_expense_account_code: null };
   }
   return {
     name: String(entry?.name || '').trim(),
     theme_id: entry?.theme_id || null,
     pre_install_form_ids: Array.isArray(entry?.pre_install_form_ids) ? entry.pre_install_form_ids : [],
     post_install_form_ids: Array.isArray(entry?.post_install_form_ids) ? entry.post_install_form_ids : [],
+    // Xero accounts for this type's work (Kyle, 23/12/2026). The sales one is
+    // where its invoices' revenue goes unless the invoice says otherwise; the
+    // expense one is kept for when the app sends costs to Xero, which it
+    // doesn't yet.
+    xero_sales_account_code: accountCode(entry?.xero_sales_account_code),
+    xero_expense_account_code: accountCode(entry?.xero_expense_account_code),
   };
 }
 
