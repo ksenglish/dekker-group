@@ -454,3 +454,28 @@ export function labourLines({ plan, spec }) {
       charge: Math.round((l.perExtraMetre || 0) * 100), cost: Math.round((l.costPerExtraMetre || 0) * 100) },
   ].filter(x => x.quantity > 0 && x.charge > 0);
 }
+
+/**
+ * How the install reads on the quote: the unit's own description, then the
+ * extras that came with this one as Inclusions — a polyslab, a wall bracket,
+ * a condensate pump, a longer pipe run — rather than a bullet for the pair
+ * coil, the isolator and every length of trunking (Kyle, 23/12/2026). Goes to
+ * the proposal as its quote_wording.
+ *
+ * `lines` are priceUp's. The feet are part of any ground install and the
+ * corner bends part of the trunking, so neither is called out.
+ */
+export function quoteWording({ plan, lines = [], unit = null, model = null }) {
+  if (!plan) return null;
+  const words = l => String(l.product?.quote_description || l.product?.name || l.label || '').trim();
+  const main = String(unit?.quote_description || unit?.name || (model?.model ? `Heat pump ${model.model}` : '')).trim();
+  const inclusions = [];
+  for (const l of lines) {
+    const isMountPart = l.key.startsWith('mount_') && !l.key.endsWith('_feet');
+    if ((isMountPart || l.key === 'condensatePump') && l.product) inclusions.push(words(l));
+  }
+  if (!plan.backToBack && plan.pipeMetres > 0) {
+    inclusions.push(`${plan.pipeMetres}m pipe run between the indoor and outdoor units`);
+  }
+  return { main, inclusions: inclusions.filter(Boolean), exclusions: [] };
+}

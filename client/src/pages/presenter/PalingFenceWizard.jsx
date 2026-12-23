@@ -4,7 +4,7 @@ import RunPlanner, { segmentsOf } from '../../components/plan/RunPlanner';
 import StepFlow, { visibleSteps, reachedThrough } from '../../components/calc/StepFlow';
 import CalcResult from '../../components/calc/CalcResult';
 import { quoteFromBom, kitFromBom, describeBom } from '../../components/calc/bomToQuote';
-import { takeOff, priceUp, readSpec } from './palingFence';
+import { takeOff, priceUp, readSpec, quoteWording } from './palingFence';
 import { FenceGlyph, MeasureGlyph } from './palingArt';
 import styles from './PalingFenceWizard.module.css';
 
@@ -197,7 +197,10 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
     if (!total || !jobId) return;
     setBusy(asQuote ? 'quote' : 'proposal'); setErr('');
     try {
-      const made = await quoteFromBom(api, { asQuote, jobId, name, lines: total.lines, labour });
+      const made = await quoteFromBom(api, {
+        asQuote, jobId, name, lines: total.lines, labour,
+        quoteWording: quoteWording({ plan, lines: total.lines }),
+      });
       if (asQuote && made.quote?.id) { window.location.href = `/quotes/${made.quote.id}`; return; }
       setMade({ kind: 'proposal', name });
       setBusy('');
