@@ -165,6 +165,12 @@ export default function InvoiceDetail() {
         </div>
       </div>
 
+      {invoice.claudia_request_id && invoice.status === 'draft' && (
+        <div className={styles.claudiaDraft} role="note">
+          <strong>Drafted by Claudia.</strong> Check the lines before it’s sent or pushed to Xero.
+        </div>
+      )}
+
       <div className={styles.detailLayout}>
         <div className={styles.detailMain}>
           <div className={styles.pipeline}>

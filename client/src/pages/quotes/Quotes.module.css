@@ -440,3 +440,14 @@
 }
 .termsPlain:focus { outline: none; border-color: var(--color-primary); }
 .termsPlain:disabled { background: var(--color-bg); color: var(--color-text-muted); }
+
+/* A quote Claudia drafted, until an admin approves it. */
+.claudiaDraft {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid #c7d2fe;
+  background: #eef2ff;
+  color: #312e81;
+  font-size: 14px;
+}

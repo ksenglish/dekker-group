@@ -431,8 +431,13 @@ async function update(req, res) {
   if (await denyUnreachable(req, res)) return;
   try {
     // Totals always come from the quote's own line items
-    const quote = await pool.query('SELECT job_id, status FROM quotes WHERE id=$1', [req.params.id]);
+    const quote = await pool.query('SELECT job_id, status, claudia_request_id FROM quotes WHERE id=$1', [req.params.id]);
     if (!quote.rows[0]) return res.status(404).json({ error: 'Not found' });
+    // Moving a Claudia draft on (Approved, Sent, Accepted) is approving it.
+    if (quote.rows[0].claudia_request_id && quote.rows[0].status === 'draft' && status && status !== 'draft'
+        && req.user?.role !== 'admin') {
+      return res.status(403).json({ error: CLAUDIA_DRAFT_NEEDS_ADMIN });
+    }
     const items = await pool.query('SELECT * FROM line_items WHERE quote_id=$1', [req.params.id]);
     const { subtotal, gst, total } = calcTotals(items.rows);
     const { rows } = await pool.query(
@@ -659,8 +664,16 @@ async function attachJob(req, res) {
 // Internal sales-review step, ahead of actually sending — flips the badge
 // from DRAFT to APPROVED so a customer never sees "Draft" on a quote that
 // was in fact reviewed and sent to them.
+// Claudia drafts; a person signs off (Kyle, 23/12/2026). A quote she drafted
+// is approved by an admin before it can go to the customer.
+const CLAUDIA_DRAFT_NEEDS_ADMIN = 'Claudia drafted this quote, so an admin has to check and approve it before it goes out.';
+
 async function approve(req, res) {
   try {
+    const { rows: [was] } = await pool.query('SELECT claudia_request_id FROM quotes WHERE id=$1', [req.params.id]);
+    if (was?.claudia_request_id && req.user?.role !== 'admin') {
+      return res.status(403).json({ error: CLAUDIA_DRAFT_NEEDS_ADMIN });
+    }
     const { rows } = await pool.query(
       `UPDATE quotes SET status='approved', approved_at=NOW(), approved_by=$1, updated_at=NOW()
        WHERE id=$2 AND status='draft' RETURNING *`,
@@ -753,10 +766,13 @@ async function copyQuote(req, res) {
     await client.query('BEGIN');
     const { rows: [copy] } = await client.query(
       `INSERT INTO quotes (job_id, customer_id, status, subtotal, gst, total, notes, theme_id,
-                           quote_date, expires_at, created_by, delivery_status)
-       VALUES ($1,$2,'draft',$3,$4,$5,$6,$7,CURRENT_DATE,$8,$9,'unsent') RETURNING *`,
+                           quote_date, expires_at, created_by, delivery_status, claudia_request_id)
+       VALUES ($1,$2,'draft',$3,$4,$5,$6,$7,CURRENT_DATE,$8,$9,'unsent',$10) RETURNING *`,
       [src.job_id, src.customer_id, src.subtotal, src.gst, src.total, src.notes, src.theme_id,
-       expiresAt, req.user?.id || null]
+       expiresAt, req.user?.id || null,
+       // A copy of a Claudia draft nobody has approved is still her draft;
+       // otherwise copying would be a way round the admin's sign-off.
+       src.claudia_request_id && src.status === 'draft' ? src.claudia_request_id : null]
     );
 
     // The copy's own line items — same scope, owned by the new quote
@@ -1204,6 +1220,8 @@ async function sendEmail(req, res) {
   try {
     const q = await getQuoteFull({ id: req.params.id });
     if (!q) return res.status(404).json({ error: 'Not found' });
+    // Still a draft means no admin has approved it yet.
+    if (q.claudia_request_id && q.status === 'draft') return res.status(403).json({ error: CLAUDIA_DRAFT_NEEDS_ADMIN });
     if (!q.customer_email) return res.status(400).json({ error: 'Customer has no email address' });
     const items = await pool.query('SELECT * FROM line_items WHERE quote_id=$1 ORDER BY created_at', [q.id]);
     const enrichedItems = await enrichItemsWithImages(items.rows);
@@ -1353,6 +1371,9 @@ async function publicGet(req, res) {
     // quote, but don't count it as the customer having viewed it. The emailed
     // link and Copy Link both omit the flag, so genuine views still record.
     const isPreview = req.query.preview === '1';
+    // A Claudia draft no admin has approved is not the customer's yet, even
+    // by a copied link. The office's own Preview still shows it.
+    if (q.claudia_request_id && q.status === 'draft' && !isPreview) return res.status(404).json({ error: 'Quote not found' });
     if (!isPreview) {
       const who = await identifyRecipient(req.params.token, req.query.r);
       // The rep following the link in their own copy isn't the customer
@@ -1536,7 +1557,8 @@ async function publicAccept(req, res) {
     // Snapshot the terms in force right now, so a later edit to the theme
     // can't rewrite what the customer appears to have agreed to.
     const { rows: [current] } = await pool.query(
-      'SELECT theme_id, terms_and_conditions FROM quotes WHERE public_token=$1', [req.params.token]);
+      'SELECT theme_id, terms_and_conditions, claudia_request_id, status FROM quotes WHERE public_token=$1', [req.params.token]);
+    if (current?.claudia_request_id && current.status === 'draft') return res.status(404).json({ error: 'Quote not found' });
     const docTheme = current ? await getThemeById(current.theme_id) : null;
 
     const { rows } = await pool.query(

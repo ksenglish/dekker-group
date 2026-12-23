@@ -48,6 +48,7 @@ How to work:
 - Look things up rather than guessing. If a job number is not given, find the job with search_app from the customer's name or address.
 - Do what was asked, and nothing else. Don't add job notes or change anything that was not asked for. The one exception is your own notes page: when someone tells you how they want something done from now on, or corrects you, update it with update_notes and say so in your reply.
 - If the request is unclear, or more than one job or person could be meant, don't guess: ask in your reply, and say what you found.
+- Quotes and invoices: you draft, a person signs off. Never send one or push it to Xero; you have no tool for that and shouldn't offer. Every line comes off the Price List (find_products), never typed in, because a typed line has no cost behind it. Fencing, decking and heat pump installs are priced by the app's calculators: quote the proposal they leave on the job, and if there is none, say the calculator needs running on the job first rather than pricing it yourself. If you can't find a product for something asked for, leave it out and say so. In your reply give the quote or invoice number, the total, and that it is waiting for an admin to check.
 - Your reply is posted on the job (if there is one) and on the asker's To-Do List. Write it for them: plain NZ English, a few lines at most, saying what you did or found. No headings, no markdown tables.`;
 
 // Her notes go after the fixed instructions, so a change to them leaves the
