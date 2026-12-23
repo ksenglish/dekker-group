@@ -1469,6 +1469,9 @@ function JobTypesTab() {
   const [savingTypes, setSavingTypes] = useState(false);
   const [themes, setThemes] = useState([]);
   const [formTemplates, setFormTemplates] = useState([]);
+  // Xero's chart of accounts, when Xero is connected: each type can default
+  // its invoices' sales account and its costs' expense account.
+  const [xeroAccounts, setXeroAccounts] = useState(null);
   const [newType, setNewType] = useState('');
   const [templates, setTemplates] = useState([]);
   const [editingTpl, setEditingTpl] = useState(null); // null | 'new' | template object
@@ -1487,6 +1490,9 @@ function JobTypesTab() {
     api.get('/settings/job-statuses').then(r => setStatuses(r.data)).catch(() => {});
     api.get('/settings/themes').then(r => setThemes(r.data)).catch(() => {});
     api.get('/forms/templates').then(r => setFormTemplates(r.data)).catch(() => {});
+    api.get('/settings/xero').then(r => {
+      if (r.data.connected) api.get('/xero/accounts').then(res => setXeroAccounts(res.data)).catch(() => {});
+    }).catch(() => {});
   }, []);
 
   function setStatusLabel(key, label) {
@@ -1560,7 +1566,8 @@ function JobTypesTab() {
   function addType() {
     const name = newType.trim();
     if (!name || typeConfig.some(t => t.name.toLowerCase() === name.toLowerCase())) return;
-    setTypeConfig(ts => [...ts, { name, theme_id: null, pre_install_form_ids: [], post_install_form_ids: [] }]);
+    setTypeConfig(ts => [...ts, { name, theme_id: null, pre_install_form_ids: [], post_install_form_ids: [],
+      xero_sales_account_code: null, xero_expense_account_code: null }]);
     setNewType('');
     setTypesDirty(true);
   }
@@ -1625,6 +1632,8 @@ function JobTypesTab() {
           <p className={styles.hint} style={{ marginBottom: 12 }}>
             These appear in the Job Type dropdown on a job. Each type can set which document theme its quotes and
             invoices use, and which forms load onto the job automatically — build those under Settings → Forms.
+            With Xero connected, each type can also set the Xero sales account its invoices go to (still changeable
+            on each invoice), and an expense account for its costs.
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
             {typeConfig.map((t, i) => (
@@ -1645,6 +1654,22 @@ function JobTypesTab() {
                       ))}
                     </select>
                   </div>
+                  {xeroAccounts && [
+                    ['xero_sales_account_code', 'Xero Sales Account', 'REVENUE', 'Use the default sales account'],
+                    ['xero_expense_account_code', 'Xero Expense Account', 'EXPENSE', 'None set'],
+                  ].map(([key, label, cls, none]) => {
+                    const options = xeroAccounts.filter(a => String(a.class || '').toUpperCase() === cls && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+                    return (
+                      <div key={key} className={styles.field}>
+                        <label>{label}</label>
+                        <select value={t[key] || ''} onChange={e => updateType(i, { [key]: e.target.value || null })}>
+                          <option value="">{none}</option>
+                          {options.map(a => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}
+                          {t[key] && !options.some(a => a.code === t[key]) && <option value={t[key]}>{t[key]} (not in Xero)</option>}
+                        </select>
+                      </div>
+                    );
+                  })}
                   <div className={styles.field}>
                     <label>Pre-Install Forms</label>
                     <FormPicker

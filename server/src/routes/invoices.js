@@ -5,6 +5,7 @@ const { authenticate, requireRole, requireDeleter } = require('../middleware/aut
 const xero = require('../utils/xero');
 const invoiceDoc = require('../services/invoiceDocument');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
+const { findJobType } = require('../services/jobTypes');
 
 router.use(authenticate);
 // Admin only. This was office plus a tick box, which let the section be opened
@@ -128,16 +129,18 @@ router.post('/:id/push-to-xero', async (req, res) => {
       return res.status(400).json({ error: 'Set a default Xero account code and tax rate in Settings → Integrations first' });
     }
 
-    // The invoice's own sales account, else the default. One chosen on the
-    // invoice is checked against Xero's chart first, so an account that was
-    // archived or never added there gets a plain answer, not Xero's.
-    const accountCode = inv.xero_account_code || conn.defaultAccountCode;
-    if (inv.xero_account_code && inv.xero_account_code !== conn.defaultAccountCode) {
+    // The invoice's own sales account, else its job type's, else the default.
+    // One that isn't the default is checked against Xero's chart first, so an
+    // account that was archived or never added there gets a plain answer,
+    // not Xero's.
+    const jobType = await findJobType(inv.job_type);
+    const accountCode = inv.xero_account_code || jobType?.xero_sales_account_code || conn.defaultAccountCode;
+    if (accountCode !== conn.defaultAccountCode) {
       const accounts = await xero.listAccounts();
       const acct = (accounts || []).find(a => a.code === accountCode);
       if (!acct || String(acct.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
         return res.status(400).json({
-          error: `Sales account ${accountCode} isn't an active account in Xero. Add it to Xero's chart of accounts, or pick another on the invoice.`,
+          error: `Sales account ${accountCode}${inv.xero_account_code ? '' : ` (the default for ${jobType.name} jobs)`} isn't an active account in Xero. Add it to Xero's chart of accounts, or pick another ${inv.xero_account_code ? 'on the invoice' : 'on the invoice or the job type'}.`,
         });
       }
     }

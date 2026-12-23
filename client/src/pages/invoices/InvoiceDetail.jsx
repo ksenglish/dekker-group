@@ -290,13 +290,16 @@ export default function InvoiceDetail() {
               {salesAccounts && (() => {
                 const nameOf = code => salesAccounts.find(a => a.code === code)?.name;
                 const chosen = invoice.xero_account_code;
+                // What "Default" means for this invoice: its job type's account, else the general one.
+                const fallback = invoice.job_type_sales_account || defaultAccount;
+                const fallbackLabel = invoice.job_type_sales_account ? `${invoice.job_type} default` : 'Default';
                 return (
                   <div className={styles.summaryRow}>
                     <span title="The Xero account this invoice's revenue goes to">Sales account</span>
                     <select value={chosen || ''} onChange={e => setSalesAccount(e.target.value)}
                       style={{ fontSize: 12, padding: '3px 6px', border: '1px solid var(--color-border)', borderRadius: 4, fontFamily: 'inherit', maxWidth: 150, minWidth: 0 }}>
-                      <option value="">Default{defaultAccount ? ` (${defaultAccount} ${nameOf(defaultAccount) || ''})` : ''}</option>
-                      {salesAccounts.filter(a => a.code !== defaultAccount).map(a => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}
+                      <option value="">{fallbackLabel}{fallback ? ` (${fallback} ${nameOf(fallback) || 'not in Xero'})` : ''}</option>
+                      {salesAccounts.filter(a => a.code !== fallback).map(a => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}
                       {chosen && !salesAccounts.some(a => a.code === chosen) && <option value={chosen}>{chosen} (not in Xero)</option>}
                     </select>
                   </div>
