@@ -85,7 +85,7 @@ export default function ClaudiaPage() {
               <div className={styles.statCard}>
                 <div className={styles.statValue}>{month.requests}</div>
                 <div className={styles.statLabel}>
-                  Requests this month · {month.simple} simple, {month.standard} standard
+                  Requests this month · {month.simple} Haiku, {month.standard} Sonnet, {month.complex || 0} Opus
                 </div>
               </div>
               <div className={styles.statCard}>
@@ -94,7 +94,7 @@ export default function ClaudiaPage() {
               </div>
               <div className={styles.statCard}>
                 <div className={styles.statValue}>{month.handed_up} / {month.failed}</div>
-                <div className={styles.statLabel}>Handed up to Sonnet / failed</div>
+                <div className={styles.statLabel}>Handed up a step / failed</div>
               </div>
             </>
           )}
@@ -165,7 +165,7 @@ export default function ClaudiaPage() {
                     {r.request_text.split('\n')[0]}
                   </span>
                   <span className={own.model}>
-                    {r.tier === 'simple' ? 'Haiku' : r.tier === 'standard' ? 'Sonnet' : '–'}
+                    {r.tier === 'simple' ? 'Haiku' : r.tier === 'standard' ? 'Sonnet' : r.tier === 'complex' ? 'Opus' : '–'}
                     {r.handed_up ? ' (handed up)' : ''}
                     {(r.actions || []).length ? ` · ${(r.actions || []).length} change${r.actions.length === 1 ? '' : 's'}` : ''}
                   </span>

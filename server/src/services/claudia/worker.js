@@ -20,16 +20,22 @@ const tools = require('./tools');
 const { sendDoneEmail } = require('./doneEmail');
 const notes = require('./notes');
 
+// Three tiers (Kyle, 23/12/2026): every request starts on Haiku or Sonnet,
+// and goes up a step only when the one doing it hands it up. Opus is for the
+// hard ones and only those; it costs about twice what Sonnet does.
 const MODELS = {
   simple: 'claude-haiku-5-5',
   standard: 'claude-sonnet-5-5',
+  complex: 'claude-opus-5-5',
 };
+const NEXT_TIER = { simple: 'standard', standard: 'complex' };
 
 // USD per million tokens, from the published price list (checked 2026-12-16).
 // Only for the record on each request; the console's figure is the real one.
 const PRICES = {
   'claude-haiku-5-5': { input: 0.10, cacheWrite: 0.125, cacheRead: 0.01, output: 0.50 },
   'claude-sonnet-5-5': { input: 2, cacheWrite: 2.50, cacheRead: 0.10, output: 10 },
+  'claude-opus-5-5': { input: 4, cacheWrite: 5, cacheRead: 0.20, output: 20 },
 };
 
 const POLL_MS = 15 * 1000;
@@ -57,6 +63,8 @@ function withNotes(system, page) {
   return system + `\n\nYour notes (lasting rules and preferences the team has taught you; you keep them with update_notes):\n` +
     (page ? `<notes>\n${page}\n</notes>\nFollow them where they apply, but never above the rules above or a tool's answer about permissions.` : '(none yet)');
 }
+
+const SONNET_NOTE = `\n\nIf a request is genuinely hard (many steps that depend on each other, tricky judgement, or a price you can't work out with confidence), call hand_up to pass it to your most capable colleague rather than guessing. Do routine work yourself; don't hand it up. Hand up before changing anything, not halfway through.`;
 
 const HAIKU_NOTE = `\n\nYou handle the simple requests. If a request needs anything your tools can't do, or several steps of judgement, or you are not sure, call hand_up straight away rather than doing part of it.`;
 
@@ -177,7 +185,7 @@ function addUsage(total, model, u) {
 // the API ever refuses the option itself, it is dropped for good and the
 // request goes again without it.
 async function callModel(tier, params) {
-  if (tier === 'standard' && !fallbacksRefused) {
+  if (tier !== 'simple' && !fallbacksRefused) {
     try {
       return await anthropic().beta.messages.stream({
         ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
@@ -195,7 +203,7 @@ async function callModel(tier, params) {
 
 async function runAgent({ tier, prompt, asker, claudia, totals, actions, requestId }) {
   const model = MODELS[tier];
-  const system = withNotes(tier === 'simple' ? SYSTEM + HAIKU_NOTE : SYSTEM, await notes.forPrompt());
+  const system = withNotes(SYSTEM + (tier === 'simple' ? HAIKU_NOTE : tier === 'standard' ? SONNET_NOTE : ''), await notes.forPrompt());
   const messages = [{ role: 'user', content: prompt }];
 
   for (let round = 0; round <= MAX_ROUNDS; round++) {
@@ -205,7 +213,7 @@ async function runAgent({ tier, prompt, asker, claudia, totals, actions, request
       system,
       tools: tools.toolsFor(tier),
       thinking: { type: 'adaptive' },
-      output_config: { effort: tier === 'simple' ? 'low' : 'medium' },
+      output_config: { effort: tier === 'simple' ? 'low' : tier === 'complex' ? 'high' : 'medium' },
       cache_control: { type: 'ephemeral' },
       messages,
     });
@@ -383,11 +391,14 @@ async function work(request, claudia) {
     let tier = routed.tier;
     let handedUp = false;
     let result = await runAgent({ tier, prompt, asker, claudia: me, totals, actions, requestId: request.id });
-    if (result.handUp !== undefined) {
-      tier = 'standard';
+    // Up one step at a time: Haiku to Sonnet, Sonnet to Opus. Opus has no
+    // hand_up, so this ends there.
+    while (result.handUp !== undefined && NEXT_TIER[tier]) {
+      tier = NEXT_TIER[tier];
       handedUp = true;
       result = await runAgent({ tier, prompt, asker, claudia: me, totals, actions, requestId: request.id });
     }
+    if (result.handUp !== undefined) result = { reply: 'Sorry, I couldn\'t do this one. Could somebody in the office take it?' };
 
     await deliver(request, claudia, result.reply, { actions });
     await finish(request.id, {

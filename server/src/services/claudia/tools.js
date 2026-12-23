@@ -227,13 +227,22 @@ const DEFS = {
     'several steps that depend on judgement), or when you are not confident. Do not attempt ' +
     'part of it first.',
     { reason: { type: 'string', description: 'One line: why.' } }),
+
+  // Sonnet's way up to Opus. Same name, so the loop treats it the same.
+  hand_up_hard: strict('hand_up',
+    'Pass this request to your most capable colleague. Only for genuinely hard requests: many steps ' +
+    'that depend on each other, tricky judgement, or a price you can\'t work out with confidence. ' +
+    'Do routine work yourself. Call it before changing anything, not halfway through.',
+    { reason: { type: 'string', description: 'One line: why it is hard.' } }),
 };
 
 const SIMPLE = ['search_app', 'get_job', 'list_bookings', 'add_job_note', 'start_my_timer', 'stop_my_timer', 'update_notes', 'hand_up'];
 const STANDARD = ['search_app', 'get_job', 'list_bookings', 'add_job_note', 'start_my_timer', 'stop_my_timer', 'update_notes',
   'find_products', 'draft_quote', 'draft_invoice'];
 
-const toolsFor = tier => (tier === 'simple' ? SIMPLE : STANDARD).map(n => DEFS[n]);
+// Haiku and Sonnet can each hand a request up one step; Opus, the last step,
+// can't.
+const toolsFor = tier => (tier === 'simple' ? SIMPLE : tier === 'standard' ? [...STANDARD, 'hand_up_hard'] : STANDARD).map(n => DEFS[n]);
 
 // Tools that change something, recorded on the request.
 const WRITES = new Set(['add_job_note', 'start_my_timer', 'stop_my_timer', 'update_notes', 'draft_quote', 'draft_invoice']);

@@ -15,6 +15,7 @@ router.get('/status', async (req, res) => {
       `SELECT COUNT(*)::int AS requests,
               COUNT(*) FILTER (WHERE tier = 'simple')::int AS simple,
               COUNT(*) FILTER (WHERE tier = 'standard')::int AS standard,
+              COUNT(*) FILTER (WHERE tier = 'complex')::int AS complex,
               COUNT(*) FILTER (WHERE handed_up)::int AS handed_up,
               COUNT(*) FILTER (WHERE status = 'failed')::int AS failed,
               COALESCE(SUM(cost_usd), 0)::float AS cost_usd
