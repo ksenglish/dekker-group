@@ -853,6 +853,17 @@ router.put('/integrations', authenticate, requireRole('admin'), async (req, res)
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// The number the app's next invoice will get (INV-0042 → 42). Invoices go to
+// Xero under the app's number, and Xero won't take a number it already has,
+// such as one Tradify used, so it can be moved on past those. Only forward.
+async function nextInvoiceNumber() {
+  const { rows: [r] } = await pool.query(
+    `SELECT GREATEST(
+       (SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END FROM invoices_invoice_number_seq),
+       COALESCE((SELECT MAX(invoice_number) + 1 FROM invoices), 1)) AS next`);
+  return Number(r.next);
+}
+
 // Xero connection status — never returns the stored access/refresh tokens.
 router.get('/xero', authenticate, requireRole('admin', 'office'), async (req, res) => {
   try {
@@ -867,6 +878,7 @@ router.get('/xero', authenticate, requireRole('admin', 'office'), async (req, re
       default_expense_account_code: conn?.defaultExpenseAccountCode || null,
       default_purchase_tax_type: conn?.defaultPurchaseTaxType || null,
       bill_status: conn?.billStatus === 'AUTHORISED' ? 'AUTHORISED' : 'DRAFT',
+      next_invoice_number: await nextInvoiceNumber(),
     });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 });
@@ -876,6 +888,15 @@ router.put('/xero', authenticate, requireRole('admin'), async (req, res) => {
   try {
     const conn = await getXeroConnection();
     if (!conn) return res.status(400).json({ error: 'Xero is not connected' });
+    if (req.body.next_invoice_number != null && req.body.next_invoice_number !== '') {
+      const wanted = Number(req.body.next_invoice_number);
+      const current = await nextInvoiceNumber();
+      if (!Number.isInteger(wanted) || wanted < 1 || wanted > 99999999) return res.status(400).json({ error: 'Next invoice number must be a whole number' });
+      if (wanted < current) {
+        return res.status(400).json({ error: `Next invoice number can only go up: numbers up to INV-${String(current - 1).padStart(4, '0')} are already used.` });
+      }
+      if (wanted > current) await pool.query(`SELECT setval('invoices_invoice_number_seq', $1, true)`, [wanted - 1]);
+    }
     const partial = { defaultAccountCode: default_account_code, defaultTaxType: default_tax_type };
     // Bill settings, only when sent, so an older page saving the sales
     // defaults can't clear them.
@@ -888,6 +909,7 @@ router.put('/xero', authenticate, requireRole('admin'), async (req, res) => {
       default_expense_account_code: updated.defaultExpenseAccountCode || null,
       default_purchase_tax_type: updated.defaultPurchaseTaxType || null,
       bill_status: updated.billStatus === 'AUTHORISED' ? 'AUTHORISED' : 'DRAFT',
+      next_invoice_number: await nextInvoiceNumber(),
     });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 });

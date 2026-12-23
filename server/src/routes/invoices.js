@@ -175,9 +175,12 @@ router.post('/:id/push-to-xero', async (req, res) => {
       lineAmountTypes: 'Exclusive',
       date: xero.xeroDate(inv.created_at),
       dueDate: xero.xeroDate(inv.due_date) || undefined,
-      // Xero numbers the invoice itself; the app's number and the job go in
-      // the reference, which is what the customer quotes when they pay.
-      reference: [number, job].filter(Boolean).join(' · '),
+      // The app's number is the Xero number, as Tradify's was (Kyle,
+      // 23/12/2026), so the customer, the app and Xero all say the same thing.
+      // A draft pushed earlier under Xero's own number takes the app's on its
+      // next push. The job goes in the reference.
+      invoiceNumber: number,
+      reference: job || undefined,
       lineItems: items.map(item => ({
         description: item.description,
         quantity: parseFloat(item.quantity),
@@ -216,6 +219,9 @@ function xeroError(err) {
   const messages = [];
   for (const el of body?.Elements || body?.elements || []) {
     for (const v of el.ValidationErrors || el.validationErrors || []) messages.push(v.Message || v.message);
+  }
+  if (messages.some(m => /unique/i.test(m || ''))) {
+    return `Xero already has an invoice with this number (likely one from Tradify). Raise "Next invoice number" in Settings > Integrations above the last number used in Xero, then push again. Xero said: ${messages.filter(Boolean).join('; ')}`;
   }
   if (messages.length) return `Xero said: ${messages.filter(Boolean).join('; ')}`;
   if (body?.Detail || body?.detail) return `Xero said: ${body.Detail || body.detail}`;
