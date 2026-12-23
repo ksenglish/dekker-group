@@ -1146,7 +1146,7 @@ function IntegrationsTab() {
   // them, and whether they arrive in Xero as drafts or ready to pay.
   const [expenseAccount, setExpenseAccount] = useState('');
   const [purchaseTax, setPurchaseTax] = useState('');
-  const [billStatus, setBillStatus] = useState('DRAFT');
+  const [billStatus, setBillStatus] = useState('AUTHORISED');
   // The app's next invoice number, which is also its number in Xero.
   const [nextNumber, setNextNumber] = useState('');
   const [nextNumberMin, setNextNumberMin] = useState(1);
@@ -1163,7 +1163,7 @@ function IntegrationsTab() {
       setDefaultTaxType(r.data.default_tax_type || '');
       setExpenseAccount(r.data.default_expense_account_code || '');
       setPurchaseTax(r.data.default_purchase_tax_type || '');
-      setBillStatus(r.data.bill_status || 'DRAFT');
+      setBillStatus(r.data.bill_status || 'AUTHORISED');
       setNextNumber(r.data.next_invoice_number ? String(r.data.next_invoice_number) : '');
       setNextNumberMin(r.data.next_invoice_number || 1);
       if (r.data.connected) {
@@ -1307,8 +1307,8 @@ function IntegrationsTab() {
                 <div className={styles.field}>
                   <label>Bills arrive in Xero as</label>
                   <select value={billStatus} onChange={e => setBillStatus(e.target.value)}>
-                    <option value="DRAFT">Draft (checked and approved in Xero)</option>
                     <option value="AUTHORISED">Awaiting payment (ready to match in the bank feed)</option>
+                    <option value="DRAFT">Draft (approved again in Xero)</option>
                   </select>
                 </div>
               </div>

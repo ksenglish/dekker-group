@@ -111,7 +111,9 @@ async function buildBody(scan, conn, contactId) {
     // GST-inclusive (receipts), so the bill's total is the document's.
     lineAmountTypes: scan.gst_treatment === 'inclusive' ? 'Inclusive' : 'Exclusive',
     lineItems,
-    status: conn.billStatus === 'AUTHORISED' ? 'AUTHORISED' : 'DRAFT',
+    // Approved in the app means ready to pay: awaiting payment in Xero, so it
+    // matches in the bank feed (Kyle, 23/12/2026). Draft only if set so.
+    status: conn.billStatus === 'DRAFT' ? 'DRAFT' : 'AUTHORISED',
     reference: 'From Dekker App',
   };
   const body = kind === 'credit_note'

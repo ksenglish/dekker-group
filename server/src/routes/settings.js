@@ -877,7 +877,7 @@ router.get('/xero', authenticate, requireRole('admin', 'office'), async (req, re
       // Supplier bills (services/xeroBills.js).
       default_expense_account_code: conn?.defaultExpenseAccountCode || null,
       default_purchase_tax_type: conn?.defaultPurchaseTaxType || null,
-      bill_status: conn?.billStatus === 'AUTHORISED' ? 'AUTHORISED' : 'DRAFT',
+      bill_status: conn?.billStatus === 'DRAFT' ? 'DRAFT' : 'AUTHORISED',
       next_invoice_number: await nextInvoiceNumber(),
     });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
@@ -902,13 +902,13 @@ router.put('/xero', authenticate, requireRole('admin'), async (req, res) => {
     // defaults can't clear them.
     if ('default_expense_account_code' in req.body) partial.defaultExpenseAccountCode = req.body.default_expense_account_code || null;
     if ('default_purchase_tax_type' in req.body) partial.defaultPurchaseTaxType = req.body.default_purchase_tax_type || null;
-    if ('bill_status' in req.body) partial.billStatus = req.body.bill_status === 'AUTHORISED' ? 'AUTHORISED' : 'DRAFT';
+    if ('bill_status' in req.body) partial.billStatus = req.body.bill_status === 'DRAFT' ? 'DRAFT' : 'AUTHORISED';
     const updated = await saveXeroConnection(partial);
     res.json({
       default_account_code: updated.defaultAccountCode, default_tax_type: updated.defaultTaxType,
       default_expense_account_code: updated.defaultExpenseAccountCode || null,
       default_purchase_tax_type: updated.defaultPurchaseTaxType || null,
-      bill_status: updated.billStatus === 'AUTHORISED' ? 'AUTHORISED' : 'DRAFT',
+      bill_status: updated.billStatus === 'DRAFT' ? 'DRAFT' : 'AUTHORISED',
       next_invoice_number: await nextInvoiceNumber(),
     });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
