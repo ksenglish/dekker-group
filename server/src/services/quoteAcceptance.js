@@ -259,8 +259,7 @@ async function onAccepted(quoteId) {
   if (s.deposit_enabled && !q.deposit_invoice_id && q.customer_email) {
     const invoiceId = await makeDepositInvoice(q, s);
     if (invoiceId) {
-      // Required here, not at the top: the controller requires this file.
-      const { emailInvoice } = require('../controllers/invoiceController');
+      const { emailInvoice } = require('./invoiceEmail');
       await emailInvoice(invoiceId, {
         intro: `Thanks for accepting quote ${esc(quoteNo(q))}. To lock in your job, here is the deposit.`,
         extraHtml: bookingUrl ? bookingHtml(bookingUrl, s) : '',
