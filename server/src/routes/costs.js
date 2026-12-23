@@ -285,8 +285,8 @@ router.post('/documents', requireRole('admin', 'office'), async (req, res) => {
       `INSERT INTO job_cost_scans
          (folder_id, status, document_base64, mime_type, supplier, invoice_number,
           gst_treatment, parsed_items, storage_key, size_bytes, invoice_date, document_type,
-          supplier_gst_number)
-       VALUES ($1, 'filed', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          supplier_gst_number, due_date)
+       VALUES ($1, 'filed', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        RETURNING id, supplier, invoice_number, mime_type, created_at, folder_id, parsed_items`,
       [
         folder_id, stored ? null : data_base64, mime_type,
@@ -297,6 +297,7 @@ router.post('/documents', requireRole('admin', 'office'), async (req, res) => {
         scan.invoice_date || null,
         scan.document_type === 'credit_note' ? 'credit_note' : 'invoice',
         scan.supplier_gst_number || null,
+        scan.due_date || null,
       ]
     );
     res.status(201).json({ ...rows[0], scan_error });

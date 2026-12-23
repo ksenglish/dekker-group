@@ -24,6 +24,10 @@ const spend = require('../services/spend');
 // posts into this router with the API key and has no bearer token. It arrives
 // here as the Automation user, whose role is admin, so it passes the check
 // below on its own merits rather than by an exception carved around it.
+
+// A real YYYY-MM-DD date, or null: a half-read date is worse than none.
+const isoDate = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(new Date(`${v}T00:00:00Z`)) ? String(v) : null);
+
 router.use(authenticateAutomation, requireRole('admin'));
 
 // Count unmatched (for sidebar badge)
@@ -217,8 +221,8 @@ router.post('/', authenticateAutomation, async (req, res) => {
     const { rows: [row] } = await pool.query(
       `INSERT INTO job_cost_scans
          (document_base64, mime_type, supplier, invoice_number, detected_job_number, parsed_items, status,
-          storage_key, size_bytes, document_type, cost_kind, supplier_gst_number)
-       VALUES ($1, $2, $3, $4, $5, $6, 'unmatched', $7, $8, $9, $10, $11)
+          storage_key, size_bytes, document_type, cost_kind, supplier_gst_number, invoice_date, due_date)
+       VALUES ($1, $2, $3, $4, $5, $6, 'unmatched', $7, $8, $9, $10, $11, $12, $13)
        RETURNING id, supplier, invoice_number, detected_job_number, created_at`,
       [
         stored ? null : document_base64,
@@ -234,6 +238,9 @@ router.post('/', authenticateAutomation, async (req, res) => {
         // GST number decides that as reliably as the name does.
         await subcontractors.kindFor({ supplier, gstNumber }),
         gstNumber,
+        // Dates only when real ones were read; the bill's due date goes to Xero.
+        isoDate(req.body?.invoice_date),
+        isoDate(req.body?.due_date),
       ]
     );
 
@@ -568,8 +575,8 @@ router.post('/upload', authenticate, async (req, res) => {
       `INSERT INTO job_cost_scans
          (document_base64, mime_type, supplier, invoice_number, invoice_date, parsed_items,
           status, storage_key, size_bytes, document_type, supplier_gst_number, cost_kind,
-          gst_treatment)
-       VALUES ($1,$2,$3,$4,$5,$6,'unmatched',$7,$8,$9,$10,$11,$12)
+          gst_treatment, due_date)
+       VALUES ($1,$2,$3,$4,$5,$6,'unmatched',$7,$8,$9,$10,$11,$12,$13)
        RETURNING id, supplier, invoice_number, detected_job_number, created_at`,
       [
         stored ? null : data_base64,
@@ -583,6 +590,7 @@ router.post('/upload', authenticate, async (req, res) => {
         scan.supplier_gst_number || null,
         await subcontractors.kindFor({ supplier, gstNumber: scan.supplier_gst_number }),
         scan.gst_treatment || 'exclusive',
+        isoDate(scan.due_date),
       ]
     );
 

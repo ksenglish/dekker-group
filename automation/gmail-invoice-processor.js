@@ -332,6 +332,12 @@ Extract the following from this invoice text:
    both parties, the supplier's is the one beside the name and address of
    whoever sent it. Set it to null only if it genuinely is not on the page.
 4. invoiceNumber: The invoice number/reference
+4a. invoiceDate: The date printed on the invoice, as YYYY-MM-DD, or null.
+4b. dueDate: When payment is due, as YYYY-MM-DD. Use the due date printed on
+   the document ("Due date", "Payment due", "Due by"). If instead it gives
+   terms in days from the invoice date ("Due in 7 days", "Net 14"), work the
+   date out from invoiceDate. If it shows neither, or only general terms
+   such as "20th of the month following", set it to null.
 5. documentType: What kind of document this is. One of exactly:
    - "invoice" — a charge for goods or services supplied
    - "statement" — a summary of an account over a period, usually listing several invoices and a balance owing
@@ -353,6 +359,8 @@ Return ONLY valid JSON in this exact format, no explanation:
   "supplier": "Bunnings Warehouse",
   "supplierGstNumber": "24-882-403",
   "invoiceNumber": "INV-12345",
+  "invoiceDate": "2026-12-10",
+  "dueDate": null,
   "documentType": "invoice",
   "items": [
     { "description": "25mm Copper Pipe 3m", "quantity": 2, "unit_price": 18.50 }
@@ -483,6 +491,9 @@ function saveToInbox(pdfBase64, parsed, apiKey) {
     // entering the supplier's GST number in Settings.
     supplier_gst_number: parsed ? parsed.supplierGstNumber : null,
     invoice_number: parsed ? parsed.invoiceNumber : null,
+    // The supplier bill goes to Xero due on this date (Kyle, 23/12/2026).
+    invoice_date: parsed ? parsed.invoiceDate : null,
+    due_date: parsed ? parsed.dueDate : null,
     detected_job_number: parsed ? parsed.jobNumber : null,
     parsed_items: parsed && parsed.items ? parsed.items : [],
     // What kind of document it is. The app files on this: a statement and an
@@ -564,6 +575,8 @@ function postCosts(jobId, pdfBase64, items, apiKey, parsed) {
     supplier: parsed ? parsed.supplier : null,
     supplier_gst_number: parsed ? parsed.supplierGstNumber : null,
     invoice_number: parsed ? parsed.invoiceNumber : null,
+    invoice_date: parsed ? parsed.invoiceDate : null,
+    due_date: parsed ? parsed.dueDate : null,
     document_type: parsed ? parsed.documentType : null,
     items: items.map(item => ({
       description: item.description,

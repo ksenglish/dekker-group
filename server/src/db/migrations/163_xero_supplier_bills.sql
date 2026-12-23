@@ -16,3 +16,7 @@ ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS xero_contact_id UUID;
 -- the office approves it; approving sends it (Kyle, 23/12/2026).
 ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS xero_bill_approved_by UUID REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS xero_bill_approved_at TIMESTAMPTZ;
+
+-- The due date printed on a supplier bill, as the scan read it. The Xero bill
+-- is due then; with none (Bunnings and the like), the 20th of the next month.
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS due_date DATE;

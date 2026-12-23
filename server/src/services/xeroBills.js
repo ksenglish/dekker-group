@@ -46,10 +46,12 @@ function defaultExpenseByName(accounts) {
     && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE')?.code || null;
 }
 
-// Supplier terms vary and the scan doesn't read them, so a bill is due on the
-// 20th of the month after its date, the usual trade account terms in NZ.
-// Xero's due date can be changed on the bill.
-function dueDate(isoDate) {
+// When the bill is due in Xero (Kyle, 23/12/2026): the due date printed on
+// it, as the scan read it (a sub-contractor due in 3 days stays due in 3
+// days); with none, like Bunnings, the 20th of the month after its date.
+function dueDate(isoDate, printed = null) {
+  // A printed date before the bill's own is a misread, so it isn't trusted.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(printed || '')) && printed >= isoDate) return printed;
   const d = new Date(`${isoDate}T00:00:00Z`);
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 20)).toISOString().slice(0, 10);
 }
@@ -64,7 +66,8 @@ async function loadScan(id) {
     `SELECT s.id, s.supplier, s.supplier_gst_number, s.invoice_number, s.invoice_date, s.created_at,
             s.document_type, s.gst_treatment, s.parsed_items, s.job_id, s.mime_type,
             s.storage_key, (s.document_base64 IS NOT NULL) AS has_inline,
-            s.xero_bill_id, s.xero_bill_kind, j.type AS job_type
+            s.xero_bill_id, s.xero_bill_kind, j.type AS job_type,
+            to_char(s.due_date, 'YYYY-MM-DD') AS due_date
        FROM job_cost_scans s LEFT JOIN jobs j ON j.id = s.job_id
       WHERE s.id = $1`, [id]);
   return scan || null;
@@ -128,7 +131,7 @@ async function buildBody(scan, conn, contactId) {
   };
   const body = kind === 'credit_note'
     ? { ...common, type: 'ACCPAYCREDIT', creditNoteNumber: scan.invoice_number }
-    : { ...common, type: 'ACCPAY', invoiceNumber: scan.invoice_number, dueDate: dueDate(date) };
+    : { ...common, type: 'ACCPAY', invoiceNumber: scan.invoice_number, dueDate: dueDate(date, scan.due_date) };
   return { kind, body, accountCodes: [...new Set(accounts)] };
 }
 
