@@ -1167,7 +1167,16 @@ function IntegrationsTab() {
       setNextNumber(r.data.next_invoice_number ? String(r.data.next_invoice_number) : '');
       setNextNumberMin(r.data.next_invoice_number || 1);
       if (r.data.connected) {
-        api.get('/xero/accounts').then(res => setAccounts(res.data)).catch(() => {});
+        api.get('/xero/accounts').then(res => {
+          setAccounts(res.data);
+          // Kyle's default for bills not on a job: preselected when none is
+          // saved yet. Saved with Save, like the rest.
+          if (!r.data.default_expense_account_code) {
+            const norm = v => String(v || '').toLowerCase().replace(/[\s\u2013\u2014-]+/g, ' ').trim();
+            const pb = res.data.find(a => norm(a.name) === 'purchases building' && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+            if (pb) setExpenseAccount(pb.code);
+          }
+        }).catch(() => {});
         api.get('/xero/tax-rates').then(res => setTaxRates(res.data)).catch(() => {});
       }
     }).finally(() => setXeroLoading(false));

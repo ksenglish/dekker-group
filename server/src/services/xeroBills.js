@@ -36,6 +36,16 @@ class BillError extends Error {
 
 const KIND = { invoice: 'bill', credit_note: 'credit_note' };
 
+// Kyle's default for bills not on a job (23/12/2026). Its code isn't known
+// here, so it's found by name in Xero's chart while the setting is empty.
+const DEFAULT_EXPENSE_NAME = 'Purchases - Building';
+const sameName = (a, b) => String(a || '').toLowerCase().replace(/[\s\u2013\u2014-]+/g, ' ').trim()
+  === String(b || '').toLowerCase().replace(/[\s\u2013\u2014-]+/g, ' ').trim();
+function defaultExpenseByName(accounts) {
+  return (accounts || []).find(a => sameName(a.name, DEFAULT_EXPENSE_NAME)
+    && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE')?.code || null;
+}
+
 // Supplier terms vary and the scan doesn't read them, so a bill is due on the
 // 20th of the month after its date, the usual trade account terms in NZ.
 // Xero's due date can be changed on the bill.
@@ -87,7 +97,7 @@ async function buildBody(scan, conn, contactId) {
 
   const accounts = await lineAccounts(scan, items, conn.defaultExpenseAccountCode);
   if (accounts.some(a => !a)) {
-    throw new BillError("Set a default expense account in Settings > Integrations first (or one on the job's type).");
+    throw new BillError(`Set a default expense account in Settings > Integrations first (or one on the job's type). No "${DEFAULT_EXPENSE_NAME}" account was found in Xero to use instead.`);
   }
 
   // A DATE column arrives as local midnight: read its local day, or a server
@@ -193,10 +203,12 @@ async function sendLocked(scanId, approvedBy) {
     if (there && status !== 'DELETED') existingId = scan.xero_bill_id;
   }
 
-  const contactId = await supplierContact(scan);
-  const { kind, body, accountCodes } = await buildBody(scan, conn, contactId);
-
   const accounts = await xero.listAccounts();
+  const settings = conn.defaultExpenseAccountCode ? conn
+    : { ...conn, defaultExpenseAccountCode: defaultExpenseByName(accounts) };
+  const contactId = await supplierContact(scan);
+  const { kind, body, accountCodes } = await buildBody(scan, settings, contactId);
+
   for (const code of accountCodes) {
     const a = accounts.find(x => x.code === code);
     if (!a || String(a.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
@@ -235,4 +247,4 @@ async function stampApproval(scanId, userId) {
             xero_bill_approved_at = COALESCE(xero_bill_approved_at, NOW()) WHERE id = $2`, [userId, scanId]);
 }
 
-module.exports = { send, BillError, dueDate, buildBody };
+module.exports = { send, BillError, dueDate, buildBody, DEFAULT_EXPENSE_NAME, defaultExpenseByName };
