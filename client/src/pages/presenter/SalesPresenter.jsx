@@ -11,11 +11,12 @@ import CompositeDeckCalculator from './CompositeDeckCalculator';
 import UrbanFenceCalculator from './UrbanFenceCalculator';
 import PalingFenceTakeoff from './PalingFenceTakeoff';
 import PalingFenceWizard from './PalingFenceWizard';
+import HeatpumpWizard from './HeatpumpWizard';
 import ProductImage from '../../components/products/ProductImage';
 import { loadAuthedFile } from '../../components/products/authedFile';
 import {
   brandList, seriesList, recommend, variantLabel,
-  selectionForProduct, priceProductFor, DEFAULT_SELECTION,
+  selectionForProduct, priceProductFor, DEFAULT_SELECTION, heatLoadKw,
 } from './heatpumpSizing';
 
 // A brochure held in the bucket arrives as a URL to fetch; one saved before
@@ -550,12 +551,13 @@ function HeatpumpCalculator({ onRecommend, product, onPick, onQuantityChange }) 
     setVariantChoice('');
   }
 
-  const kwMultiplier = { good: 0.05, average: 0.055, poor: 0.06 }[insulation];
   const effectiveHeight = ceilingHeight === 'other'
     ? (parseFloat(customHeight) || 0)
     : (parseFloat(ceilingHeight) || 0);
   const m3 = (parseFloat(m2) || 0) * effectiveHeight;
-  const kwValue = m3 > 0 ? m3 * kwMultiplier : 0;
+  // The formula lives in heatpumpSizing.js now, so this calculator and the
+  // guided install one cannot drift apart on what a room needs.
+  const kwValue = heatLoadKw({ m2, ceilingHeightM: effectiveHeight, insulation });
   const kw = kwValue > 0 ? kwValue.toFixed(2) : null;
 
   // One install per unit — the install calculator underneath charges a single
@@ -1167,7 +1169,9 @@ function BDVAirPositivePressureCalculator({ onRecommend, onPick, onQuantityChang
 // lands on, so a fixed "From" figure alongside it would just contradict the
 // real one.
 function showsFromPrice(product) {
-  return product.calculator_type !== 'heatpump' && product.price_from > 0;
+  return product.calculator_type !== 'heatpump'
+    && product.calculator_type !== 'heatpump_guided'
+    && product.price_from > 0;
 }
 
 // Calculators that work out which model suits and offer their own "Add to
@@ -1183,6 +1187,7 @@ const SELF_PICK_CALCULATORS = new Set([
   'urban_fence',
   'paling_fence_takeoff',
   'paling_fence_guided',
+  'heatpump_guided',
 ]);
 
 // Calculators that are drawn on. These get the whole screen rather than the
@@ -1190,6 +1195,7 @@ const SELF_PICK_CALCULATORS = new Set([
 // lay a boundary out in.
 const FULL_PAGE_CALCULATORS = new Set([
   'urban_fence', 'paling_fence_takeoff', 'composite_deck', 'paling_fence_guided',
+  'heatpump_guided',
 ]);
 
 function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange, onRecommend, fullPage }) {
@@ -1208,6 +1214,9 @@ function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange,
   // The same take-off asked one question at a time, which is what it is like
   // to use in front of somebody rather than at a desk.
   if (type === 'paling_fence_guided') return <PalingFenceWizard jobId={jobId} onPick={onPick} onQuantityChange={onQuantityChange} />;
+  // The same sizing asked one question at a time, and a bill of materials for
+  // the install at the end of it rather than only a model number.
+  if (type === 'heatpump_guided') return <HeatpumpWizard jobId={jobId} product={product} onPick={onPick} onQuantityChange={onQuantityChange} />;
   return <UnitCalculator product={product} />;
 }
 

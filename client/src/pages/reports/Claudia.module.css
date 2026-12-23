@@ -26,3 +26,7 @@
   .head > :nth-child(3), .head > :nth-child(5) { display: none; }
   .when { grid-column: 1 / -1; }
 }
+.notes { padding: 16px 20px; font-size: 14px; }
+.notesHead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.notesToggle { margin-top: 10px; background: none; border: none; padding: 0; font: inherit; font-size: 13px; color: var(--color-primary); cursor: pointer; }
+.changes { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }

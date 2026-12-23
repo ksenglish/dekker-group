@@ -45,6 +45,7 @@ router.post('/invoice', async (req, res) => {
       supplier_recognised: !!known && known !== scan.supplier,
       invoice_number: scan.invoice_number,
       invoice_date: scan.invoice_date,
+      due_date: scan.due_date,
       document_type: scan.document_type,
       document_total: scan.document_total,
       is_credit_note: scan.is_credit_note,

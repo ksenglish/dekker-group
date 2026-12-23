@@ -74,8 +74,8 @@ router.post('/:id/costs', authenticateAutomation, async (req, res) => {
       const { rows: [scan] } = await pool.query(
         `INSERT INTO job_cost_scans (job_id, document_base64, mime_type, gst_treatment, status,
                                      storage_key, size_bytes, supplier, invoice_number, invoice_date,
-                                     document_type, supplier_gst_number, cost_kind)
-         VALUES ($1,$2,$3,$4,'matched',$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+                                     document_type, supplier_gst_number, cost_kind, due_date)
+         VALUES ($1,$2,$3,$4,'matched',$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
         [req.params.id, stored ? null : document_base64, mime_type || 'image/jpeg',
          gst_treatment || 'exclusive', stored?.key || null, stored?.size || null,
          supplier?.trim() || null, invoice_number?.trim() || null,
@@ -83,7 +83,9 @@ router.post('/:id/costs', authenticateAutomation, async (req, res) => {
          // the upload date is already recorded separately.
          /^\d{4}-\d{2}-\d{2}$/.test(String(invoice_date || '')) ? invoice_date : null,
          document_type === 'credit_note' ? 'credit_note' : 'invoice',
-         supplier_gst_number?.trim() || null, costKind]
+         supplier_gst_number?.trim() || null, costKind,
+         // When the bill is due, as printed; the Xero bill is due then.
+         /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.due_date || '')) ? req.body.due_date : null]
       );
       scanId = scan.id;
       // Whatever name was confirmed on the review screen is the right one for
@@ -200,6 +202,7 @@ router.get('/notify-targets', c.getNotifyTargets);
 router.get('/:id', c.get);
 router.put('/:id', requireRole('admin'), c.update);
 router.patch('/:id/status', requireRole('admin', 'office'), c.updateStatus);
+router.post('/:id/copy', requireRole('admin', 'office'), c.copy);
 router.delete('/:id', requireDeleter, c.remove);
 
 // Hours on this job broken down by billing rate, and — for admins — what they

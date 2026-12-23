@@ -1,5 +1,6 @@
 // Payroll: the week's hours for each person, and the Export to Smartly file.
 // Admin and office: this is the office's job, done by whoever runs the pay.
+// The pay summary, with pay rates, is admin only (further down).
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/pool');
@@ -63,6 +64,39 @@ router.get('/smartly.csv', async (req, res) => {
     res.send(smartlyLines(chosen));
   } catch (err) {
     console.error('[payroll] export failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ── Weekly pay summary (admin only) ─────────────────────────────────────────
+//
+// For checking the week's pay before it is approved: each person's hours,
+// their pay rate and hours x rate, like the sheet Fe prepares for Kyle. Pay
+// rates are set in each person's user setup (routes/users.js) and are admins'
+// business alone, so office accounts can't reach this.
+const adminOnly = requireRole('admin');
+const round2 = n => Math.round(n * 100) / 100;
+
+router.get('/pay-summary', adminOnly, async (req, res) => {
+  const p = period(req, res); if (!p) return;
+  try {
+    const people = await weekHours(p.from, p.to);
+    const ids = people.map(x => x.user_id);
+    const { rows } = await pool.query(
+      'SELECT id, pay_rate FROM users WHERE id = ANY($1::uuid[])', [ids]);
+    const rate = new Map(rows.map(r => [r.id, r.pay_rate == null ? null : Number(r.pay_rate)]));
+    res.json(people.map(x => {
+      const payRate = rate.get(x.user_id) ?? null;
+      return {
+        user_id: x.user_id, name: x.name, role: x.role,
+        smartly_employee_code: x.smartly_employee_code,
+        total_hours: x.total_hours, days_worked: x.days_worked,
+        pay_rate: payRate,
+        amount: payRate == null ? null : round2(x.total_hours * payRate),
+      };
+    }));
+  } catch (err) {
+    console.error('[payroll] pay summary failed:', err.message);
     res.status(500).json({ error: 'Server error' });
   }
 });

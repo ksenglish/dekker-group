@@ -104,7 +104,7 @@ app.use(trackRequests());
   '/api/auth/forgot-password', '/api/auth/set-password', '/api/auth/reset-token']
   .forEach(p => app.use(p, authLimiter));
 app.use('/api/leads/webhook', webhookLimiter);
-app.use(['/api/public', '/api/quotes/public', '/api/jobs/service-report/public',
+app.use(['/api/public', '/api/quotes/public', '/api/invoices/public', '/api/jobs/service-report/public',
   '/api/jobs/work-programme/public'], publicLimiter);
 
 app.use(express.json({ limit: '15mb' }));
@@ -192,6 +192,7 @@ async function start() {
     startMemoryWatch();
     require('./services/siteVisitSweep').startSiteVisitSweep();
     require('./services/stalledJobSweep').startStalledJobSweep();
+    require('./services/jobReminders').startJobReminders();
     require('./services/longRunningTimers').startTimerNudge();
     require('./services/backupWatch').startBackupWatch();
     require('./services/claudia/worker').startClaudia();

@@ -46,6 +46,12 @@ STEP 3 — Also read off the supplier name, the invoice or receipt number, and
 the date printed on the document as "invoice_date" in YYYY-MM-DD form. Use null
 for any you cannot find.
 
+Also read when payment is due as "due_date", YYYY-MM-DD: the due date printed
+on the document ("Due date", "Payment due", "Due by"), or, where it gives terms
+in days from the invoice date instead ("Due in 7 days", "Net 14"), that date
+worked out. Use null if it shows neither, or only general terms such as "20th
+of the month following", and always null on a till receipt.
+
 The supplier is who SENT this document, not who it was sent to. Their name is
 often only in the logo at the top rather than written out, so read the logo. If
 the logo is the only place it appears, use it.
@@ -84,7 +90,7 @@ Ignore totals, subtotals, GST lines, freight/delivery charges, and payment terms
 If you cannot find any line items, return an empty "items" array.
 
 Return ONLY a JSON object, no markdown fences, no explanation:
-{"supplier":"Bunnings","supplier_gst_number":"24-882-403","invoice_number":"INV-1234","gst_treatment":"exclusive","invoice_date":"2026-09-29","document_type":"invoice","document_total":37.00,"items":[{"description":"Filter replacement","sku":"0123456","quantity":2,"unit_price":18.50,"line_total":37.00}]}`;
+{"supplier":"Bunnings","supplier_gst_number":"24-882-403","invoice_number":"INV-1234","gst_treatment":"exclusive","invoice_date":"2026-09-29","due_date":null,"document_type":"invoice","document_total":37.00,"items":[{"description":"Filter replacement","sku":"0123456","quantity":2,"unit_price":18.50,"line_total":37.00}]}`;
 
 // The suppliers already on file. Giving them to the scan stops one business
 // arriving under four spellings, and gives it something to match a logo
@@ -207,6 +213,7 @@ async function extractLineItems({ base64, mimeType, knownSuppliers = [] }) {
     // Only a real date gets through — anything else would be stored as null by
     // Postgres anyway, and a half-parsed date is worse than none.
     invoice_date: /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.invoice_date || '')) ? parsed.invoice_date : null,
+    due_date: /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.due_date || '')) ? parsed.due_date : null,
     document_type: isCreditNote ? 'credit_note' : 'invoice',
     document_total: documentTotal,
     // So the screen can say "read as a credit note — every line comes off the

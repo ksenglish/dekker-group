@@ -448,6 +448,18 @@ const phoneLineIn = text => String(text || '').split('\n')
     && !/[a-z]{4}/i.test(l.replace(/^(ph|tel|phone|mob|mobile)[\s.:]*/i, '')))
   || '';
 
+// Day-before reminder emails to customers (services/jobReminders.js). Off
+// until an admin turns it on.
+router.get('/job-reminders', authenticate, requireRole('admin'), async (req, res) => {
+  try { res.json(await require('../services/jobReminders').getSettings()); }
+  catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/job-reminders', authenticate, requireRole('admin'), async (req, res) => {
+  try { res.json(await require('../services/jobReminders').saveSettings(req.body || {})); }
+  catch { res.status(500).json({ error: 'Server error' }); }
+});
+
 router.get('/office-contact', authenticate, async (req, res) => {
   try {
     const { rows } = await pool.query(
@@ -533,6 +545,90 @@ router.put('/paling-fence', authenticate, requireRole('admin', 'office'), async 
   try {
     await pool.query(
       `INSERT INTO settings (key, value, updated_at) VALUES ('paling_fence_spec', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+      [JSON.stringify(spec)]
+    );
+    res.json(spec);
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+// ── What goes on a heat pump install ────────────────────────────────────────
+//
+// Same arrangement as the fence: the parts, how many of each, which Price List
+// item they are and what the mounting options add. The calculator reads it;
+// nothing about how we install is written into the calculator itself.
+router.get('/heatpump-install', authenticate, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT value FROM settings WHERE key = 'heatpump_install_spec'`);
+    res.json(rows[0]?.value || {});
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/heatpump-install', authenticate, requireRole('admin', 'office'), async (req, res) => {
+  const spec = req.body;
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    return res.status(400).json({ error: 'Send the whole specification' });
+  }
+  // The numbers that would make a take-off nonsense rather than merely
+  // unusual. Trunking that comes in no length is an infinite number of
+  // lengths, and a run of no metres buys no pipe.
+  const r = spec.rules || {};
+  const positive = (v, name) => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return `${name} has to be a number above zero`;
+    return null;
+  };
+  const complaint = positive(r.minPipeMetres, 'The least pipe an install takes')
+    || positive(r.minCableMetres, 'The least cable an install takes')
+    || positive(r.trunkingLengthM, 'The length trunking comes in');
+  if (complaint) return res.status(400).json({ error: complaint });
+  if (!Array.isArray(spec.mounts) || !spec.mounts.length) {
+    return res.status(400).json({ error: 'Keep at least one thing to install the outdoor unit on' });
+  }
+  // How far the trunking stops short of the pipe. Zero is a real answer —
+  // trunking the whole run — but more than the run itself is not.
+  if (spec.rules?.trunkingLessThanPipeM !== undefined
+    && spec.rules.trunkingLessThanPipeM !== null
+    && spec.rules.trunkingLessThanPipeM !== '') {
+    const less = Number(spec.rules.trunkingLessThanPipeM);
+    if (!Number.isFinite(less) || less < 0) {
+      return res.status(400).json({ error: 'Trunking cannot run a negative amount less than the pipe' });
+    }
+  }
+  // The roll a pipe size comes on. Zero means the product is priced by the
+  // metre after all; a negative roll would price pipe as a credit.
+  for (const ps of Array.isArray(spec.pipeSizes) ? spec.pipeSizes : []) {
+    if (ps?.rollMetres === undefined || ps.rollMetres === null || ps.rollMetres === '') continue;
+    const roll = Number(ps.rollMetres);
+    if (!Number.isFinite(roll) || roll < 0) {
+      return res.status(400).json({ error: 'A roll of pipe cannot be less than nothing long' });
+    }
+  }
+  // An isolator that covers no amps would be chosen for every unit, because
+  // the smallest one that covers the draw is the one quoted.
+  for (const iso of Array.isArray(spec.isolators) ? spec.isolators : []) {
+    const amps = Number(iso?.maxAmps);
+    if (!Number.isFinite(amps) || amps <= 0) {
+      return res.status(400).json({ error: 'Every isolator has to cover a number of amps above zero' });
+    }
+  }
+  // A part that goes on an install no number of times is a line nobody can
+  // order against.
+  const parts = [
+    ...(Array.isArray(spec.components) ? spec.components : []),
+    ...(Array.isArray(spec.mounts) ? spec.mounts : []).flatMap(m => (Array.isArray(m?.parts) ? m.parts : [])),
+  ];
+  for (const part of parts) {
+    if (part?.qty === undefined || part.qty === null || part.qty === '') continue;
+    const n = Number(part.qty);
+    if (!Number.isFinite(n) || n < 0) {
+      return res.status(400).json({ error: 'How many of a part goes on cannot be less than nothing' });
+    }
+  }
+  try {
+    await pool.query(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('heatpump_install_spec', $1, NOW())
        ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
       [JSON.stringify(spec)]
     );
@@ -757,6 +853,17 @@ router.put('/integrations', authenticate, requireRole('admin'), async (req, res)
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// The number the app's next invoice will get (INV-0042 → 42). Invoices go to
+// Xero under the app's number, and Xero won't take a number it already has,
+// such as one Tradify used, so it can be moved on past those. Only forward.
+async function nextInvoiceNumber() {
+  const { rows: [r] } = await pool.query(
+    `SELECT GREATEST(
+       (SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END FROM invoices_invoice_number_seq),
+       COALESCE((SELECT MAX(invoice_number) + 1 FROM invoices), 1)) AS next`);
+  return Number(r.next);
+}
+
 // Xero connection status — never returns the stored access/refresh tokens.
 router.get('/xero', authenticate, requireRole('admin', 'office'), async (req, res) => {
   try {
@@ -767,6 +874,11 @@ router.get('/xero', authenticate, requireRole('admin', 'office'), async (req, re
       connected_at: conn?.connectedAt || null,
       default_account_code: conn?.defaultAccountCode || null,
       default_tax_type: conn?.defaultTaxType || null,
+      // Supplier bills (services/xeroBills.js).
+      default_expense_account_code: conn?.defaultExpenseAccountCode || null,
+      default_purchase_tax_type: conn?.defaultPurchaseTaxType || null,
+      bill_status: conn?.billStatus === 'DRAFT' ? 'DRAFT' : 'AUTHORISED',
+      next_invoice_number: await nextInvoiceNumber(),
     });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 });
@@ -776,8 +888,29 @@ router.put('/xero', authenticate, requireRole('admin'), async (req, res) => {
   try {
     const conn = await getXeroConnection();
     if (!conn) return res.status(400).json({ error: 'Xero is not connected' });
-    const updated = await saveXeroConnection({ defaultAccountCode: default_account_code, defaultTaxType: default_tax_type });
-    res.json({ default_account_code: updated.defaultAccountCode, default_tax_type: updated.defaultTaxType });
+    if (req.body.next_invoice_number != null && req.body.next_invoice_number !== '') {
+      const wanted = Number(req.body.next_invoice_number);
+      const current = await nextInvoiceNumber();
+      if (!Number.isInteger(wanted) || wanted < 1 || wanted > 99999999) return res.status(400).json({ error: 'Next invoice number must be a whole number' });
+      if (wanted < current) {
+        return res.status(400).json({ error: `Next invoice number can only go up: numbers up to INV-${String(current - 1).padStart(4, '0')} are already used.` });
+      }
+      if (wanted > current) await pool.query(`SELECT setval('invoices_invoice_number_seq', $1, true)`, [wanted - 1]);
+    }
+    const partial = { defaultAccountCode: default_account_code, defaultTaxType: default_tax_type };
+    // Bill settings, only when sent, so an older page saving the sales
+    // defaults can't clear them.
+    if ('default_expense_account_code' in req.body) partial.defaultExpenseAccountCode = req.body.default_expense_account_code || null;
+    if ('default_purchase_tax_type' in req.body) partial.defaultPurchaseTaxType = req.body.default_purchase_tax_type || null;
+    if ('bill_status' in req.body) partial.billStatus = req.body.bill_status === 'DRAFT' ? 'DRAFT' : 'AUTHORISED';
+    const updated = await saveXeroConnection(partial);
+    res.json({
+      default_account_code: updated.defaultAccountCode, default_tax_type: updated.defaultTaxType,
+      default_expense_account_code: updated.defaultExpenseAccountCode || null,
+      default_purchase_tax_type: updated.defaultPurchaseTaxType || null,
+      bill_status: updated.billStatus === 'DRAFT' ? 'DRAFT' : 'AUTHORISED',
+      next_invoice_number: await nextInvoiceNumber(),
+    });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 });
 

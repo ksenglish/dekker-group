@@ -88,8 +88,22 @@
   justify-content: center;
   width: 100%;
   height: 96px;
+  overflow: hidden;
 }
-.art > svg { max-width: 100%; max-height: 100%; }
+/* Everything in the art box stays in it. Only svg was held before, so a card
+   carrying anything else spilled over the question above it. */
+.art > *, .artTall > * { max-width: 100%; max-height: 100%; }
+
+/* For a card whose picture IS the choice: a brand logo, a photograph of the
+   unit going on the wall. */
+.artTall {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 215px;
+  overflow: hidden;
+}
 .photo {
   max-width: 100%;
   max-height: 96px;
@@ -152,5 +166,6 @@
 @media (max-width: 640px) {
   .question { font-size: 24px; }
   .art { height: 76px; }
+  .artTall { height: 172px; }
   .options { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 }

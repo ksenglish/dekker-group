@@ -1,5 +1,5 @@
 {
-  "_comment": "Highwall heat pump sizing table, shared by the Sales Presenter calculator (client) and the public website calculator endpoint (server). Generated from \"Price Lists/Dekker App/Sales Presenter/Highwall calculator data.xlsx\". kwMin/kwMax are the heating kW each model covers. Rows sharing a brand, series and band are variants of one size (usually colours).",
+  "_comment": "Highwall heat pump sizing table, shared by the Sales Presenter calculator (client) and the public website calculator endpoint (server). Generated from \"Price Lists/Dekker App/Sales Presenter/Highwall calculator data.xlsx\". kwMin/kwMax are the heating kW each model covers. Rows sharing a brand, series and band are variants of one size (usually colours). pipeLiquidMm, pipeGasMm, maxAmps and maxPipeM come off the manufacturer’s own technical table and decide which pair coil and which isolator an install takes — they are facts about the unit, where which product that is on the Price List is set in Presenter Setup. A model with none recorded falls back to the standard pair coil and isolator, so leaving them off is safe and only means less precision.",
   "models": [
     {
       "brand": "Rinnai",
@@ -7,7 +7,11 @@
       "kwMin": 0.1,
       "kwMax": 2.8,
       "description": "Rinnai 2.5COOL/2.8HEAT WIFI",
-      "model": "HSNRTX25"
+      "model": "HSNRTX25",
+      "pipeLiquidMm": 6.35,
+      "pipeGasMm": 9.5,
+      "maxAmps": 10.5,
+      "maxPipeM": 25
     },
     {
       "brand": "Rinnai",
@@ -15,7 +19,11 @@
       "kwMin": 2.81,
       "kwMax": 4,
       "description": "Rinnai 3.5COOL/4.0HEAT WIFI",
-      "model": "HSNRTX35"
+      "model": "HSNRTX35",
+      "pipeLiquidMm": 6.35,
+      "pipeGasMm": 12.7,
+      "maxAmps": 10,
+      "maxPipeM": 25
     },
     {
       "brand": "Rinnai",
@@ -23,7 +31,11 @@
       "kwMin": 4.01,
       "kwMax": 5.5,
       "description": "Rinnai 5.0COOL/5.5HEAT WIFI",
-      "model": "HSNRTX50"
+      "model": "HSNRTX50",
+      "pipeLiquidMm": 6.35,
+      "pipeGasMm": 15.9,
+      "maxAmps": 15.5,
+      "maxPipeM": 30
     },
     {
       "brand": "Rinnai",
@@ -31,7 +43,11 @@
       "kwMin": 5.51,
       "kwMax": 6.5,
       "description": "Rinnai 6.0COOL/6.5HEAT WIFI",
-      "model": "HSNRTX60"
+      "model": "HSNRTX60",
+      "pipeLiquidMm": 6.35,
+      "pipeGasMm": 15.9,
+      "maxAmps": 15.5,
+      "maxPipeM": 30
     },
     {
       "brand": "Rinnai",
@@ -39,7 +55,11 @@
       "kwMin": 6.51,
       "kwMax": 7.5,
       "description": "Rinnai 7.0COOL/7.5HEAT WIFI",
-      "model": "HSNRTX70"
+      "model": "HSNRTX70",
+      "pipeLiquidMm": 6.35,
+      "pipeGasMm": 15.9,
+      "maxAmps": 17.5,
+      "maxPipeM": 30
     },
     {
       "brand": "Rinnai",
@@ -47,7 +67,11 @@
       "kwMin": 7.51,
       "kwMax": 8.2,
       "description": "Rinnai 7.65COOL/8.2HEAT WIFI",
-      "model": "HSNRTX80"
+      "model": "HSNRTX80",
+      "pipeLiquidMm": 6.35,
+      "pipeGasMm": 15.9,
+      "maxAmps": 17.5,
+      "maxPipeM": 30
     },
     {
       "brand": "Rinnai",
@@ -55,7 +79,11 @@
       "kwMin": 8.21,
       "kwMax": 9.5,
       "description": "Rinnai 9.0COOL/9.5HEAT WIFI",
-      "model": "HSNRTX90"
+      "model": "HSNRTX90",
+      "pipeLiquidMm": 9.52,
+      "pipeGasMm": 15.9,
+      "maxAmps": 18,
+      "maxPipeM": 50
     },
     {
       "brand": "Mitsubishi Electric",

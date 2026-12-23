@@ -3,7 +3,14 @@ const router = express.Router();
 const c = require('../controllers/invoiceController');
 const { authenticate, requireRole, requireDeleter } = require('../middleware/auth');
 const xero = require('../utils/xero');
+const invoiceDoc = require('../services/invoiceDocument');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
+const { findJobType } = require('../services/jobTypes');
+
+// The customer's online copy, before sign-in (controllers/publicInvoiceController).
+const publicInvoice = require('../controllers/publicInvoiceController');
+router.get('/public/:token', publicInvoice.publicGet);
+router.get('/public/:token/pdf', publicInvoice.publicPdf);
 
 router.use(authenticate);
 // Admin only. This was office plus a tick box, which let the section be opened
@@ -46,15 +53,22 @@ async function applyInvoicePayment(invoiceId, { amountCents, method, reference, 
   const { rows: [totals] } = await pool.query(
     'SELECT SUM(amount) AS paid FROM invoice_payments WHERE invoice_id=$1', [invoiceId]
   );
-  if (parseInt(totals.paid) >= inv.total) {
-    await pool.query(`UPDATE invoices SET status='paid', paid_at=NOW(), updated_at=NOW() WHERE id=$1`, [invoiceId]);
+  if (parseInt(totals.paid) >= inv.total) await settleInvoice(inv);
+  return payment;
+}
+
+// Marks an invoice paid and finishes its job. A payment that settles the
+// invoice does this, and so does Xero saying it's paid (a credit note or an
+// overpayment can settle it without the payments adding up here). From the
+// Xero webhook there is no user behind it — the office is told either way,
+// just without a name on it.
+async function settleInvoice(inv) {
+  if (inv.status === 'paid') return;
+  await pool.query(`UPDATE invoices SET status='paid', paid_at=NOW(), updated_at=NOW() WHERE id=$1`, [inv.id]);
+  if (inv.job_id) {
     await pool.query(`UPDATE jobs SET status='complete', updated_at=NOW() WHERE id=$1`, [inv.job_id]);
-    // A payment that settles the invoice finishes the job. This runs from the
-    // Xero webhook too, where there is no user behind it — the office is told
-    // either way, just without a name on it.
     await onJobStatusChanged({ jobId: inv.job_id, status: 'complete' });
   }
-  return payment;
 }
 
 router.get('/:id/payments', async (req, res) => {
@@ -88,22 +102,67 @@ router.delete('/:id/payments/:payId', requireDeleter, async (req, res) => {
 
 // Push this invoice to Xero as a DRAFT (never auto-authorised — a bad push
 // shouldn't finalise a real invoice in the customer's accounting system
-// without a human reviewing it in Xero first).
+// without a human reviewing it in Xero first). Pushing again updates that
+// draft, as long as it is still a draft in Xero.
+//
+// Which sales account the revenue goes to is chosen per invoice (Kyle,
+// 23/12/2026: Building by default, or Dekker Hire, HVAC, Landscaping), so
+// Xero can report revenue by trade. Every line of the invoice uses it.
+router.put('/:id/xero-account', async (req, res) => {
+  try {
+    const raw = req.body?.account_code;
+    const code = raw == null || String(raw).trim() === '' ? null : String(raw).trim();
+    if (code && !/^[A-Za-z0-9._-]{1,20}$/.test(code)) return res.status(400).json({ error: 'Not an account code' });
+    const { rows: [row] } = await pool.query(
+      `UPDATE invoices SET xero_account_code=$1, updated_at=NOW() WHERE id=$2 RETURNING id, xero_account_code`, [code, req.params.id]);
+    if (!row) return res.status(404).json({ error: 'Invoice not found' });
+    res.json(row);
+  } catch (err) { console.error('[invoices] set Xero account failed:', err.message); res.status(500).json({ error: 'Server error' }); }
+});
+
 router.post('/:id/push-to-xero', async (req, res) => {
   try {
-    const { rows: [inv] } = await pool.query('SELECT * FROM invoices WHERE id=$1', [req.params.id]);
-    if (!inv) return res.status(404).json({ error: 'Invoice not found' });
+    const found = await invoiceDoc.current(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Invoice not found' });
+    const { inv, items } = found;
     if (!inv.customer_id) return res.status(400).json({ error: 'Invoice has no customer' });
+    if (!items.length) return res.status(400).json({ error: 'This invoice has no line items to send to Xero' });
 
     const conn = await xero.getXeroConnection();
-    if (!conn) return res.status(400).json({ error: 'Xero is not connected' });
+    if (!conn?.tenantId) return res.status(400).json({ error: 'Xero is not connected' });
     if (!conn.defaultAccountCode || !conn.defaultTaxType) {
       return res.status(400).json({ error: 'Set a default Xero account code and tax rate in Settings → Integrations first' });
     }
 
-    const { rows: [customer] } = await pool.query('SELECT * FROM customers WHERE id=$1', [inv.customer_id]);
-    const items = await pool.query('SELECT * FROM line_items WHERE job_id=$1 AND quote_id IS NULL ORDER BY created_at', [inv.job_id]);
+    // The invoice's own sales account, else its job type's, else the default.
+    // One that isn't the default is checked against Xero's chart first, so an
+    // account that was archived or never added there gets a plain answer,
+    // not Xero's.
+    const jobType = await findJobType(inv.job_type);
+    const accountCode = inv.xero_account_code || jobType?.xero_sales_account_code || conn.defaultAccountCode;
+    if (accountCode !== conn.defaultAccountCode) {
+      const accounts = await xero.listAccounts();
+      const acct = (accounts || []).find(a => a.code === accountCode);
+      if (!acct || String(acct.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+        return res.status(400).json({
+          error: `Sales account ${accountCode}${inv.xero_account_code ? '' : ` (the default for ${jobType.name} jobs)`} isn't an active account in Xero. Add it to Xero's chart of accounts, or pick another ${inv.xero_account_code ? 'on the invoice' : 'on the invoice or the job type'}.`,
+        });
+      }
+    }
 
+    // Once it has been approved (or paid, or voided) in Xero, it is Xero's:
+    // changing it from here would rewrite an invoice the customer may have.
+    if (inv.xero_invoice_id) {
+      const existing = await xero.getInvoice(inv.xero_invoice_id).catch(() => null);
+      const status = String(existing?.status || '').toUpperCase();
+      if (existing && !['DRAFT', 'SUBMITTED'].includes(status)) {
+        return res.status(409).json({
+          error: `This invoice is ${status.toLowerCase()} in Xero, so it can't be changed from here. Make any changes in Xero.`,
+        });
+      }
+    }
+
+    const { rows: [customer] } = await pool.query('SELECT * FROM customers WHERE id=$1', [inv.customer_id]);
     let xeroContactId = customer.xero_contact_id;
     if (!xeroContactId) {
       const contact = await xero.findOrCreateContact(customer);
@@ -111,20 +170,40 @@ router.post('/:id/push-to-xero', async (req, res) => {
       await pool.query('UPDATE customers SET xero_contact_id=$1 WHERE id=$2', [xeroContactId, customer.id]);
     }
 
+    const number = invoiceDoc.invoiceNumber(inv);
+    const job = invoiceDoc.jobNumber(inv);
     const invoiceBody = {
       type: 'ACCREC',
       contact: { contactID: xeroContactId },
-      lineItems: items.rows.map(item => ({
+      // The app's prices are before GST; said outright rather than left to
+      // whatever the organisation's default happens to be.
+      lineAmountTypes: 'Exclusive',
+      date: xero.xeroDate(inv.created_at),
+      dueDate: xero.xeroDate(inv.due_date) || undefined,
+      // The app's number is the Xero number, as Tradify's was (Kyle,
+      // 23/12/2026), so the customer, the app and Xero all say the same thing.
+      // A draft pushed earlier under Xero's own number takes the app's on its
+      // next push. The job goes in the reference.
+      invoiceNumber: number,
+      reference: job || undefined,
+      lineItems: items.map(item => ({
         description: item.description,
         quantity: parseFloat(item.quantity),
-        unitAmount: item.unit_price / 100,
-        accountCode: conn.defaultAccountCode,
+        unitAmount: Number(item.unit_price) / 100,
+        accountCode,
         taxType: conn.defaultTaxType,
       })),
       status: 'DRAFT',
     };
 
     const result = await xero.createOrUpdateInvoice(invoiceBody, inv.xero_invoice_id);
+
+    // Xero works GST out line by line, the app on the subtotal, so the two can
+    // be a cent or two apart. Worth knowing, not worth stopping for.
+    const xeroTotal = Math.round(Number(result.total) * 100);
+    if (Number.isFinite(xeroTotal) && xeroTotal !== Number(inv.total)) {
+      console.warn(`[xero] ${number}: Xero's total ${xeroTotal} differs from the app's ${inv.total} (cents)`);
+    }
 
     const { rows: [updated] } = await pool.query(
       `UPDATE invoices SET xero_invoice_id=$1, xero_invoice_number=$2, xero_synced_at=NOW(), updated_at=NOW()
@@ -134,9 +213,26 @@ router.post('/:id/push-to-xero', async (req, res) => {
     res.json(updated);
   } catch (err) {
     console.error('Push to Xero failed:', err);
-    res.status(502).json({ error: err.message || 'Failed to push invoice to Xero' });
+    res.status(502).json({ error: xeroError(err) || 'Failed to push invoice to Xero' });
   }
 });
 
+// What went wrong, in words: the SDK throws Xero's whole response, and the
+// useful part is the validation messages inside it.
+function xeroError(err) {
+  const body = err?.response?.body || err?.body;
+  const messages = [];
+  for (const el of body?.Elements || body?.elements || []) {
+    for (const v of el.ValidationErrors || el.validationErrors || []) messages.push(v.Message || v.message);
+  }
+  if (messages.some(m => /unique/i.test(m || ''))) {
+    return `Xero already has an invoice with this number (likely one from Tradify). Raise "Next invoice number" in Settings > Integrations above the last number used in Xero, then push again. Xero said: ${messages.filter(Boolean).join('; ')}`;
+  }
+  if (messages.length) return `Xero said: ${messages.filter(Boolean).join('; ')}`;
+  if (body?.Detail || body?.detail) return `Xero said: ${body.Detail || body.detail}`;
+  return err?.message || null;
+}
+
 module.exports = router;
 module.exports.applyInvoicePayment = applyInvoicePayment;
+module.exports.settleInvoice = settleInvoice;

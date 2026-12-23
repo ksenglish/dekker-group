@@ -13,9 +13,11 @@ import ProposalTemplatesTab from './ProposalTemplatesTab';
 import SuppliersTab from './SuppliersTab';
 import SubcontractorsTab from './SubcontractorsTab';
 import styles from './Settings.module.css';
+import JobRemindersCard from './JobRemindersCard';
 import { overlayClose } from '../../lib/overlayClose';
 import RichTextEditor from '../../components/RichTextEditor';
 import { isHtml } from '../../lib/richText';
+import { REPEAT_OPTIONS, repeatLabel } from '../../lib/repeat';
 
 const TABS = ['My Account', 'Security', 'Document Themes', 'Email', 'Email Templates', 'Billing Rates', 'Job Types & Templates', 'Forms', 'Website Pricing', 'Integrations'];
 // Proposal templates carry cost rates, so the tab is only offered to admins —
@@ -177,6 +179,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
               </div>
+              {isAdmin(user?.role) && <JobRemindersCard />}
             </div>
           )}
 
@@ -1139,6 +1142,15 @@ function IntegrationsTab() {
   const [taxRates, setTaxRates] = useState([]);
   const [defaultAccountCode, setDefaultAccountCode] = useState('');
   const [defaultTaxType, setDefaultTaxType] = useState('');
+  // Supplier bills: where costs go when nothing more specific says, GST on
+  // them, and whether they arrive in Xero as drafts or ready to pay.
+  const [expenseAccount, setExpenseAccount] = useState('');
+  const [purchaseTax, setPurchaseTax] = useState('');
+  const [billStatus, setBillStatus] = useState('AUTHORISED');
+  // The app's next invoice number, which is also its number in Xero.
+  const [nextNumber, setNextNumber] = useState('');
+  const [nextNumberMin, setNextNumberMin] = useState(1);
+  const [xeroError, setXeroError] = useState('');
   const [xeroSaving, setXeroSaving] = useState(false);
   const [xeroSaved, setXeroSaved] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -1149,8 +1161,22 @@ function IntegrationsTab() {
       setXeroStatus(r.data);
       setDefaultAccountCode(r.data.default_account_code || '');
       setDefaultTaxType(r.data.default_tax_type || '');
+      setExpenseAccount(r.data.default_expense_account_code || '');
+      setPurchaseTax(r.data.default_purchase_tax_type || '');
+      setBillStatus(r.data.bill_status || 'AUTHORISED');
+      setNextNumber(r.data.next_invoice_number ? String(r.data.next_invoice_number) : '');
+      setNextNumberMin(r.data.next_invoice_number || 1);
       if (r.data.connected) {
-        api.get('/xero/accounts').then(res => setAccounts(res.data)).catch(() => {});
+        api.get('/xero/accounts').then(res => {
+          setAccounts(res.data);
+          // Kyle's default for bills not on a job: preselected when none is
+          // saved yet. Saved with Save, like the rest.
+          if (!r.data.default_expense_account_code) {
+            const norm = v => String(v || '').toLowerCase().replace(/[\s\u2013\u2014-]+/g, ' ').trim();
+            const pb = res.data.find(a => norm(a.name) === 'purchases building' && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+            if (pb) setExpenseAccount(pb.code);
+          }
+        }).catch(() => {});
         api.get('/xero/tax-rates').then(res => setTaxRates(res.data)).catch(() => {});
       }
     }).finally(() => setXeroLoading(false));
@@ -1173,8 +1199,17 @@ function IntegrationsTab() {
   async function saveXeroDefaults() {
     setXeroSaving(true);
     try {
-      await api.put('/settings/xero', { default_account_code: defaultAccountCode, default_tax_type: defaultTaxType });
+      setXeroError('');
+      const { data } = await api.put('/settings/xero', {
+        default_account_code: defaultAccountCode, default_tax_type: defaultTaxType,
+        default_expense_account_code: expenseAccount || null, default_purchase_tax_type: purchaseTax || null,
+        bill_status: billStatus,
+        next_invoice_number: nextNumber && Number(nextNumber) !== nextNumberMin ? Number(nextNumber) : undefined,
+      });
+      if (data.next_invoice_number) { setNextNumber(String(data.next_invoice_number)); setNextNumberMin(data.next_invoice_number); }
       setXeroSaved(true); setTimeout(() => setXeroSaved(false), 3000);
+    } catch (e) {
+      setXeroError(e.response?.data?.error || 'Could not save');
     } finally { setXeroSaving(false); }
   }
 
@@ -1244,7 +1279,54 @@ function IntegrationsTab() {
                 </div>
               </div>
               <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
-                Used for every line item when an invoice is pushed to Xero.
+                Used for every line item when an invoice is pushed to Xero, unless another sales account (e.g. Sales - HVAC) is chosen on the invoice itself.
+              </p>
+
+              <div className={styles.formGrid} style={{ marginTop: 16 }}>
+                <div className={styles.field}>
+                  <label>Next invoice number</label>
+                  <input type="number" min={nextNumberMin} step="1" value={nextNumber}
+                    onChange={e => setNextNumber(e.target.value)} />
+                </div>
+              </div>
+              <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
+                The next invoice will be INV-{String(Number(nextNumber) || nextNumberMin).padStart(4, '0')}, and that's its number in Xero too.
+                Xero won't take a number it already has, so set this above the last invoice number used in Xero (including Tradify's).
+                It can only go up.
+              </p>
+              {xeroError && <p style={{ fontSize: 13, color: '#dc2626', marginTop: 8 }}>{xeroError}</p>}
+
+              <h3 style={{ fontSize: 14, fontWeight: 600, marginTop: 24, marginBottom: 10 }}>Supplier bills</h3>
+              <div className={styles.formGrid}>
+                <div className={styles.field}>
+                  <label>Default expense account</label>
+                  <select value={expenseAccount} onChange={e => setExpenseAccount(e.target.value)}>
+                    <option value="">Select an account…</option>
+                    {accounts.filter(a => String(a.class || '').toUpperCase() === 'EXPENSE' && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE')
+                      .map(a => <option key={a.code} value={a.code}>{a.code} — {a.name}</option>)}
+                  </select>
+                </div>
+                <div className={styles.field}>
+                  <label>GST on bills</label>
+                  <select value={purchaseTax} onChange={e => setPurchaseTax(e.target.value)}>
+                    <option value="">Select a tax rate…</option>
+                    {taxRates.map(r => <option key={r.taxType} value={r.taxType}>{r.name}</option>)}
+                  </select>
+                </div>
+                <div className={styles.field}>
+                  <label>Bills arrive in Xero as</label>
+                  <select value={billStatus} onChange={e => setBillStatus(e.target.value)}>
+                    <option value="AUTHORISED">Awaiting payment (ready to match in the bank feed)</option>
+                    <option value="DRAFT">Draft (approved again in Xero)</option>
+                  </select>
+                </div>
+              </div>
+              <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
+                Scanned supplier invoices and credit notes wait in the app until someone approves them (Approve → Xero, in
+                Reports › Costs); approving sends them to Xero straight away. Nothing goes before that.
+                Each line goes to its job type's expense account where it's on a job, otherwise to this one.
+                Statements and remittances aren't sent. A bill already entered in Xero by hand, with the same supplier
+                and number, is linked instead of sent twice. Due date: the 20th of the following month.
               </p>
 
               <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>
@@ -1466,6 +1548,9 @@ function JobTypesTab() {
   const [savingTypes, setSavingTypes] = useState(false);
   const [themes, setThemes] = useState([]);
   const [formTemplates, setFormTemplates] = useState([]);
+  // Xero's chart of accounts, when Xero is connected: each type can default
+  // its invoices' sales account and its costs' expense account.
+  const [xeroAccounts, setXeroAccounts] = useState(null);
   const [newType, setNewType] = useState('');
   const [templates, setTemplates] = useState([]);
   const [editingTpl, setEditingTpl] = useState(null); // null | 'new' | template object
@@ -1484,6 +1569,9 @@ function JobTypesTab() {
     api.get('/settings/job-statuses').then(r => setStatuses(r.data)).catch(() => {});
     api.get('/settings/themes').then(r => setThemes(r.data)).catch(() => {});
     api.get('/forms/templates').then(r => setFormTemplates(r.data)).catch(() => {});
+    api.get('/settings/xero').then(r => {
+      if (r.data.connected) api.get('/xero/accounts').then(res => setXeroAccounts(res.data)).catch(() => {});
+    }).catch(() => {});
   }, []);
 
   function setStatusLabel(key, label) {
@@ -1557,7 +1645,8 @@ function JobTypesTab() {
   function addType() {
     const name = newType.trim();
     if (!name || typeConfig.some(t => t.name.toLowerCase() === name.toLowerCase())) return;
-    setTypeConfig(ts => [...ts, { name, theme_id: null, pre_install_form_ids: [], post_install_form_ids: [] }]);
+    setTypeConfig(ts => [...ts, { name, theme_id: null, pre_install_form_ids: [], post_install_form_ids: [],
+      xero_sales_account_code: null, xero_expense_account_code: null }]);
     setNewType('');
     setTypesDirty(true);
   }
@@ -1622,6 +1711,8 @@ function JobTypesTab() {
           <p className={styles.hint} style={{ marginBottom: 12 }}>
             These appear in the Job Type dropdown on a job. Each type can set which document theme its quotes and
             invoices use, and which forms load onto the job automatically — build those under Settings → Forms.
+            With Xero connected, each type can also set the Xero sales account its invoices go to (still changeable
+            on each invoice), and an expense account for its costs.
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
             {typeConfig.map((t, i) => (
@@ -1642,6 +1733,22 @@ function JobTypesTab() {
                       ))}
                     </select>
                   </div>
+                  {xeroAccounts && [
+                    ['xero_sales_account_code', 'Xero Sales Account', 'REVENUE', 'Use the default sales account'],
+                    ['xero_expense_account_code', 'Xero Expense Account', 'EXPENSE', 'None set'],
+                  ].map(([key, label, cls, none]) => {
+                    const options = xeroAccounts.filter(a => String(a.class || '').toUpperCase() === cls && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+                    return (
+                      <div key={key} className={styles.field}>
+                        <label>{label}</label>
+                        <select value={t[key] || ''} onChange={e => updateType(i, { [key]: e.target.value || null })}>
+                          <option value="">{none}</option>
+                          {options.map(a => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}
+                          {t[key] && !options.some(a => a.code === t[key]) && <option value={t[key]}>{t[key]} (not in Xero)</option>}
+                        </select>
+                      </div>
+                    );
+                  })}
                   <div className={styles.field}>
                     <label>Pre-Install Forms</label>
                     <FormPicker
@@ -1720,7 +1827,7 @@ function JobTypesTab() {
             <div key={tpl.id} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', padding: '12px', background: '#f8fafc', borderRadius: 6, border: '1px solid var(--color-border)', marginBottom: 8 }}>
               <div>
                 <div style={{ fontWeight: 600, fontSize: 14 }}>{tpl.name}</div>
-                {tpl.type && <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 2 }}>{tpl.type} · {tpl.priority} priority{tpl.is_recurring ? ` · ${tpl.recurrence_interval}` : ''}</div>}
+                {tpl.type && <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 2 }}>{tpl.type} · {tpl.priority} priority{tpl.is_recurring ? ` · ${repeatLabel(tpl.recurrence_interval)}` : ''}</div>}
                 {tpl.description && <div style={{ fontSize: 13, marginTop: 4, color: 'var(--color-text)' }}>{tpl.description}</div>}
               </div>
               <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
@@ -1766,7 +1873,7 @@ function JobTypesTab() {
               {tplForm.is_recurring && (
                 <select value={tplForm.recurrence_interval} onChange={e => setTplForm(f => ({ ...f, recurrence_interval: e.target.value }))}
                   style={{ padding: '8px 10px', border: '1px solid var(--color-border)', borderRadius: 6, fontSize: 13 }}>
-                  {[['monthly','Monthly'],['quarterly','Quarterly'],['biannual','Every 6 months'],['annual','Annual']].map(([v,l]) => <option key={v} value={v}>{l}</option>)}
+                  {REPEAT_OPTIONS.map(([v,l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               )}
             </div>

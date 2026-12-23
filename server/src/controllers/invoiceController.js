@@ -1,17 +1,10 @@
 const pool = require('../db/pool');
-const { buildPDF } = require('../utils/pdf');
 const { sendMail } = require('../utils/email');
-const { getThemeById } = require('../utils/documentThemes');
+const invoiceDoc = require('../services/invoiceDocument');
+const { findJobType } = require('../services/jobTypes');
 const { logActivity } = require('../utils/activity');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
-
-async function enrichItemsWithImages(items) {
-  const ids = items.map(i => i.product_id).filter(Boolean);
-  if (!ids.length) return items;
-  const { rows } = await pool.query(`SELECT id, media_base64 FROM products WHERE id = ANY($1)`, [ids]);
-  const map = Object.fromEntries(rows.map(r => [r.id, r.media_base64]));
-  return items.map(i => ({ ...i, media_base64: i.product_id ? (map[i.product_id] || null) : null }));
-}
+const { appUrl } = require('../utils/appUrl');
 
 async function list(req, res) {
   const { status, customer, job } = req.query;
@@ -45,25 +38,27 @@ async function list(req, res) {
 
 async function get(req, res) {
   try {
-    const { rows } = await pool.query(
-      `SELECT i.*, c.name AS customer_name, c.email AS customer_email,
-              c.phone AS customer_phone, c.company AS customer_company,
-              j.job_number, j.external_ref, j.description AS job_description
-       FROM invoices i
-       LEFT JOIN customers c ON c.id = i.customer_id
-       LEFT JOIN jobs j ON j.id = i.job_id
-       WHERE i.id = $1`,
-      [req.params.id]
-    );
-    if (!rows[0]) return res.status(404).json({ error: 'Invoice not found' });
-    const items = await pool.query('SELECT * FROM line_items WHERE job_id=$1 AND quote_id IS NULL ORDER BY created_at', [rows[0].job_id]);
-    res.json({ ...rows[0], line_items: items.rows });
-  } catch (err) { res.status(500).json({ error: 'Server error' }); }
+    const found = await invoiceDoc.current(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Invoice not found' });
+    const { inv, items } = found;
+    // lines_frozen: it has gone out, and its lines no longer follow the job.
+    // The job type's Xero sales account, which the invoice uses unless one is
+    // chosen on it (routes/invoices.js push-to-xero).
+    const jobType = await findJobType(inv.job_type).catch(() => null);
+    res.json({ ...inv, line_items: items, lines_frozen: Array.isArray(inv.line_items_snapshot),
+      job_type_sales_account: jobType?.xero_sales_account_code || null });
+  } catch (err) { console.error('[invoices] get failed:', err.message); res.status(500).json({ error: 'Server error' }); }
 }
 
 async function update(req, res) {
   const { status, due_date, notes } = req.body;
   try {
+    // Marking it sent by hand (it went out some other way) fixes its lines
+    // the same as emailing it does.
+    if (status === 'sent' || status === 'paid') {
+      const found = await invoiceDoc.current(req.params.id);
+      if (found) await invoiceDoc.freeze(found.inv, found.items);
+    }
     const paidAt = status === 'paid' ? 'NOW()' : 'NULL';
     const { rows } = await pool.query(
       `UPDATE invoices SET status=$1, due_date=$2, notes=$3, paid_at=${paidAt}, updated_at=NOW() WHERE id=$4 RETURNING *`,
@@ -83,11 +78,14 @@ async function update(req, res) {
 
 async function markPaid(req, res) {
   try {
+    const found = await invoiceDoc.current(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Invoice not found' });
+    await invoiceDoc.freeze(found.inv, found.items);
     const { rows } = await pool.query(
       `UPDATE invoices SET status='paid', paid_at=NOW(), updated_at=NOW() WHERE id=$1 RETURNING *`,
       [req.params.id]
     );
-    await pool.query(`UPDATE jobs SET status='complete', updated_at=NOW() WHERE id=$1`, [rows[0].job_id]);
+    if (rows[0].job_id) await pool.query(`UPDATE jobs SET status='complete', updated_at=NOW() WHERE id=$1`, [rows[0].job_id]);
     res.json(rows[0]);
     onJobStatusChanged({ jobId: rows[0].job_id, status: 'complete', actor: req.user });
   } catch (err) { res.status(500).json({ error: 'Server error' }); }
@@ -95,61 +93,52 @@ async function markPaid(req, res) {
 
 async function downloadPdf(req, res) {
   try {
-    const { rows: [inv] } = await pool.query(
-      `SELECT i.*, c.name AS customer_name, c.email AS customer_email,
-              c.company AS customer_company, c.phone AS customer_phone
-       FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id WHERE i.id=$1`,
-      [req.params.id]
-    );
-    if (!inv) return res.status(404).json({ error: 'Not found' });
-    const items = await pool.query('SELECT * FROM line_items WHERE job_id=$1 AND quote_id IS NULL ORDER BY created_at', [inv.job_id]);
-    const enrichedItems = await enrichItemsWithImages(items.rows);
-    const docTheme = await getThemeById(inv.theme_id);
-    const pdf = await buildPDF({
-      type: 'Invoice', number: inv.invoice_number ? `INV-${String(inv.invoice_number).padStart(4,'0')}` : `INV-${inv.id.slice(0,8).toUpperCase()}`,
-      customer: { name: inv.customer_name, company: inv.customer_company, email: inv.customer_email, phone: inv.customer_phone },
-      items: enrichedItems, subtotal: inv.subtotal, gst: inv.gst, total: inv.total,
-      status: inv.status, dueDate: inv.due_date, notes: inv.notes, terms: docTheme.termsAndConditions || '', issuedAt: inv.created_at, theme: docTheme,
-    });
-    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="invoice-${inv.id.slice(0,8)}.pdf"` });
-    res.send(pdf);
+    const found = await invoiceDoc.current(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Not found' });
+    const { buffer, filename } = await invoiceDoc.pdf(found.inv, found.items);
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${filename}"` });
+    res.send(buffer);
   } catch (err) { console.error(err); res.status(500).json({ error: 'PDF generation failed' }); }
 }
 
+const escapeHtml = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const money = cents => `$${(Number(cents) / 100).toLocaleString('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 async function sendEmail(req, res) {
   try {
-    const { rows: [inv] } = await pool.query(
-      `SELECT i.*, c.name AS customer_name, c.email AS customer_email,
-              c.company AS customer_company, c.phone AS customer_phone
-       FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id WHERE i.id=$1`,
-      [req.params.id]
-    );
-    if (!inv) return res.status(404).json({ error: 'Not found' });
-    if (!inv.customer_email) return res.status(400).json({ error: 'Customer has no email address' });
-    const items = await pool.query('SELECT * FROM line_items WHERE job_id=$1 AND quote_id IS NULL ORDER BY created_at', [inv.job_id]);
-    const enrichedItems = await enrichItemsWithImages(items.rows);
-    const docTheme = await getThemeById(inv.theme_id);
-    const pdf = await buildPDF({
-      type: 'Invoice', number: inv.invoice_number ? `INV-${String(inv.invoice_number).padStart(4,'0')}` : `INV-${inv.id.slice(0,8).toUpperCase()}`,
-      customer: { name: inv.customer_name, company: inv.customer_company, email: inv.customer_email, phone: inv.customer_phone },
-      items: enrichedItems, subtotal: inv.subtotal, gst: inv.gst, total: inv.total,
-      status: inv.status, dueDate: inv.due_date, notes: inv.notes, terms: docTheme.termsAndConditions || '', issuedAt: inv.created_at, theme: docTheme,
-    });
-    const totalNZD = `$${(inv.total / 100).toFixed(2)}`;
+    const found = await invoiceDoc.current(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Not found' });
+    if (!found.inv.customer_email) return res.status(400).json({ error: 'Customer has no email address' });
+    if (!found.items.length) return res.status(400).json({ error: 'This invoice has no line items' });
+    // What goes out is what the invoice keeps from here on.
+    const inv = await invoiceDoc.freeze(found.inv, found.items);
+    const { buffer, theme, filename } = await invoiceDoc.pdf(inv, found.items);
+
+    const number = invoiceDoc.invoiceNumber(inv);
+    const job = invoiceDoc.jobNumber(inv);
+    const owing = Math.max(0, Number(inv.total) - (Number(inv.amount_paid) || 0));
     const dueStr = inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    const firstName = String(inv.customer_name || '').trim().split(/\s+/)[0] || 'there';
+    const company = theme.companyName || 'us';
+    // The online copy, where the app's address is known (utils/appUrl).
+    const onlineUrl = appUrl() && inv.public_token ? `${appUrl()}/i/${inv.public_token}` : '';
     await sendMail({
       to: inv.customer_email,
-      subject: `Invoice from ${docTheme.companyName} — ${totalNZD} due ${dueStr}`,
-      html: `<p>Hi ${inv.customer_name},</p>
-<p>Please find your invoice from ${docTheme.companyName} attached.</p>
-<p><strong>Amount due: ${totalNZD} (incl. 15% GST)</strong>${dueStr ? `<br>Due date: ${dueStr}` : ''}</p>
-<p>If you have any questions, please don't hesitate to get in touch.</p>
-<p>Kind regards,<br>${docTheme.companyName}</p>`,
-      attachments: [{ filename: `invoice-${inv.id.slice(0,8)}.pdf`, content: pdf, contentType: 'application/pdf' }],
+      subject: `Invoice ${number} from ${company}${job ? ` (${job})` : ''}`,
+      html: `<p>Hi ${escapeHtml(firstName)},</p>
+<p>Please find attached invoice ${escapeHtml(number)}${job ? ` for job ${escapeHtml(job)}` : ''}.</p>
+<p><strong>Amount due: ${money(owing)}</strong> (incl. GST)${dueStr ? `<br>Due by ${escapeHtml(dueStr)}` : ''}</p>
+${onlineUrl ? `<p><a href="${escapeHtml(onlineUrl)}">View your invoice online</a></p>` : ''}
+<p>Payment details are on the invoice. Please use ${escapeHtml(number)} as the reference.</p>
+<p>If you have any questions, just reply to this email.</p>
+<p>Kind regards,<br>${escapeHtml(company)}</p>`,
+      attachments: [{ filename, content: buffer, contentType: 'application/pdf' }],
     });
-    await pool.query(`UPDATE invoices SET status='sent', delivery_status='sent', updated_at=NOW() WHERE id=$1`, [req.params.id]);
+    await pool.query(
+      `UPDATE invoices SET status = CASE WHEN status = 'paid' THEN status ELSE 'sent' END,
+              delivery_status = 'sent', updated_at = NOW() WHERE id = $1`, [req.params.id]);
     await logActivity({ type: 'invoice_sent', entity_type: 'invoice', entity_id: req.params.id, user_id: req.user?.id,
-      message: `Invoice emailed to ${inv.customer_email} ($${(inv.total/100).toFixed(2)})` });
+      message: `Invoice ${number} emailed to ${inv.customer_email} (${money(inv.total)})` });
     await pool.query(
       `INSERT INTO email_log (job_id, customer_id, type, recipient, status) VALUES ($1,$2,'invoice',$3,'sent')`,
       [inv.job_id, inv.customer_id, inv.customer_email]

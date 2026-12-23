@@ -12,6 +12,7 @@ const { sanitizeHtml, htmlToText } = require('../utils/sanitizeHtml');
 const { attachDefaultForms } = require('./jobFormController');
 const { notifyJobNote, notifyTargets } = require('../utils/jobNoteNotify');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
+const repeatJobs = require('../services/repeatJobs');
 const { normaliseImageDataUrl } = require('../utils/normaliseUpload');
 
 async function list(req, res) {
@@ -185,13 +186,24 @@ async function get(req, res) {
   }
 }
 
+// Weekly to annual (services/repeatJobs.js). Anything unknown is annual, as before.
 function nextRecurrenceDate(from, interval) {
-  const d = new Date(from || Date.now());
-  if (interval === 'monthly') d.setMonth(d.getMonth() + 1);
-  else if (interval === 'quarterly') d.setMonth(d.getMonth() + 3);
-  else if (interval === 'biannual') d.setMonth(d.getMonth() + 6);
-  else d.setFullYear(d.getFullYear() + 1);
-  return d.toISOString().split('T')[0];
+  const start = from ? String(from instanceof Date ? from.toISOString() : from).slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+  return repeatJobs.addInterval(start, repeatJobs.INTERVALS.includes(interval) ? interval : 'annual');
+}
+
+// Copy a job: same customer, site, type, description, team and line items,
+// as a new job with nothing booked (services/repeatJobs.js).
+async function copy(req, res) {
+  try {
+    const job = await repeatJobs.copyJob(req.params.id, { userId: req.user.id });
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    res.status(201).json(job);
+  } catch (err) {
+    console.error('[jobs] copy failed:', err.message);
+    res.status(500).json({ error: 'Could not copy the job' });
+  }
 }
 
 async function saveTechnicians(client, jobId, techIds) {
@@ -290,23 +302,8 @@ async function updateStatus(req, res) {
       'UPDATE jobs SET status=$1, updated_at=NOW() WHERE id=$2 RETURNING *',
       [status, req.params.id]
     );
-    if (status === 'complete' && rows[0]?.is_recurring && rows[0]?.recurrence_interval) {
-      const j = rows[0];
-      const nextDue = nextRecurrenceDate(j.recurrence_next_date || j.due_date, j.recurrence_interval);
-      const { rows: newJob } = await pool.query(
-        `INSERT INTO jobs (customer_id, site_id, type, description, priority, lead_tech_id, due_date, is_recurring, recurrence_interval, recurrence_next_date, parent_job_id, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,$9,$10,'new') RETURNING id`,
-        [j.customer_id, j.site_id, j.type, j.description, j.priority, j.lead_tech_id,
-         j.recurrence_next_date, j.recurrence_interval,
-         nextRecurrenceDate(j.recurrence_next_date, j.recurrence_interval), j.id]
-      );
-      // Copy technicians to next recurring job
-      await pool.query(
-        `INSERT INTO job_technicians (job_id, user_id)
-         SELECT $1, user_id FROM job_technicians WHERE job_id=$2 ON CONFLICT DO NOTHING`,
-        [newJob[0].id, j.id]
-      );
-    }
+    // A recurring job's next visit is made in onJobStatusChanged below, which
+    // every way of completing a job goes through (services/repeatJobs.js).
     res.json(rows[0]);
 
     // Moving a job to Complete tells the office; moving it back off clears the
@@ -785,7 +782,7 @@ async function deleteElectricalCoc(req, res) {
 }
 
 module.exports = {
-  list, get, create, update, updateStatus, remove, updateLineItems,
+  list, get, create, update, updateStatus, remove, updateLineItems, copy,
   listNotes, createNote, updateNote, deleteNote,
   getOpForm, saveOpForm, getQuoteDelivery, getNotifyTargets, getElectricalCoc, saveElectricalCoc, downloadElectricalCocPdf, emailElectricalCoc, deleteElectricalCoc,
 };

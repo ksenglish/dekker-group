@@ -22,11 +22,33 @@ export default function InvoiceDetail() {
   const [addingPayment, setAddingPayment] = useState(false);
   const [showPayForm, setShowPayForm] = useState(false);
   const [pushingXero, setPushingXero] = useState(false);
+  // Xero sales accounts to choose from, and the default from Settings.
+  const [salesAccounts, setSalesAccounts] = useState(null);
+  const [defaultAccount, setDefaultAccount] = useState('');
 
   useEffect(() => {
     api.get(`/invoices/${id}`).then(r => setInvoice(r.data)).finally(() => setLoading(false));
     api.get(`/invoices/${id}/payments`).then(r => setPayments(r.data)).catch(() => {});
+    api.get('/settings/xero').then(r => {
+      if (!r.data.connected) return;
+      setDefaultAccount(r.data.default_account_code || '');
+      api.get('/xero/accounts').then(res => setSalesAccounts(
+        res.data.filter(a => String(a.class || '').toUpperCase() === 'REVENUE' && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE')
+      )).catch(() => {});
+    }).catch(() => {});
   }, [id]);
+
+  async function setSalesAccount(code) {
+    const prev = invoice.xero_account_code;
+    setInvoice(i => ({ ...i, xero_account_code: code || null }));
+    try {
+      await api.put(`/invoices/${id}/xero-account`, { account_code: code || null });
+      flash('success', invoice.xero_invoice_id ? 'Sales account saved. Re-push to Xero to update it there.' : 'Sales account saved');
+    } catch (e) {
+      setInvoice(i => ({ ...i, xero_account_code: prev }));
+      flash('error', e.response?.data?.error || 'Could not save the sales account');
+    }
+  }
 
   async function addPayment(e) {
     e.preventDefault();
@@ -75,9 +97,11 @@ export default function InvoiceDetail() {
 
   async function handleDownload() {
     const res = await api.get(`/invoices/${id}/pdf`, { responseType: 'blob' });
+    const name = /filename="([^"]+)"/.exec(res.headers?.['content-disposition'] || '')?.[1] || `invoice-${id.slice(0,8)}.pdf`;
     const url = URL.createObjectURL(res.data);
-    const a = document.createElement('a'); a.href = url; a.download = `invoice-${id.slice(0,8)}.pdf`; a.click();
-    URL.revokeObjectURL(url);
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function handleEmail() {
@@ -116,6 +140,17 @@ export default function InvoiceDetail() {
         </div>
         <div className={styles.headerActions}>
           <button className={styles.btnSecondary} onClick={handleDownload}>⬇ Download PDF</button>
+          {/* The customer's online copy. A draft hasn't gone out, so it has none yet. */}
+          {invoice.public_token && invoice.status !== 'draft' && (
+            <>
+              <a className={styles.btnSecondary} href={`/i/${invoice.public_token}?preview=1`} target="_blank" rel="noreferrer">👁 Customer View</a>
+              <button className={styles.btnSecondary} onClick={async () => {
+                const url = `${window.location.origin}/i/${invoice.public_token}`;
+                try { await navigator.clipboard.writeText(url); flash('success', 'Customer link copied'); }
+                catch { flash('error', url); }
+              }}>🔗 Copy Link</button>
+            </>
+          )}
           {invoice.customer_email && (
             <button className={styles.btnSecondary} onClick={handleEmail} disabled={emailing}>
               {emailing ? 'Sending…' : '✉ Email to Customer'}
@@ -217,7 +252,14 @@ export default function InvoiceDetail() {
           </div>
 
           <div className={styles.card}>
-            <div className={styles.cardHeader}><h2>Line Items</h2></div>
+            <div className={styles.cardHeader}>
+              <h2>Line Items</h2>
+              <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+                {invoice.lines_frozen
+                  ? 'As sent to the customer'
+                  : <>From the job's line items until it's sent{invoice.job_id && <> · <Link to={`/jobs/${invoice.job_id}`}>edit on the job</Link></>}</>}
+              </span>
+            </div>
             <div className={styles.lineHeader}>
               <span>Description</span><span>Qty</span><span>Unit Price</span><span>Line Total</span>
             </div>
@@ -256,6 +298,24 @@ export default function InvoiceDetail() {
                   style={{ fontSize: 12, padding: '3px 6px', border: '1px solid var(--color-border)', borderRadius: 4, fontFamily: 'inherit', outline: 'none' }} />
               </div>
               {invoice.paid_at && <div className={styles.summaryRow}><span>Paid</span><strong>{new Date(invoice.paid_at).toLocaleDateString('en-NZ')}</strong></div>}
+              {salesAccounts && (() => {
+                const nameOf = code => salesAccounts.find(a => a.code === code)?.name;
+                const chosen = invoice.xero_account_code;
+                // What "Default" means for this invoice: its job type's account, else the general one.
+                const fallback = invoice.job_type_sales_account || defaultAccount;
+                const fallbackLabel = invoice.job_type_sales_account ? `${invoice.job_type} default` : 'Default';
+                return (
+                  <div className={styles.summaryRow}>
+                    <span title="The Xero account this invoice's revenue goes to">Sales account</span>
+                    <select value={chosen || ''} onChange={e => setSalesAccount(e.target.value)}
+                      style={{ fontSize: 12, padding: '3px 6px', border: '1px solid var(--color-border)', borderRadius: 4, fontFamily: 'inherit', maxWidth: 150, minWidth: 0 }}>
+                      <option value="">{fallbackLabel}{fallback ? ` (${fallback} ${nameOf(fallback) || 'not in Xero'})` : ''}</option>
+                      {salesAccounts.filter(a => a.code !== fallback).map(a => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}
+                      {chosen && !salesAccounts.some(a => a.code === chosen) && <option value={chosen}>{chosen} (not in Xero)</option>}
+                    </select>
+                  </div>
+                );
+              })()}
               {invoice.xero_synced_at && (
                 <div className={styles.summaryRow}>
                   <span>Xero</span>

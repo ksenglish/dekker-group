@@ -17,6 +17,7 @@ const jobs = require('../../controllers/jobController');
 const schedules = require('../../controllers/scheduleController');
 const timesheets = require('../../controllers/timesheetController');
 const { htmlToText } = require('../../utils/sanitizeHtml');
+const notes = require('./notes');
 
 // Runs a controller as if a request had come in, and hands back what it
 // would have sent. Route-level checks (requireRole and the like) are not
@@ -121,6 +122,18 @@ const DEFS = {
     'Stop the asker\'s running timer. This only stops the clock: the hours themselves are ' +
     'entered on their timesheet by them, as usual.'),
 
+  update_notes: strict('update_notes',
+    'Rewrite your notes page: the short list of lasting rules and preferences the team has ' +
+    'taught you, which you read on every request. Use it when someone tells you how they want ' +
+    'something done from now on, or corrects you in a way that will come up again. Send the ' +
+    `whole page, not just the new point: at most ${notes.LIMIT} characters, one short line per ` +
+    'point, merging or dropping older points to stay inside it. Never record one-off details, ' +
+    'anything about a single job, or customers\' personal details.',
+    {
+      notes: { type: 'string', description: 'The whole new notes page, in plain text.' },
+      reason: { type: 'string', description: 'One line: what changed and why.' },
+    }),
+
   hand_up: strict('hand_up',
     'Pass this request to a more capable colleague. Use it when the request needs anything ' +
     'your tools cannot do (booking, moving appointments, quotes, timesheets for payroll, ' +
@@ -129,19 +142,19 @@ const DEFS = {
     { reason: { type: 'string', description: 'One line: why.' } }),
 };
 
-const SIMPLE = ['search_app', 'get_job', 'list_bookings', 'add_job_note', 'start_my_timer', 'stop_my_timer', 'hand_up'];
-const STANDARD = ['search_app', 'get_job', 'list_bookings', 'add_job_note', 'start_my_timer', 'stop_my_timer'];
+const SIMPLE = ['search_app', 'get_job', 'list_bookings', 'add_job_note', 'start_my_timer', 'stop_my_timer', 'update_notes', 'hand_up'];
+const STANDARD = ['search_app', 'get_job', 'list_bookings', 'add_job_note', 'start_my_timer', 'stop_my_timer', 'update_notes'];
 
 const toolsFor = tier => (tier === 'simple' ? SIMPLE : STANDARD).map(n => DEFS[n]);
 
 // Tools that change something, recorded on the request.
-const WRITES = new Set(['add_job_note', 'start_my_timer', 'stop_my_timer']);
+const WRITES = new Set(['add_job_note', 'start_my_timer', 'stop_my_timer', 'update_notes']);
 
 // ── Running them ─────────────────────────────────────────────────────────────
 
 // Returns { content, is_error?, summary? }. summary is set for writes that
 // went through: what it did, in a line, for the record and the reply.
-async function run(name, input, { asker, claudia }) {
+async function run(name, input, { asker, claudia, requestId }) {
   switch (name) {
     case 'search_app': {
       const result = await globalSearch.search(String(input.query || ''), asker);
@@ -230,6 +243,14 @@ async function run(name, input, { asker, claudia }) {
       return data?.was_running
         ? { content: 'Timer stopped. Remind them to enter the hours on their timesheet.', summary: `Stopped ${asker.name}'s timer` }
         : { content: 'No timer was running for them.' };
+    }
+
+    case 'update_notes': {
+      const reason = String(input.reason || '').trim();
+      const saved = await notes.save(input.notes, { reason, requestId, askedBy: asker?.id });
+      if (!saved.ok) return { content: saved.error, is_error: true };
+      if (saved.unchanged) return { content: 'Your notes already say exactly that.' };
+      return { content: 'Notes saved.', summary: `Updated her notes${reason ? `: ${reason}` : ''}` };
     }
 
     default:

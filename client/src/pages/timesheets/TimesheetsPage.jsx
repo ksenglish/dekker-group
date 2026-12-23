@@ -661,6 +661,11 @@ export default function TimesheetsPage() {
               Payroll / Smartly
             </Link>
           )}
+          {isAdmin && (
+            <Link to={`/timesheets/pay-summary?week=${weekFrom}`} className={styles.btnSecondary} style={{ textDecoration: 'none' }}>
+              Pay summary
+            </Link>
+          )}
           <button className={styles.btnPrimary} onClick={() => setModal({})}>+ Log Time</button>
         </div>
       </div>
