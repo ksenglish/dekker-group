@@ -6,6 +6,11 @@ const xero = require('../utils/xero');
 const invoiceDoc = require('../services/invoiceDocument');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
 
+// The customer's online copy, before sign-in (controllers/publicInvoiceController).
+const publicInvoice = require('../controllers/publicInvoiceController');
+router.get('/public/:token', publicInvoice.publicGet);
+router.get('/public/:token/pdf', publicInvoice.publicPdf);
+
 router.use(authenticate);
 // Admin only. This was office plus a tick box, which let the section be opened
 // for one person at a time; it is now shut to everybody else outright. An

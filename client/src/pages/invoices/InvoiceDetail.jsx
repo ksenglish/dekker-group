@@ -118,6 +118,17 @@ export default function InvoiceDetail() {
         </div>
         <div className={styles.headerActions}>
           <button className={styles.btnSecondary} onClick={handleDownload}>⬇ Download PDF</button>
+          {/* The customer's online copy. A draft hasn't gone out, so it has none yet. */}
+          {invoice.public_token && invoice.status !== 'draft' && (
+            <>
+              <a className={styles.btnSecondary} href={`/i/${invoice.public_token}?preview=1`} target="_blank" rel="noreferrer">👁 Customer View</a>
+              <button className={styles.btnSecondary} onClick={async () => {
+                const url = `${window.location.origin}/i/${invoice.public_token}`;
+                try { await navigator.clipboard.writeText(url); flash('success', 'Customer link copied'); }
+                catch { flash('error', url); }
+              }}>🔗 Copy Link</button>
+            </>
+          )}
           {invoice.customer_email && (
             <button className={styles.btnSecondary} onClick={handleEmail} disabled={emailing}>
               {emailing ? 'Sending…' : '✉ Email to Customer'}

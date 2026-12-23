@@ -6,6 +6,7 @@ import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
 import SetPasswordPage from './pages/auth/SetPasswordPage';
 import AppShell from './components/layout/AppShell';
 import PublicQuote from './pages/quotes/PublicQuote';
+import PublicInvoice from './pages/invoices/PublicInvoice';
 import PublicServiceReport from './pages/jobs/PublicServiceReport';
 import PublicWorkProgramme from './pages/jobs/PublicWorkProgramme';
 import Dashboard from './pages/Dashboard';
@@ -50,6 +51,7 @@ export default function App() {
           <Route path="/forgot-password" element={<PublicRoute><ForgotPasswordPage /></PublicRoute>} />
           <Route path="/set-password/:token" element={<SetPasswordPage />} />
           <Route path="/q/:token" element={<PublicQuote />} />
+          <Route path="/i/:token" element={<PublicInvoice />} />
           {/* The customer’s live job service report — no login, the token is the key */}
           <Route path="/sr/:token" element={<PublicServiceReport />} />
           {/* A team member or subcontractor’s copy of the work programme, on the

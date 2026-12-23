@@ -3,6 +3,7 @@ const { sendMail } = require('../utils/email');
 const invoiceDoc = require('../services/invoiceDocument');
 const { logActivity } = require('../utils/activity');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
+const { appUrl } = require('../utils/appUrl');
 
 async function list(req, res) {
   const { status, customer, job } = req.query;
@@ -114,12 +115,15 @@ async function sendEmail(req, res) {
     const dueStr = inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
     const firstName = String(inv.customer_name || '').trim().split(/\s+/)[0] || 'there';
     const company = theme.companyName || 'us';
+    // The online copy, where the app's address is known (utils/appUrl).
+    const onlineUrl = appUrl() && inv.public_token ? `${appUrl()}/i/${inv.public_token}` : '';
     await sendMail({
       to: inv.customer_email,
       subject: `Invoice ${number} from ${company}${job ? ` (${job})` : ''}`,
       html: `<p>Hi ${escapeHtml(firstName)},</p>
 <p>Please find attached invoice ${escapeHtml(number)}${job ? ` for job ${escapeHtml(job)}` : ''}.</p>
 <p><strong>Amount due: ${money(owing)}</strong> (incl. GST)${dueStr ? `<br>Due by ${escapeHtml(dueStr)}` : ''}</p>
+${onlineUrl ? `<p><a href="${escapeHtml(onlineUrl)}">View your invoice online</a></p>` : ''}
 <p>Payment details are on the invoice. Please use ${escapeHtml(number)} as the reference.</p>
 <p>If you have any questions, just reply to this email.</p>
 <p>Kind regards,<br>${escapeHtml(company)}</p>`,
