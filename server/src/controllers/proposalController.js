@@ -212,8 +212,10 @@ async function update(req, res) {
     const override = b.quote_price === '' || b.quote_price == null ? null : cents(b.quote_price);
 
     await client.query(
-      `UPDATE job_proposals SET name=$1, markup_pct=$2, quote_price=$3, notes=$4, updated_at=NOW() WHERE id=$5`,
-      [(b.name || existing.name || '').trim() || existing.name, markup, override, b.notes ?? existing.notes, id]
+      `UPDATE job_proposals SET name=$1, markup_pct=$2, quote_price=$3, notes=$4,
+              quote_wording=$5, updated_at=NOW() WHERE id=$6`,
+      [(b.name || existing.name || '').trim() || existing.name, markup, override, b.notes ?? existing.notes,
+       'quote_wording' in b ? cleanWording(b.quote_wording) : existing.quote_wording, id]
     );
 
     if (Array.isArray(b.products)) {
@@ -338,7 +340,30 @@ function escapeHtml(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
 
+// A calculator's wording for its scope: { main, inclusions[], exclusions[] }.
+// Anything else is dropped; nothing left means null, the per-product wording.
+function cleanWording(w) {
+  if (!w || typeof w !== 'object') return null;
+  const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const list = v => [...new Set((Array.isArray(v) ? v : []).map(x => text(x, 300)).filter(Boolean))].slice(0, 30);
+  const out = { main: text(w.main, 2000), inclusions: list(w.inclusions), exclusions: list(w.exclusions) };
+  return out.main || out.inclusions.length || out.exclusions.length ? JSON.stringify(out) : null;
+}
+
+const bulletList = items => `<ul>${items.map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul>`;
+const bold = t => `<div><span style="font-weight: bold">${escapeHtml(t)}</span></div>`;
+
 function scopeDescription(proposal) {
+  const heading = String(proposal.name || '').trim();
+  // From a calculator: what is being bought, then what comes with it and what
+  // doesn't, rather than a bullet for every pipe fitting and bag of concrete.
+  const w = proposal.quote_wording;
+  if (w && (w.main || w.inclusions?.length || w.exclusions?.length)) {
+    return (heading ? bold(heading) : '')
+      + (w.main ? `<div>${escapeHtml(w.main)}</div>` : '')
+      + (w.inclusions?.length ? '<div><br></div>' + bold('Inclusions') + bulletList(w.inclusions) : '')
+      + (w.exclusions?.length ? '<div><br></div>' + bold('Exclusions') + bulletList(w.exclusions) : '');
+  }
   const bullets = [];
   for (const line of proposal.products || []) {
     const text = String(line.quote_description || line.description || '').trim();
@@ -347,9 +372,7 @@ function scopeDescription(proposal) {
     if (text && !bullets.includes(text)) bullets.push(text);
   }
   if (!bullets.length) return '';
-  const heading = String(proposal.name || '').trim();
-  return (heading ? `<div><span style="font-weight: bold">${escapeHtml(heading)}</span></div>` : '')
-    + `<ul>${bullets.map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul>`;
+  return (heading ? bold(heading) : '') + bulletList(bullets);
 }
 
 async function createQuote(req, res) {

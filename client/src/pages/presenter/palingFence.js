@@ -236,3 +236,32 @@ export function priceUp({ plan, spec, products }) {
     incGst: Math.round((materials + labour) * 1.15),
   };
 }
+
+/**
+ * How the fence reads on the quote: what it is, then what is and isn't
+ * included, rather than a bullet for every post and bag of concrete (Kyle,
+ * 23/12/2026). Goes to the proposal as its quote_wording.
+ */
+export function quoteWording({ plan, lines = [] }) {
+  if (!plan) return null;
+  const metres = Number(plan.fenceMetres) || 0;
+  const high = (plan.heightMm / 1000).toFixed(1);
+  const wordOf = key => {
+    const p = lines.find(l => l.key === key)?.product;
+    return String(p?.quote_description || p?.name || '').trim();
+  };
+  const inclusions = [];
+  const exclusions = [];
+  if (plan.topCap) inclusions.push(wordOf('cap') || 'Timber top cap');
+  else exclusions.push('No top cap included');
+  if (plan.openings > 0) {
+    const width = plan.openingWidthMm > 0 ? `, ${(plan.openingWidthMm / 1000).toFixed(1)}m wide` : '';
+    inclusions.push(`${plan.openings} gateway opening${plan.openings === 1 ? '' : 's'} left in the fence${width}`);
+    exclusions.push(plan.openings === 1 ? 'The gate itself' : 'The gates themselves');
+  }
+  return {
+    main: `Supply and install ${metres}m of ${high}m high timber paling fence, with posts set in concrete.`,
+    inclusions,
+    exclusions,
+  };
+}

@@ -7,7 +7,7 @@ import {
   brandList, seriesList, recommend, variantLabel, priceProductFor,
   selectionForProduct, DEFAULT_SELECTION, heatLoadKw, INSULATION, HEATPUMP_MODELS,
 } from './heatpumpSizing';
-import { takeOff, priceUp, labourLines, readSpec } from './heatpumpInstall';
+import { takeOff, priceUp, labourLines, readSpec, quoteWording } from './heatpumpInstall';
 import ProductImage from '../../components/products/ProductImage';
 import BrochureView from '../../components/products/BrochureView';
 import { BrandMark, RangeShot } from './heatpumpShowcase';
@@ -362,7 +362,10 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
     if (!total || !jobId) return;
     setBusy(asQuote ? 'quote' : 'proposal'); setErr('');
     try {
-      const built = await quoteFromBom(api, { asQuote, jobId, name, lines: total.lines, labour });
+      const built = await quoteFromBom(api, {
+        asQuote, jobId, name, lines: total.lines, labour,
+        quoteWording: quoteWording({ plan, lines: total.lines, unit: unitProduct, model: chosenModel }),
+      });
       if (asQuote && built.quote?.id) { window.location.href = `/quotes/${built.quote.id}`; return; }
       setMade({ kind: 'proposal', name });
       setBusy('');
