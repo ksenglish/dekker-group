@@ -17,6 +17,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const pool = require('../../db/pool');
 const tools = require('./tools');
+const { sendDoneEmail } = require('./doneEmail');
 const notes = require('./notes');
 
 const MODELS = {
@@ -253,8 +254,9 @@ const todayNz = () => new Date().toLocaleString('en-NZ', {
 
 // The reply goes where the asker will see it: on the job, if the request was
 // about one, and on their To-Do List either way. Claudia's own to-do is ticked
-// off, since it has been done.
-async function deliver(request, claudia, reply, { closeTodo = true } = {}) {
+// off, since it has been done. The person who asked is also emailed, so they
+// hear about it without going to look; kind says how it went.
+async function deliver(request, claudia, reply, { closeTodo = true, kind = 'done', actions = [] } = {}) {
   const { rows: [todo] } = await pool.query('SELECT description FROM todos WHERE id = $1', [request.todo_id]);
 
   if (request.job_id) {
@@ -291,6 +293,10 @@ async function deliver(request, claudia, reply, { closeTodo = true } = {}) {
   } finally {
     client.release();
   }
+
+  // After the reply is saved, and never able to undo it.
+  const to = await sendDoneEmail({ kind, request, reply, actions, claudiaId: claudia.id });
+  if (to) console.log(`Claudia: emailed the reply for request ${request.id}`);
 }
 
 // The workspace's monthly spend limit, or an empty balance. The API's wording
@@ -382,7 +388,7 @@ async function work(request, claudia) {
       result = await runAgent({ tier, prompt, asker, claudia: me, totals, actions, requestId: request.id });
     }
 
-    await deliver(request, claudia, result.reply);
+    await deliver(request, claudia, result.reply, { actions });
     await finish(request.id, {
       status: 'done', tier, routed_by: routed.routed_by, handed_up: handedUp, model: MODELS[tier],
       reply: result.reply, error: null, finished_at: new Date(), ...saveTotals(),
@@ -394,7 +400,7 @@ async function work(request, claudia) {
       if (!request.paused_notice_sent) {
         await deliver(request, claudia,
           'I\'m paused for now: the monthly spend limit for Claudia has been reached. ' +
-          'I\'ll pick this up once it\'s raised or the new month starts.', { closeTodo: false }).catch(() => {});
+          'I\'ll pick this up once it\'s raised or the new month starts.', { closeTodo: false, kind: 'paused' }).catch(() => {});
       }
       return finish(request.id, {
         status: 'paused', paused_notice_sent: true, attempts: request.attempts - 1,
@@ -408,7 +414,7 @@ async function work(request, claudia) {
       await deliver(request, claudia,
         'Sorry, I couldn\'t finish this one: something went wrong on my side. ' +
         (done ? `What I did get done:\n${done}\n\n` : '') +
-        'Could somebody take it from here?').catch(e => console.error('[claudia] could not deliver failure:', e.message));
+        'Could somebody take it from here?', { kind: 'failed', actions }).catch(e => console.error('[claudia] could not deliver failure:', e.message));
       return finish(request.id, { status: 'failed', error: err.message, finished_at: new Date(), ...saveTotals() });
     }
     return finish(request.id, {
