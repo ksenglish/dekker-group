@@ -138,9 +138,13 @@ export default function PublicQuote() {
   // AP71…), and the URL is per product, so quoting two models off one brochure
   // used to render it twice. Falls back to the URL if a hash is unavailable,
   // which is the old behaviour.
+  // A bundle's line (a heat pump install off the calculator) brings the
+  // brochures of what is in it, headed with that product's name.
   const brochures = (() => {
     const seen = new Set();
-    return (quote.line_items || []).filter(i => {
+    return (quote.line_items || []).flatMap(i => [i, ...(i.more_brochures || [])].map(b => ({
+      ...b, description: b.brochure_title || i.description,
+    }))).filter(i => {
       if (!i.brochure_url) return false;
       const key = i.brochure_hash || i.brochure_url;
       if (seen.has(key)) return false;

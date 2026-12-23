@@ -16,6 +16,9 @@ const { advanceJobStatus, advanceJobStatusByLabel } = require('../utils/jobStatu
 const { appUrl } = require('../utils/appUrl');
 const fileStore = require('../services/fileStore');
 const { shrinkForPage } = require('../utils/imageForPrint');
+const { resolveLineMedia, quoteOffersBrochure } = require('../utils/quoteLineMedia');
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // An accepted quote is a won job, so it moves to Sale. Forward-only — a job
 // already past Sale (e.g. install booked, second quote accepted later) stays.
@@ -921,30 +924,43 @@ async function getQuoteAttachmentIds(quoteId) {
 }
 
 async function enrichItemsWithImages(items) {
-  const ids = items.map(i => i.product_id).filter(Boolean);
-  if (!ids.length) return items;
-  const { rows } = await pool.query(
-    `SELECT id, media_base64, brochure_base64, media_key, brochure_key FROM products WHERE id = ANY($1)`,
-    [ids]
-  );
+  // A bundle (a calculator's line, a kit) borrows the picture and brochures of
+  // what is in it — see utils/quoteLineMedia.js.
+  const resolved = await resolveLineMedia(items);
+  const pictureIds = [...new Set(resolved.map(r => r.picture).filter(Boolean))];
+  const brochureIds = [...new Set(resolved.flatMap(r => r.brochures))];
+  if (!pictureIds.length && !brochureIds.length) return items;
 
   // The PDF builder wants data URLs, so bucket-stored media is fetched back
   // here — one product at a time, and only for products actually on the quote.
   // A brochure is as big as a drawing, so loading them all at once has the same
   // memory cost that took the server down.
-  const map = {};
+  const { rows } = await pool.query(
+    `SELECT id, media_base64, brochure_base64, media_key, brochure_key FROM products WHERE id = ANY($1)`,
+    [[...new Set([...pictureIds, ...brochureIds])]]
+  );
+  const media = {};
+  const brochure = {};
   for (const row of rows) {
-    map[row.id] = {
-      media_base64: await fileStore.readDataUrl({ key: row.media_key, inline: row.media_base64 }),
-      brochure_base64: await fileStore.readDataUrl({ key: row.brochure_key, inline: row.brochure_base64 }),
-    };
+    if (pictureIds.includes(row.id)) {
+      media[row.id] = await fileStore.readDataUrl({ key: row.media_key, inline: row.media_base64 });
+    }
+    if (brochureIds.includes(row.id)) {
+      brochure[row.id] = await fileStore.readDataUrl({ key: row.brochure_key, inline: row.brochure_base64 });
+    }
   }
 
-  return items.map(i => ({
-    ...i,
-    media_base64:    i.product_id ? (map[i.product_id]?.media_base64    || null) : null,
-    brochure_base64: i.product_id ? (map[i.product_id]?.brochure_base64 || null) : null,
-  }));
+  return items.map((i, k) => {
+    const r = resolved[k];
+    const [first, ...rest] = r.brochures.filter(id => brochure[id]);
+    return {
+      ...i,
+      media_base64:    r.picture ? (media[r.picture] || null) : null,
+      brochure_base64: first ? brochure[first] : null,
+      // The rest of a bundle's brochures: the PDF appends them all.
+      more_brochures:  rest.map(id => ({ brochure_base64: brochure[id] })),
+    };
+  });
 }
 
 // The customer-facing page, unlike the PDF, wants a link to the brochure
@@ -964,11 +980,12 @@ async function enrichItemsForPublic(rawItems, token) {
   // comes off before anything else happens to the rows, including the early
   // return below.
   const items = withoutCost(rawItems);
-  const ids = items.map(i => i.product_id).filter(Boolean);
+  const resolved = await resolveLineMedia(items);
+  const ids = [...new Set(resolved.flatMap(r => [r.picture, ...r.brochures]).filter(Boolean))];
   if (!ids.length) return items;
 
   const { rows } = await pool.query(
-    `SELECT id, media_base64, media_key, brochure_key, brochure_hash,
+    `SELECT id, name, media_base64, media_key, brochure_key, brochure_hash,
             (brochure_key IS NOT NULL OR brochure_base64 IS NOT NULL) AS has_brochure,
             -- Just the data: URL prefix, not the megabytes behind it.
             substring(brochure_base64 for 64) AS brochure_prefix
@@ -976,6 +993,7 @@ async function enrichItemsForPublic(rawItems, token) {
     [ids]
   );
 
+  const pictureIds = new Set(resolved.map(r => r.picture).filter(Boolean));
   const map = {};
   for (const row of rows) {
     // Per product, and forgiving. A picture or a brochure that cannot be read
@@ -984,10 +1002,12 @@ async function enrichItemsForPublic(rawItems, token) {
     // "this link is no longer valid" for a quote that was perfectly valid.
     // A quote with one missing thumbnail is still a quote worth reading.
     let media = null;
-    try {
-      media = await fileStore.readDataUrl({ key: row.media_key, inline: row.media_base64 });
-    } catch (err) {
-      console.error(`[quote] product ${row.id} image unreadable: ${err.message}`);
+    if (pictureIds.has(row.id)) {
+      try {
+        media = await fileStore.readDataUrl({ key: row.media_key, inline: row.media_base64 });
+      } catch (err) {
+        console.error(`[quote] product ${row.id} image unreadable: ${err.message}`);
+      }
     }
 
     let mime = null;
@@ -1001,6 +1021,7 @@ async function enrichItemsForPublic(rawItems, token) {
     }
 
     map[row.id] = {
+      name: row.name,
       media_base64: media,
       brochure_url: row.has_brochure ? `/api/quotes/public/${token}/brochures/${row.id}` : null,
       brochure_hash: row.has_brochure ? await brochureHash(row) : null,
@@ -1008,17 +1029,29 @@ async function enrichItemsForPublic(rawItems, token) {
     };
   }
 
-  return items.map(i => ({
-    ...i,
-    media_base64: i.product_id ? (map[i.product_id]?.media_base64 || null) : null,
-    brochure_url: i.product_id ? (map[i.product_id]?.brochure_url || null) : null,
+  const brochureOf = (id, line) => ({
+    brochure_url: map[id]?.brochure_url || null,
     // Lets the page collapse one brochure shared across several products —
     // the URL can't, since it's keyed per product.
-    brochure_hash: i.product_id ? (map[i.product_id]?.brochure_hash || null) : null,
+    brochure_hash: map[id]?.brochure_hash || null,
     // Lets the page show an image brochure as an image and a PDF one in a
     // viewer, rather than guessing from a URL that carries no extension.
-    brochure_mime: i.product_id ? (map[i.product_id]?.brochure_mime || null) : null,
-  }));
+    brochure_mime: map[id]?.brochure_mime || null,
+    // Headed with the product it belongs to where that isn't the line's own.
+    brochure_title: id === line.product_id ? null : (map[id]?.name || null),
+  });
+
+  return items.map((i, k) => {
+    const r = resolved[k];
+    const [first, ...rest] = r.brochures.filter(id => map[id]?.brochure_url);
+    return {
+      ...i,
+      media_base64: r.picture ? (map[r.picture]?.media_base64 || null) : null,
+      ...(first ? brochureOf(first, i)
+        : { brochure_url: null, brochure_hash: null, brochure_mime: null, brochure_title: null }),
+      more_brochures: rest.map(id => brochureOf(id, i)),
+    };
+  });
 }
 
 // The stored brochure carries no extension in its key, so its type comes from
@@ -1058,15 +1091,16 @@ async function brochureHash(row) {
 // that quote.
 async function publicBrochure(req, res) {
   try {
+    // A brochure that comes with a bundle on the quote (utils/quoteLineMedia)
+    // counts as on it.
+    const { rows: [quote] } = await pool.query(
+      'SELECT id FROM quotes WHERE public_token = $1', [req.params.token]);
+    if (!quote || !UUID.test(req.params.productId)
+        || !(await quoteOffersBrochure(quote.id, req.params.productId))) {
+      return res.status(404).json({ error: 'Not found' });
+    }
     const { rows } = await pool.query(
-      `SELECT p.brochure_base64, p.brochure_key, p.name
-         FROM quotes q
-         JOIN line_items li ON li.quote_id = q.id
-         JOIN products p ON p.id = li.product_id
-        WHERE q.public_token = $1 AND p.id = $2
-        LIMIT 1`,
-      [req.params.token, req.params.productId]
-    );
+      'SELECT brochure_base64, brochure_key, name FROM products WHERE id = $1', [req.params.productId]);
     const row = rows[0];
     if (!row || (!row.brochure_key && !row.brochure_base64)) return res.status(404).json({ error: 'Not found' });
 

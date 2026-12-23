@@ -754,7 +754,10 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
 
   // ── Appendix (pdf-lib merge): product brochures, then — for quotes —
   // Terms & Conditions as the very last page(s) of the document. ─────
-  const brochureUrls = (items || []).filter(i => i.brochure_base64).map(i => i.brochure_base64);
+  // A bundle's line (a calculator's, a kit) can carry several: its unit's and
+  // its parts' (utils/quoteLineMedia.js).
+  const brochureUrls = (items || []).flatMap(i => [i.brochure_base64, ...(i.more_brochures || []).map(b => b.brochure_base64)])
+    .filter(Boolean);
   const needsTermsPage = quoteLayout && !!terms;
   const attachedPdfs = (appendixPdfs || []).filter(Boolean);
   if (!brochureUrls.length && !needsTermsPage && !attachedPdfs.length) return mainBuf;
@@ -777,7 +780,9 @@ async function buildPDF({ type, number, customer, jobNumber, jobAddress, items, 
 
   const seenBrochures = new Set();
   for (const dataUrl of brochureUrls) {
-    const key = dataUrl.slice(0, 100);
+    // The whole file, not its start: two PDFs from the same maker begin with
+    // the same hundred characters, and the second used to be dropped as a copy.
+    const key = require('crypto').createHash('md5').update(dataUrl).digest('hex');
     if (seenBrochures.has(key)) continue;
     seenBrochures.add(key);
     try {
