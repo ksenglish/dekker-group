@@ -1142,6 +1142,11 @@ function IntegrationsTab() {
   const [taxRates, setTaxRates] = useState([]);
   const [defaultAccountCode, setDefaultAccountCode] = useState('');
   const [defaultTaxType, setDefaultTaxType] = useState('');
+  // Supplier bills: where costs go when nothing more specific says, GST on
+  // them, and whether they arrive in Xero as drafts or ready to pay.
+  const [expenseAccount, setExpenseAccount] = useState('');
+  const [purchaseTax, setPurchaseTax] = useState('');
+  const [billStatus, setBillStatus] = useState('DRAFT');
   const [xeroSaving, setXeroSaving] = useState(false);
   const [xeroSaved, setXeroSaved] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -1152,6 +1157,9 @@ function IntegrationsTab() {
       setXeroStatus(r.data);
       setDefaultAccountCode(r.data.default_account_code || '');
       setDefaultTaxType(r.data.default_tax_type || '');
+      setExpenseAccount(r.data.default_expense_account_code || '');
+      setPurchaseTax(r.data.default_purchase_tax_type || '');
+      setBillStatus(r.data.bill_status || 'DRAFT');
       if (r.data.connected) {
         api.get('/xero/accounts').then(res => setAccounts(res.data)).catch(() => {});
         api.get('/xero/tax-rates').then(res => setTaxRates(res.data)).catch(() => {});
@@ -1176,7 +1184,11 @@ function IntegrationsTab() {
   async function saveXeroDefaults() {
     setXeroSaving(true);
     try {
-      await api.put('/settings/xero', { default_account_code: defaultAccountCode, default_tax_type: defaultTaxType });
+      await api.put('/settings/xero', {
+        default_account_code: defaultAccountCode, default_tax_type: defaultTaxType,
+        default_expense_account_code: expenseAccount || null, default_purchase_tax_type: purchaseTax || null,
+        bill_status: billStatus,
+      });
       setXeroSaved(true); setTimeout(() => setXeroSaved(false), 3000);
     } finally { setXeroSaving(false); }
   }
@@ -1248,6 +1260,38 @@ function IntegrationsTab() {
               </div>
               <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
                 Used for every line item when an invoice is pushed to Xero, unless another sales account (e.g. Sales - HVAC) is chosen on the invoice itself.
+              </p>
+
+              <h3 style={{ fontSize: 14, fontWeight: 600, marginTop: 24, marginBottom: 10 }}>Supplier bills</h3>
+              <div className={styles.formGrid}>
+                <div className={styles.field}>
+                  <label>Default expense account</label>
+                  <select value={expenseAccount} onChange={e => setExpenseAccount(e.target.value)}>
+                    <option value="">Select an account…</option>
+                    {accounts.filter(a => String(a.class || '').toUpperCase() === 'EXPENSE' && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE')
+                      .map(a => <option key={a.code} value={a.code}>{a.code} — {a.name}</option>)}
+                  </select>
+                </div>
+                <div className={styles.field}>
+                  <label>GST on bills</label>
+                  <select value={purchaseTax} onChange={e => setPurchaseTax(e.target.value)}>
+                    <option value="">Select a tax rate…</option>
+                    {taxRates.map(r => <option key={r.taxType} value={r.taxType}>{r.name}</option>)}
+                  </select>
+                </div>
+                <div className={styles.field}>
+                  <label>Bills arrive in Xero as</label>
+                  <select value={billStatus} onChange={e => setBillStatus(e.target.value)}>
+                    <option value="DRAFT">Draft (checked and approved in Xero)</option>
+                    <option value="AUTHORISED">Awaiting payment (ready to match in the bank feed)</option>
+                  </select>
+                </div>
+              </div>
+              <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
+                Scanned supplier invoices and credit notes can be sent to Xero from Operating Costs and Direct Costs.
+                Each line goes to its job type's expense account where it's on a job, otherwise to this one.
+                Statements and remittances aren't sent. A bill already entered in Xero by hand, with the same supplier
+                and number, is linked instead of sent twice. Due date: the 20th of the following month.
               </p>
 
               <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>

@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { isAdmin, mayDelete } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import LinePlacement from '../../components/costs/LinePlacement';
+import XeroBillButton from '../../components/costs/XeroBillButton';
 import styles from './Costs.module.css';
 
 const fmtMoney = cents => (Number(cents || 0) / 100).toLocaleString('en-NZ', {
@@ -17,6 +18,20 @@ const fmtDate = d => new Date(d).toLocaleDateString('en-NZ', {
 
 // Costs split two ways: what a job cost us (already attached to the job), and
 // what the business costs to run (filed by supplier).
+// Whether Xero is connected, asked once per page load: the Send to Xero
+// buttons only show when it is.
+let xeroCheck = null;
+function useXeroConnected() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    xeroCheck ||= api.get('/settings/xero').then(r => !!r.data.connected).catch(() => false);
+    let live = true;
+    xeroCheck.then(v => { if (live) setOn(v); });
+    return () => { live = false; };
+  }, []);
+  return on;
+}
+
 export default function CostsPage() {
   const { user } = useAuth();
   const admin = isAdmin(user?.role);
@@ -146,6 +161,7 @@ function Unaccounted({ short, onChanged }) {
 // Everything already attached to a job. Read-only on purpose — these are filed
 // by the job they belong to, so there is nothing to organise here.
 function DirectCosts({ refreshKey }) {
+  const xeroOn = useXeroConnected();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -249,6 +265,7 @@ function DirectCosts({ refreshKey }) {
                       >
                         PDF
                       </a>
+                      {xeroOn && <div style={{ marginTop: 6 }}><XeroBillButton doc={r} className={styles.smallBtn} /></div>}
                     </td>
                   </tr>
                 ))}
@@ -552,6 +569,7 @@ function FolderNode({ folder, depth, admin, allFolders, openIds, onToggle, onRen
 
 function FolderContents({ folderId, allFolders = [], refreshKey = 0, onChanged, onPlaced, openPlacementFor, indent = 0 }) {
   const { user } = useAuth();
+  const xeroOn = useXeroConnected();
   const [docs, setDocs] = useState(null);
   // Which row is currently showing its folder picker — only ever one at a time.
   const [movingId, setMovingId] = useState(null);
@@ -621,6 +639,7 @@ function FolderContents({ folderId, allFolders = [], refreshKey = 0, onChanged, 
             </div>
             <div className={styles.docActions}>
               <button className={styles.smallBtn} onClick={() => openDocument(d.id)}>PDF</button>
+              {xeroOn && <XeroBillButton doc={d} className={styles.smallBtn} />}
               {d.lines_total > 0 && (
                 <button
                   className={d.lines_missing > 0 ? styles.smallBtnWarn : styles.smallBtn}

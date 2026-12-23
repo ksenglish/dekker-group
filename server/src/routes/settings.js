@@ -863,6 +863,10 @@ router.get('/xero', authenticate, requireRole('admin', 'office'), async (req, re
       connected_at: conn?.connectedAt || null,
       default_account_code: conn?.defaultAccountCode || null,
       default_tax_type: conn?.defaultTaxType || null,
+      // Supplier bills (services/xeroBills.js).
+      default_expense_account_code: conn?.defaultExpenseAccountCode || null,
+      default_purchase_tax_type: conn?.defaultPurchaseTaxType || null,
+      bill_status: conn?.billStatus === 'AUTHORISED' ? 'AUTHORISED' : 'DRAFT',
     });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 });
@@ -872,8 +876,19 @@ router.put('/xero', authenticate, requireRole('admin'), async (req, res) => {
   try {
     const conn = await getXeroConnection();
     if (!conn) return res.status(400).json({ error: 'Xero is not connected' });
-    const updated = await saveXeroConnection({ defaultAccountCode: default_account_code, defaultTaxType: default_tax_type });
-    res.json({ default_account_code: updated.defaultAccountCode, default_tax_type: updated.defaultTaxType });
+    const partial = { defaultAccountCode: default_account_code, defaultTaxType: default_tax_type };
+    // Bill settings, only when sent, so an older page saving the sales
+    // defaults can't clear them.
+    if ('default_expense_account_code' in req.body) partial.defaultExpenseAccountCode = req.body.default_expense_account_code || null;
+    if ('default_purchase_tax_type' in req.body) partial.defaultPurchaseTaxType = req.body.default_purchase_tax_type || null;
+    if ('bill_status' in req.body) partial.billStatus = req.body.bill_status === 'AUTHORISED' ? 'AUTHORISED' : 'DRAFT';
+    const updated = await saveXeroConnection(partial);
+    res.json({
+      default_account_code: updated.defaultAccountCode, default_tax_type: updated.defaultTaxType,
+      default_expense_account_code: updated.defaultExpenseAccountCode || null,
+      default_purchase_tax_type: updated.defaultPurchaseTaxType || null,
+      bill_status: updated.billStatus === 'AUTHORISED' ? 'AUTHORISED' : 'DRAFT',
+    });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 });
 
