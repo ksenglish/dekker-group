@@ -6,7 +6,10 @@
 const pool = require('../db/pool');
 const { XeroClient } = require('xero-node');
 
-const SCOPES = 'accounting.contacts accounting.invoices accounting.payments accounting.settings offline_access'.split(' ');
+// accounting.attachments: the scanned supplier bill goes onto the Xero bill
+// with it (services/xeroBills.js). A connection made before it was added
+// lacks it until Xero is connected again; bills still go, without the PDF.
+const SCOPES = 'accounting.contacts accounting.invoices accounting.payments accounting.settings accounting.attachments offline_access'.split(' ');
 const REFRESH_MARGIN_MS = 2 * 60 * 1000; // refresh if less than 2 minutes of life left
 
 function baseConfig(extra = {}) {
@@ -213,6 +216,71 @@ async function findOrCreateContact(customer) {
   return created.body.contacts[0];
 }
 
+// ── Supplier bills (services/xeroBills.js) ──────────────────────────────────
+
+// A supplier's contact: by its GST number, then its name; made if neither.
+async function findOrCreateSupplierContact({ name, gstNumber }) {
+  const { client, tenantId } = await getAuthenticatedClient();
+  if (gstNumber) {
+    const res = await client.accountingApi.getContacts(tenantId, undefined, `TaxNumber=="${escapeForWhere(gstNumber)}"`);
+    if (res.body.contacts?.length) return res.body.contacts[0];
+  }
+  const res = await client.accountingApi.getContacts(tenantId, undefined, `Name=="${escapeForWhere(name)}"`);
+  if (res.body.contacts?.length) return res.body.contacts[0];
+  const created = await client.accountingApi.createContacts(tenantId, {
+    contacts: [{ name, taxNumber: gstNumber || undefined, isSupplier: true }],
+  });
+  return created.body.contacts[0];
+}
+
+// Bills (ACCPAY) or supplier credit notes (ACCPAYCREDIT) a contact already
+// has under a number: the ones entered in Xero by hand before this existed.
+async function findSupplierDocuments({ kind, contactId, number }) {
+  const { client, tenantId } = await getAuthenticatedClient();
+  if (kind === 'credit_note') {
+    const res = await client.accountingApi.getCreditNotes(tenantId, undefined,
+      `Type=="ACCPAYCREDIT" AND Contact.ContactID==Guid("${escapeForWhere(contactId)}") AND CreditNoteNumber=="${escapeForWhere(number)}"`);
+    return (res.body.creditNotes || []).map(c => ({ id: c.creditNoteID, number: c.creditNoteNumber, status: c.status }));
+  }
+  const res = await client.accountingApi.getInvoices(tenantId, undefined,
+    `Type=="ACCPAY" AND InvoiceNumber=="${escapeForWhere(number)}"`, undefined, undefined, undefined, [contactId]);
+  return (res.body.invoices || []).map(i => ({ id: i.invoiceID, number: i.invoiceNumber, status: i.status }));
+}
+
+async function getSupplierDocument(kind, id) {
+  const { client, tenantId } = await getAuthenticatedClient();
+  if (kind === 'credit_note') {
+    const c = (await client.accountingApi.getCreditNote(tenantId, id)).body.creditNotes[0];
+    return c && { id: c.creditNoteID, status: c.status, total: c.total };
+  }
+  const i = (await client.accountingApi.getInvoice(tenantId, id)).body.invoices[0];
+  return i && { id: i.invoiceID, status: i.status, total: i.total };
+}
+
+async function saveSupplierDocument(kind, body, existingId) {
+  const { client, tenantId } = await getAuthenticatedClient();
+  if (kind === 'credit_note') {
+    const payload = { creditNotes: [body] };
+    const res = existingId
+      ? await client.accountingApi.updateCreditNote(tenantId, existingId, payload)
+      : await client.accountingApi.createCreditNotes(tenantId, payload);
+    const c = res.body.creditNotes[0];
+    return { id: c.creditNoteID, status: c.status, total: c.total };
+  }
+  const payload = { invoices: [body] };
+  const res = existingId
+    ? await client.accountingApi.updateInvoice(tenantId, existingId, payload)
+    : await client.accountingApi.createInvoices(tenantId, payload);
+  const i = res.body.invoices[0];
+  return { id: i.invoiceID, status: i.status, total: i.total };
+}
+
+async function attachToSupplierDocument(kind, id, fileName, bytes) {
+  const { client, tenantId } = await getAuthenticatedClient();
+  if (kind === 'credit_note') return client.accountingApi.createCreditNoteAttachmentByFileName(tenantId, id, fileName, bytes);
+  return client.accountingApi.createInvoiceAttachmentByFileName(tenantId, id, fileName, bytes);
+}
+
 async function getContact(xeroContactId) {
   const { client, tenantId } = await getAuthenticatedClient();
   const res = await client.accountingApi.getContact(tenantId, xeroContactId);
@@ -245,6 +313,8 @@ module.exports = {
   buildAuthorizeUrl, completeConnection, getAuthenticatedClient,
   createOrUpdateInvoice, getInvoice, xeroDate,
   findOrCreateContact, getContact,
+  findOrCreateSupplierContact, findSupplierDocuments, getSupplierDocument,
+  saveSupplierDocument, attachToSupplierDocument,
   listAccounts, listTaxRates,
   revokeConnection,
 };

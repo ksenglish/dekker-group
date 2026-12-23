@@ -1142,6 +1142,11 @@ function IntegrationsTab() {
   const [taxRates, setTaxRates] = useState([]);
   const [defaultAccountCode, setDefaultAccountCode] = useState('');
   const [defaultTaxType, setDefaultTaxType] = useState('');
+  // Supplier bills: where costs go when nothing more specific says, GST on
+  // them, and whether they arrive in Xero as drafts or ready to pay.
+  const [expenseAccount, setExpenseAccount] = useState('');
+  const [purchaseTax, setPurchaseTax] = useState('');
+  const [billStatus, setBillStatus] = useState('AUTHORISED');
   // The app's next invoice number, which is also its number in Xero.
   const [nextNumber, setNextNumber] = useState('');
   const [nextNumberMin, setNextNumberMin] = useState(1);
@@ -1156,10 +1161,22 @@ function IntegrationsTab() {
       setXeroStatus(r.data);
       setDefaultAccountCode(r.data.default_account_code || '');
       setDefaultTaxType(r.data.default_tax_type || '');
+      setExpenseAccount(r.data.default_expense_account_code || '');
+      setPurchaseTax(r.data.default_purchase_tax_type || '');
+      setBillStatus(r.data.bill_status || 'AUTHORISED');
       setNextNumber(r.data.next_invoice_number ? String(r.data.next_invoice_number) : '');
       setNextNumberMin(r.data.next_invoice_number || 1);
       if (r.data.connected) {
-        api.get('/xero/accounts').then(res => setAccounts(res.data)).catch(() => {});
+        api.get('/xero/accounts').then(res => {
+          setAccounts(res.data);
+          // Kyle's default for bills not on a job: preselected when none is
+          // saved yet. Saved with Save, like the rest.
+          if (!r.data.default_expense_account_code) {
+            const norm = v => String(v || '').toLowerCase().replace(/[\s\u2013\u2014-]+/g, ' ').trim();
+            const pb = res.data.find(a => norm(a.name) === 'purchases building' && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+            if (pb) setExpenseAccount(pb.code);
+          }
+        }).catch(() => {});
         api.get('/xero/tax-rates').then(res => setTaxRates(res.data)).catch(() => {});
       }
     }).finally(() => setXeroLoading(false));
@@ -1185,6 +1202,8 @@ function IntegrationsTab() {
       setXeroError('');
       const { data } = await api.put('/settings/xero', {
         default_account_code: defaultAccountCode, default_tax_type: defaultTaxType,
+        default_expense_account_code: expenseAccount || null, default_purchase_tax_type: purchaseTax || null,
+        bill_status: billStatus,
         next_invoice_number: nextNumber && Number(nextNumber) !== nextNumberMin ? Number(nextNumber) : undefined,
       });
       if (data.next_invoice_number) { setNextNumber(String(data.next_invoice_number)); setNextNumberMin(data.next_invoice_number); }
@@ -1276,6 +1295,39 @@ function IntegrationsTab() {
                 It can only go up.
               </p>
               {xeroError && <p style={{ fontSize: 13, color: '#dc2626', marginTop: 8 }}>{xeroError}</p>}
+
+              <h3 style={{ fontSize: 14, fontWeight: 600, marginTop: 24, marginBottom: 10 }}>Supplier bills</h3>
+              <div className={styles.formGrid}>
+                <div className={styles.field}>
+                  <label>Default expense account</label>
+                  <select value={expenseAccount} onChange={e => setExpenseAccount(e.target.value)}>
+                    <option value="">Select an account…</option>
+                    {accounts.filter(a => String(a.class || '').toUpperCase() === 'EXPENSE' && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE')
+                      .map(a => <option key={a.code} value={a.code}>{a.code} — {a.name}</option>)}
+                  </select>
+                </div>
+                <div className={styles.field}>
+                  <label>GST on bills</label>
+                  <select value={purchaseTax} onChange={e => setPurchaseTax(e.target.value)}>
+                    <option value="">Select a tax rate…</option>
+                    {taxRates.map(r => <option key={r.taxType} value={r.taxType}>{r.name}</option>)}
+                  </select>
+                </div>
+                <div className={styles.field}>
+                  <label>Bills arrive in Xero as</label>
+                  <select value={billStatus} onChange={e => setBillStatus(e.target.value)}>
+                    <option value="AUTHORISED">Awaiting payment (ready to match in the bank feed)</option>
+                    <option value="DRAFT">Draft (approved again in Xero)</option>
+                  </select>
+                </div>
+              </div>
+              <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
+                Scanned supplier invoices and credit notes wait in the app until someone approves them (Approve → Xero, in
+                Reports › Costs); approving sends them to Xero straight away. Nothing goes before that.
+                Each line goes to its job type's expense account where it's on a job, otherwise to this one.
+                Statements and remittances aren't sent. A bill already entered in Xero by hand, with the same supplier
+                and number, is linked instead of sent twice. Due date: the 20th of the following month.
+              </p>
 
               <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>
                 <button className={styles.btnSecondary} onClick={disconnectXero} disabled={disconnecting}>
