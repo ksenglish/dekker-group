@@ -22,11 +22,33 @@ export default function InvoiceDetail() {
   const [addingPayment, setAddingPayment] = useState(false);
   const [showPayForm, setShowPayForm] = useState(false);
   const [pushingXero, setPushingXero] = useState(false);
+  // Xero sales accounts to choose from, and the default from Settings.
+  const [salesAccounts, setSalesAccounts] = useState(null);
+  const [defaultAccount, setDefaultAccount] = useState('');
 
   useEffect(() => {
     api.get(`/invoices/${id}`).then(r => setInvoice(r.data)).finally(() => setLoading(false));
     api.get(`/invoices/${id}/payments`).then(r => setPayments(r.data)).catch(() => {});
+    api.get('/settings/xero').then(r => {
+      if (!r.data.connected) return;
+      setDefaultAccount(r.data.default_account_code || '');
+      api.get('/xero/accounts').then(res => setSalesAccounts(
+        res.data.filter(a => String(a.class || '').toUpperCase() === 'REVENUE' && String(a.status || 'ACTIVE').toUpperCase() === 'ACTIVE')
+      )).catch(() => {});
+    }).catch(() => {});
   }, [id]);
+
+  async function setSalesAccount(code) {
+    const prev = invoice.xero_account_code;
+    setInvoice(i => ({ ...i, xero_account_code: code || null }));
+    try {
+      await api.put(`/invoices/${id}/xero-account`, { account_code: code || null });
+      flash('success', invoice.xero_invoice_id ? 'Sales account saved. Re-push to Xero to update it there.' : 'Sales account saved');
+    } catch (e) {
+      setInvoice(i => ({ ...i, xero_account_code: prev }));
+      flash('error', e.response?.data?.error || 'Could not save the sales account');
+    }
+  }
 
   async function addPayment(e) {
     e.preventDefault();
@@ -265,6 +287,21 @@ export default function InvoiceDetail() {
                   style={{ fontSize: 12, padding: '3px 6px', border: '1px solid var(--color-border)', borderRadius: 4, fontFamily: 'inherit', outline: 'none' }} />
               </div>
               {invoice.paid_at && <div className={styles.summaryRow}><span>Paid</span><strong>{new Date(invoice.paid_at).toLocaleDateString('en-NZ')}</strong></div>}
+              {salesAccounts && (() => {
+                const nameOf = code => salesAccounts.find(a => a.code === code)?.name;
+                const chosen = invoice.xero_account_code;
+                return (
+                  <div className={styles.summaryRow}>
+                    <span title="The Xero account this invoice's revenue goes to">Sales account</span>
+                    <select value={chosen || ''} onChange={e => setSalesAccount(e.target.value)}
+                      style={{ fontSize: 12, padding: '3px 6px', border: '1px solid var(--color-border)', borderRadius: 4, fontFamily: 'inherit', maxWidth: 150, minWidth: 0 }}>
+                      <option value="">Default{defaultAccount ? ` (${defaultAccount} ${nameOf(defaultAccount) || ''})` : ''}</option>
+                      {salesAccounts.filter(a => a.code !== defaultAccount).map(a => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}
+                      {chosen && !salesAccounts.some(a => a.code === chosen) && <option value={chosen}>{chosen} (not in Xero)</option>}
+                    </select>
+                  </div>
+                );
+              })()}
               {invoice.xero_synced_at && (
                 <div className={styles.summaryRow}>
                   <span>Xero</span>

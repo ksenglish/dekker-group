@@ -1247,7 +1247,7 @@ function IntegrationsTab() {
                 </div>
               </div>
               <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
-                Used for every line item when an invoice is pushed to Xero.
+                Used for every line item when an invoice is pushed to Xero, unless another sales account (e.g. Sales - HVAC) is chosen on the invoice itself.
               </p>
 
               <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>

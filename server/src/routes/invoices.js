@@ -98,6 +98,22 @@ router.delete('/:id/payments/:payId', requireDeleter, async (req, res) => {
 // shouldn't finalise a real invoice in the customer's accounting system
 // without a human reviewing it in Xero first). Pushing again updates that
 // draft, as long as it is still a draft in Xero.
+//
+// Which sales account the revenue goes to is chosen per invoice (Kyle,
+// 23/12/2026: Building by default, or Dekker Hire, HVAC, Landscaping), so
+// Xero can report revenue by trade. Every line of the invoice uses it.
+router.put('/:id/xero-account', async (req, res) => {
+  try {
+    const raw = req.body?.account_code;
+    const code = raw == null || String(raw).trim() === '' ? null : String(raw).trim();
+    if (code && !/^[A-Za-z0-9._-]{1,20}$/.test(code)) return res.status(400).json({ error: 'Not an account code' });
+    const { rows: [row] } = await pool.query(
+      `UPDATE invoices SET xero_account_code=$1, updated_at=NOW() WHERE id=$2 RETURNING id, xero_account_code`, [code, req.params.id]);
+    if (!row) return res.status(404).json({ error: 'Invoice not found' });
+    res.json(row);
+  } catch (err) { console.error('[invoices] set Xero account failed:', err.message); res.status(500).json({ error: 'Server error' }); }
+});
+
 router.post('/:id/push-to-xero', async (req, res) => {
   try {
     const found = await invoiceDoc.current(req.params.id);
@@ -110,6 +126,20 @@ router.post('/:id/push-to-xero', async (req, res) => {
     if (!conn?.tenantId) return res.status(400).json({ error: 'Xero is not connected' });
     if (!conn.defaultAccountCode || !conn.defaultTaxType) {
       return res.status(400).json({ error: 'Set a default Xero account code and tax rate in Settings → Integrations first' });
+    }
+
+    // The invoice's own sales account, else the default. One chosen on the
+    // invoice is checked against Xero's chart first, so an account that was
+    // archived or never added there gets a plain answer, not Xero's.
+    const accountCode = inv.xero_account_code || conn.defaultAccountCode;
+    if (inv.xero_account_code && inv.xero_account_code !== conn.defaultAccountCode) {
+      const accounts = await xero.listAccounts();
+      const acct = (accounts || []).find(a => a.code === accountCode);
+      if (!acct || String(acct.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+        return res.status(400).json({
+          error: `Sales account ${accountCode} isn't an active account in Xero. Add it to Xero's chart of accounts, or pick another on the invoice.`,
+        });
+      }
     }
 
     // Once it has been approved (or paid, or voided) in Xero, it is Xero's:
@@ -149,7 +179,7 @@ router.post('/:id/push-to-xero', async (req, res) => {
         description: item.description,
         quantity: parseFloat(item.quantity),
         unitAmount: Number(item.unit_price) / 100,
-        accountCode: conn.defaultAccountCode,
+        accountCode,
         taxType: conn.defaultTaxType,
       })),
       status: 'DRAFT',
