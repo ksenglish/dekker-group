@@ -218,6 +218,18 @@ async function update(req, res) {
        'quote_wording' in b ? cleanWording(b.quote_wording) : existing.quote_wording, id]
     );
 
+    // How many people the job needs (1 to 6; empty: the default of 2). It sets
+    // how many days the customer's installation booking takes
+    // (services/quoteAcceptance.js).
+    if ('crew_size' in b) {
+      const n = b.crew_size === '' || b.crew_size == null ? null : Number(b.crew_size);
+      if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 6)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'People on the job is 1 to 6.' });
+      }
+      await client.query('UPDATE job_proposals SET crew_size=$1 WHERE id=$2', [n, id]);
+    }
+
     if (Array.isArray(b.products)) {
       await client.query('DELETE FROM job_proposal_products WHERE proposal_id=$1', [id]);
       for (const [i, p] of b.products.entries()) {

@@ -40,7 +40,7 @@ export default function BillingAutomation({ jobId }) {
             Crew to book
             <select aria-label="Crew to book" value={s.crew_size ?? ''} disabled={saving}
               onChange={e => save({ crew_size: e.target.value === '' ? null : Number(e.target.value) })}>
-              <option value="">Default ({s.crew_per_job})</option>
+              <option value="">{s.calculator_crew ? `From the calculator (${s.calculator_crew})` : `Default (${s.crew_per_job})`}</option>
               {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n} {n === 1 ? 'person' : 'people'}</option>)}
             </select>
           </label>

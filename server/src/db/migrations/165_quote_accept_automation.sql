@@ -20,6 +20,9 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS billing_automation BOOLEAN;
 -- How many of the crew to book on this job; NULL: the default (2). Kyle,
 -- 24/12/2026: 2 at 8 hours a day by default, up to 3 or 4 on some jobs.
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS crew_size SMALLINT;
+-- The same, chosen in the quote calculator while the job is priced (1 for a
+-- small deck). The job's own setting wins over it; NULL: the default.
+ALTER TABLE job_proposals ADD COLUMN IF NOT EXISTS crew_size SMALLINT;
 -- The final invoice drafted when the job was completed, so it's made once.
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS auto_final_invoice_id UUID REFERENCES invoices(id) ON DELETE SET NULL;
 

@@ -39,12 +39,14 @@ const toForm = p => ({
   })),
   markup: String(p.markup_pct ?? 15),
   override: p.quote_price == null ? '' : c2d(p.quote_price),
+  crew: p.crew_size == null ? '' : String(p.crew_size),
 });
 
 const toPayload = f => ({
   name: f.name,
   markup_pct: parseFloat(f.markup) || 0,
   quote_price: f.override === '' ? null : d2c(f.override),
+  crew_size: f.crew === '' ? null : Number(f.crew),
   notes: f.notes,
   products: f.products.map(x => ({
     product_id: x.product_id || null, description: x.description, product_name: x.product_name || null,
@@ -275,6 +277,31 @@ function ProposalCard({ jobId, proposal, onSaved, onDeleted, onToggleSelect, sel
             <span className={styles.propNum}>{money(t.labour_charge)}</span>
           </div>
           <button className={styles.btnSmall} onClick={() => addRow('labour')}>+ Add Line</button>
+
+          {/* How many people the job needs: with the on-site labour hours, it
+              sets how many days the customer's installation booking takes. */}
+          <div className={styles.propMarkup} style={{ marginTop: 14 }}>
+            <label className={styles.propMarkupPct}>
+              <span>People on the job</span>
+              <select aria-label="People on the job" value={f.crew} onChange={e => set('crew', e.target.value)}>
+                <option value="">Default (2)</option>
+                {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+            {(() => {
+              const hours = f.labour
+                .filter(l => /labou?r|builder|installer|carpenter|apprentice/i.test(l.label || '')
+                  && !/travel|deliver|sub.?contract|admin|sales|waste|safety|operator/i.test(l.label || ''))
+                .reduce((s, l) => s + (parseFloat(l.quantity) || 0), 0);
+              const people = Number(f.crew) || 2;
+              return hours > 0 ? (
+                <span className={styles.propHint} style={{ marginTop: 0 }}>
+                  {hours} on-site hours with {people} {people === 1 ? 'person' : 'people'} at 8 hours a day:
+                  <strong> {Math.ceil(hours / (people * 8))} day{Math.ceil(hours / (people * 8)) === 1 ? '' : 's'}</strong> to book
+                </span>
+              ) : null;
+            })()}
+          </div>
 
           {/* ── What it all adds up to ── */}
           <div className={styles.propSectionTitle} style={{ marginTop: 22 }}>Quote</div>

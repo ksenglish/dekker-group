@@ -26,7 +26,8 @@
 // The labour: the on-site labour hours in the calculator (the job's
 // proposal), as labour is usually built into the quote's prices; else the
 // quote's lines charged by the hour. None: one full day. The crew is 2 at 8
-// hours a day unless the job says otherwise. The first date offered is the
+// hours a day unless the calculator (People on the job) or the job says
+// otherwise. The first date offered is the
 // lead time (5 working days) after today.
 //
 // Each step happens once, and a failure is logged and never stops the quote
@@ -116,7 +117,11 @@ async function jobSetting(jobId) {
   if (!job) return null;
   const s = await getSettings();
   const type = job.type ? await findJobType(job.type) : null;
+  const { rows: [calc] } = await pool.query(
+    `SELECT crew_size FROM job_proposals WHERE job_id = $1 AND crew_size IS NOT NULL
+      ORDER BY updated_at DESC LIMIT 1`, [jobId]);
   return {
+    calculator_crew: calc?.crew_size ?? null,
     setting: job.billing_automation, default_on: s.default_on, on: isOn(job, s),
     job_type: job.type || null, deposit_percent: type?.deposit_percent ?? null,
     booking_enabled: s.booking_enabled,
@@ -221,7 +226,14 @@ async function loadQuote(where, value, db = pool) {
             to_char(q.booked_date, 'YYYY-MM-DD') AS booked_date, q.theme_id,
             q.notes AS quote_notes,
             c.name AS customer_name, c.email AS customer_email,
-            j.type AS job_type, j.job_number, j.status AS job_status, j.billing_automation, j.crew_size
+            j.type AS job_type, j.job_number, j.status AS job_status, j.billing_automation,
+            -- How many to book: the job's own setting, else the calculator's
+            -- (the proposal the quote came from, else the job's), else the default.
+            COALESCE(j.crew_size,
+              (SELECT p.crew_size FROM job_proposals p WHERE p.quoted_on = q.id AND p.crew_size IS NOT NULL
+                ORDER BY p.updated_at DESC LIMIT 1),
+              (SELECT p.crew_size FROM job_proposals p WHERE p.job_id = q.job_id AND p.crew_size IS NOT NULL
+                ORDER BY p.updated_at DESC LIMIT 1)) AS crew_size
        FROM quotes q
        LEFT JOIN customers c ON c.id = q.customer_id
        LEFT JOIN jobs j ON j.id = q.job_id
