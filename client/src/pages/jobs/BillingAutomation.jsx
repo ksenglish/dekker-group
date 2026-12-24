@@ -15,9 +15,9 @@ export default function BillingAutomation({ jobId }) {
       .catch(() => setError('Could not load this job’s deposit setting.'));
   }, [jobId]);
 
-  async function change(value) {
+  async function save(body) {
     setSaving(true); setError('');
-    try { setS((await api.put(`/settings/quote-acceptance/job/${jobId}`, { setting: value })).data); }
+    try { setS((await api.put(`/settings/quote-acceptance/job/${jobId}`, body)).data); }
     catch (err) { setError(err.response?.data?.error || 'Could not save.'); }
     finally { setSaving(false); }
   }
@@ -29,12 +29,22 @@ export default function BillingAutomation({ jobId }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <strong style={{ fontSize: 14 }}>Deposit &amp; final invoice automation</strong>
         <select aria-label="Deposit and final invoice automation" value={current} disabled={!s || saving}
-          onChange={e => change(e.target.value === 'on' ? true : e.target.value === 'off' ? false : null)}>
+          onChange={e => save({ setting: e.target.value === 'on' ? true : e.target.value === 'off' ? false : null })}>
           <option value="default">Default ({s?.default_on ? 'on' : 'off'})</option>
           <option value="on">On for this job</option>
           <option value="off">Off for this job</option>
         </select>
         {s && <span style={{ fontSize: 13, color: s.on ? '#166534' : '#64748b' }}>{s.on ? 'On' : 'Off'}</span>}
+        {s?.on && s.booking_enabled && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+            Crew to book
+            <select aria-label="Crew to book" value={s.crew_size ?? ''} disabled={saving}
+              onChange={e => save({ crew_size: e.target.value === '' ? null : Number(e.target.value) })}>
+              <option value="">Default ({s.crew_per_job})</option>
+              {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n} {n === 1 ? 'person' : 'people'}</option>)}
+            </select>
+          </label>
+        )}
       </div>
       {s?.on && (
         <p style={{ fontSize: 13, color: '#64748b', margin: '8px 0 0', lineHeight: 1.5 }}>

@@ -76,14 +76,14 @@ export default function QuoteAcceptanceCard() {
         </label>
         <p style={hint}>
           They&rsquo;re offered the working days, after the lead time, when enough of the crew for that kind
-          of job are free for the labour hours on the quote. Their pick books the crew into the diary.
-          Who does which kind of job is set on each person in <strong>Users</strong> (&ldquo;Installs&rdquo;).
-          Weekends and the business closures are never offered. A quote with no hourly labour lines is
-          booked as one full day. Set the lead time first.
+          of job are free. How long the job takes comes from the on-site labour hours in the job&rsquo;s calculator
+          (its proposal), or failing that the quote&rsquo;s hourly lines; with neither, it&rsquo;s booked as one day.
+          Their pick books the crew into the diary. Who does which kind of job is set on each person in
+          <strong> Users</strong> (&ldquo;Installs&rdquo;). Weekends and the business closures are never offered.
         </p>
-        {field('lead_days', 'Lead time (first date offered)', 'days after they accept')}
+        {field('lead_days', 'Lead time (first date offered)', 'working days after they accept')}
         {field('window_days', 'Offer dates over', 'days after that')}
-        {field('crew_per_job', 'Crew per job (most)', 'people')}
+        {field('crew_per_job', 'Crew per job (default)', 'people; change it on a job for 3 or 4')}
         {field('hours_per_day', 'Working day', 'hours')}
 
         {saved && <div style={{ marginTop: 12, color: '#166534', fontSize: 13 }}>{saved}</div>}

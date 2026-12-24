@@ -9,7 +9,7 @@
 //   2. Deposit invoice emailed → the email carries a link for the customer to
 //      pick their installation date (if the booking link is switched on): the
 //      working days, after the lead time, when enough of the crew who do that
-//      kind of job are free for the quote's labour hours. Choosing one books
+//      kind of job are free for the job's labour hours. Choosing one books
 //      the crew into the diary.
 //   3. Job marked complete → a DRAFT final invoice from all the job's lines
 //      (variations included). If the deposit has been paid (asked of Xero,
@@ -20,12 +20,14 @@
 //      deposit is voided in Xero. Never before.
 //
 // The crew: everyone active tagged in Users with the job's type (users.trades).
-// Free: nothing in the diary for them that day. Weekends and the business
-// closures in Settings are never offered.
+// Free: nothing in the diary for them that day. Weekends, NZ public holidays
+// and the business closures in Settings are never offered.
 //
-// The labour: the quote's lines charged by the hour (the product's unit is
-// hours, or it's in a Labour category), summed. A quote with none is taken
-// as one full day for the crew.
+// The labour: the on-site labour hours in the calculator (the job's
+// proposal), as labour is usually built into the quote's prices; else the
+// quote's lines charged by the hour. None: one full day. The crew is 2 at 8
+// hours a day unless the job says otherwise. The first date offered is the
+// lead time (5 working days) after today.
 //
 // Each step happens once, and a failure is logged and never stops the quote
 // being accepted or the job being completed.
@@ -38,11 +40,11 @@ const { findJobType } = require('./jobTypes');
 const SETTING_KEY = 'quote_acceptance';
 const DEFAULTS = {
   default_on: false,       // for jobs whose own switch isn't set
-  deposit_due_days: 7,
+  deposit_due_days: 3,     // Kyle, 24/12/2026: deposits due within 3 days
   booking_enabled: false,
-  lead_days: null,         // Kyle to say; required before switching on
+  lead_days: 5,            // working days before the first date offered (Kyle, 24/12/2026)
   window_days: 42,         // how far past the lead time dates are offered
-  crew_per_job: 2,         // most of the crew booked onto one job at once
+  crew_per_job: 2,         // crew booked onto a job, unless the job says otherwise (up to 3 or 4)
   hours_per_day: 8,
 };
 const FINAL_DUE_DAYS = 7;
@@ -80,7 +82,7 @@ async function saveSettings(change = {}) {
   const next = { ...(await getSettings()) };
   const checks = {
     deposit_due_days: [intIn(change.deposit_due_days, 0, 90), 'The deposit is due in 0 to 90 days.'],
-    lead_days: [intIn(change.lead_days, 0, 180), 'The lead time is 0 to 180 days.'],
+    lead_days: [intIn(change.lead_days, 0, 120), 'The lead time is 0 to 120 working days.'],
     window_days: [intIn(change.window_days, 7, 365), 'Dates are offered over 7 to 365 days.'],
     crew_per_job: [intIn(change.crew_per_job, 1, 20), 'The crew per job is 1 to 20 people.'],
     hours_per_day: [numIn(change.hours_per_day, 0, 24), 'A working day is up to 24 hours.'],
@@ -110,7 +112,7 @@ const isOn = (job, s) => (job?.billing_automation ?? s.default_on) === true;
 // The job's switch: { setting: true | false | null, default_on, on }.
 async function jobSetting(jobId) {
   const { rows: [job] } = await pool.query(
-    `SELECT j.id, j.type, j.billing_automation FROM jobs j WHERE j.id = $1`, [jobId]);
+    `SELECT j.id, j.type, j.billing_automation, j.crew_size FROM jobs j WHERE j.id = $1`, [jobId]);
   if (!job) return null;
   const s = await getSettings();
   const type = job.type ? await findJobType(job.type) : null;
@@ -118,13 +120,28 @@ async function jobSetting(jobId) {
     setting: job.billing_automation, default_on: s.default_on, on: isOn(job, s),
     job_type: job.type || null, deposit_percent: type?.deposit_percent ?? null,
     booking_enabled: s.booking_enabled,
+    crew_size: job.crew_size, crew_per_job: s.crew_per_job,
   };
 }
 
-async function setJobSetting(jobId, value) {
-  if (value !== true && value !== false && value !== null) throw new SettingsError('On, off, or follow the default.');
+// change: { setting: true | false | null, crew_size: 1-6 | null }; what isn't
+// given is kept. crew_size: how many to book on this job (empty: the default).
+async function setJobSetting(jobId, change = {}) {
+  const sets = [], vals = [];
+  if ('setting' in change) {
+    const v = change.setting;
+    if (v !== true && v !== false && v !== null) throw new SettingsError('On, off, or follow the default.');
+    vals.push(v); sets.push(`billing_automation = $${vals.length}`);
+  }
+  if ('crew_size' in change) {
+    const v = intIn(change.crew_size, 1, 6);
+    if (v === undefined) throw new SettingsError('The crew for a job is 1 to 6 people.');
+    vals.push(v); sets.push(`crew_size = $${vals.length}`);
+  }
+  if (!sets.length) return jobSetting(jobId);
+  vals.push(jobId);
   const { rowCount } = await pool.query(
-    'UPDATE jobs SET billing_automation = $1, updated_at = NOW() WHERE id = $2', [value, jobId]);
+    `UPDATE jobs SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${vals.length}`, vals);
   return rowCount ? jobSetting(jobId) : null;
 }
 
@@ -142,8 +159,55 @@ async function closures(db = pool) {
   const { rows } = await db.query(`SELECT value FROM settings WHERE key = 'business_closures'`);
   return (Array.isArray(rows[0]?.value) ? rows[0].value : []).filter(c => c?.from && c?.to);
 }
+// New Zealand's national public holidays, Mondayised as the law has it. Not
+// the regional anniversary days, which differ by region: add yours as a
+// business closure in Settings.
+const ymdOf = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const nthMonday = (y, m, n) => {
+  let d = ymdOf(y, m, 1);
+  while (weekday(d) !== 1) d = addDays(d, 1);
+  return addDays(d, 7 * (n - 1));
+};
+function easterSunday(y) { // the Gregorian computus
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return ymdOf(y, month, day);
+}
+// Matariki is set by law, year by year (Te Kāhui o Matariki Public Holiday Act 2022).
+const MATARIKI = { 2025: '2025-06-20', 2026: '2026-07-10', 2027: '2027-06-25', 2028: '2028-07-14', 2029: '2029-07-06', 2030: '2030-06-21' };
+const holidayCache = new Map();
+function nzHolidays(y) {
+  if (holidayCache.has(y)) return holidayCache.get(y);
+  const out = new Set();
+  const isWeekend = d => weekday(d) === 0 || weekday(d) === 6;
+  // A holiday on a weekend moves to the next weekday that isn't one already.
+  const mondayise = days => {
+    for (const d of days) if (!isWeekend(d)) out.add(d);
+    let next = days[days.length - 1];
+    for (const d of days) {
+      if (!isWeekend(d)) continue;
+      do { next = addDays(next, 1); } while (isWeekend(next) || out.has(next));
+      out.add(next);
+    }
+  };
+  mondayise([ymdOf(y, 1, 1), ymdOf(y, 1, 2)]);
+  mondayise([ymdOf(y, 2, 6)]);
+  const easter = easterSunday(y);
+  out.add(addDays(easter, -2)).add(addDays(easter, 1));
+  mondayise([ymdOf(y, 4, 25)]);
+  out.add(nthMonday(y, 6, 1));
+  if (MATARIKI[y]) out.add(MATARIKI[y]);
+  out.add(nthMonday(y, 10, 4));
+  mondayise([ymdOf(y, 12, 25), ymdOf(y, 12, 26)]);
+  holidayCache.set(y, out);
+  return out;
+}
+const isPublicHoliday = ymd => nzHolidays(Number(ymd.slice(0, 4))).has(ymd);
+
 const isWorkingDay = (ymd, shut) => weekday(ymd) !== 0 && weekday(ymd) !== 6
-  && !shut.some(c => ymd >= c.from && ymd <= c.to);
+  && !isPublicHoliday(ymd) && !shut.some(c => ymd >= c.from && ymd <= c.to);
 
 const niceDate = ymd => new Date(`${ymd}T00:00:00Z`).toLocaleDateString('en-NZ',
   { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -157,7 +221,7 @@ async function loadQuote(where, value, db = pool) {
             to_char(q.booked_date, 'YYYY-MM-DD') AS booked_date, q.theme_id,
             q.notes AS quote_notes,
             c.name AS customer_name, c.email AS customer_email,
-            j.type AS job_type, j.job_number, j.status AS job_status, j.billing_automation
+            j.type AS job_type, j.job_number, j.status AS job_status, j.billing_automation, j.crew_size
        FROM quotes q
        LEFT JOIN customers c ON c.id = q.customer_id
        LEFT JOIN jobs j ON j.id = q.job_id
@@ -166,9 +230,28 @@ async function loadQuote(where, value, db = pool) {
 }
 const quoteNo = q => (q.quote_number ? `QT-${String(q.quote_number).padStart(4, '0')}` : `Q-${String(q.id).slice(0, 8).toUpperCase()}`);
 
-// Hours of labour on the quote: lines charged by the hour.
+// Hours of labour for the job. Labour is usually built into the quote's
+// prices, so it's taken from the calculator (the job's proposal, which keeps
+// labour hours separate: Kyle, 24/12/2026): the hours on its on-site labour
+// rows (Builder Labour, Labourer...), not travel, delivery, subcontractors,
+// admin and the like. The proposals the quote was made from, else the job's.
+// Failing that, the quote's lines charged by the hour. 0: none known.
+const ONSITE = /labou?r|builder|installer|carpenter|apprentice/i;
+const NOT_ONSITE = /travel|deliver|sub.?contract|admin|sales|waste|safety|operator/i;
 const HOURS_UNIT = /^\s*(h|hr|hrs|hour|hours|man\s*hours?)\s*$/i;
 async function labourHours(quoteId, db = pool) {
+  const calc = async (where, id) => {
+    const { rows } = await db.query(
+      `SELECT l.label, l.quantity FROM job_proposal_labour l JOIN job_proposals p ON p.id = l.proposal_id
+        WHERE ${where} = $1`, [id]);
+    return rows.filter(r => ONSITE.test(r.label || '') && !NOT_ONSITE.test(r.label || ''))
+      .reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
+  };
+  const fromQuote = await calc('p.quoted_on', quoteId);
+  if (fromQuote > 0) return fromQuote;
+  const { rows: [q] } = await db.query('SELECT job_id FROM quotes WHERE id = $1', [quoteId]);
+  const fromJob = q?.job_id ? await calc('p.job_id', q.job_id) : 0;
+  if (fromJob > 0) return fromJob;
   const { rows } = await db.query(
     `SELECT li.quantity, p.unit, p.category
        FROM line_items li LEFT JOIN products p ON p.id = li.product_id
@@ -187,8 +270,9 @@ async function crewFor(jobType, db = pool) {
 }
 
 // What the job needs: how many of the crew, for how many working days.
-function sizeJob(hours, crewSize, s) {
-  const team = Math.max(1, Math.min(s.crew_per_job, crewSize));
+// jobCrew: the job's own crew size, else the default (crew_per_job).
+function sizeJob(hours, crewSize, s, jobCrew = null) {
+  const team = Math.max(1, Math.min(jobCrew || s.crew_per_job, crewSize));
   const need = hours > 0 ? hours : team * s.hours_per_day;
   const days = Math.min(MAX_JOB_DAYS, Math.max(1, Math.ceil(need / (team * s.hours_per_day))));
   return { team, days, hours: need, fromQuote: hours > 0 };
@@ -222,10 +306,16 @@ function runOf(start, days, shut) {
 async function availability(q, s, db = pool) {
   const crew = await crewFor(q.job_type, db);
   if (!crew.length) return { dates: [], crew, why: `Nobody is tagged in Users as doing ${q.job_type || 'this kind of'} work.` };
-  const size = sizeJob(await labourHours(q.id, db), crew.length, s);
-  const first = addDays(todayNz(), s.lead_days ?? 0);
-  const last = addDays(first, s.window_days);
+  const size = sizeJob(await labourHours(q.id, db), crew.length, s, q.crew_size);
   const shut = await closures(db);
+  // The lead time is in working days: from today, the first date offered is
+  // that many working days on (5 working days: a week).
+  let first = todayNz();
+  for (let n = 0, guard = 0; n < (s.lead_days ?? 0) && guard < 400; guard++) {
+    first = addDays(first, 1);
+    if (isWorkingDay(first, shut)) n++;
+  }
+  const last = addDays(first, s.window_days);
   const busy = await busyByDay(crew.map(c => c.id), first, addDays(last, MAX_JOB_DAYS * 3), db);
   const freeOn = day => crew.filter(c => !busy.get(day)?.has(c.id));
   const dates = [];
@@ -304,7 +394,7 @@ async function onAccepted(quoteId) {
 // ── 2. The deposit invoice emailed: the booking link goes with it ────────────
 
 function bookingHtml(url, s) {
-  return `<p><strong>Pick your installation date:</strong> choose the start date that suits you from the days our team is free${s.lead_days ? ` (from ${s.lead_days} days out, so your materials have time to arrive)` : ''}.</p>
+  return `<p><strong>Pick your installation date:</strong> choose the start date that suits you from the days our team is free${s.lead_days ? ` (from ${s.lead_days} working days out, so your materials have time to arrive)` : ''}.</p>
 <p><a href="${esc(url)}">Choose your installation date</a></p>`;
 }
 
@@ -527,5 +617,5 @@ async function book(token, date) {
 module.exports = {
   getSettings, saveSettings, jobSetting, setJobSetting,
   onAccepted, bookingForEmail, bookingSent, onJobComplete, onFinalApproved,
-  publicView, book, labourHours, sizeJob, SettingsError, BookingError, DEFAULTS,
+  publicView, book, labourHours, sizeJob, isPublicHoliday, SettingsError, BookingError, DEFAULTS,
 };
