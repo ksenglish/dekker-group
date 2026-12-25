@@ -27,6 +27,7 @@ router.put('/:id', c.update);
 router.post('/:id/paid', c.markPaid);
 router.get('/:id/pdf', c.downloadPdf);
 router.post('/:id/email', c.sendEmail);
+router.delete('/:id', requireDeleter, c.remove);
 
 // Payments
 const pool = require('../db/pool');
@@ -155,7 +156,10 @@ router.post('/:id/push-to-xero', async (req, res) => {
     if (inv.xero_invoice_id) {
       const existing = await xero.getInvoice(inv.xero_invoice_id).catch(() => null);
       const status = String(existing?.status || '').toUpperCase();
-      if (existing && !['DRAFT', 'SUBMITTED'].includes(status)) {
+      // Deleted in Xero (say, deleted here and then put back from the recycle
+      // bin): pushed again, it goes as a new draft.
+      if (status === 'DELETED') inv.xero_invoice_id = null;
+      else if (existing && !['DRAFT', 'SUBMITTED'].includes(status)) {
         return res.status(409).json({
           error: `This invoice is ${status.toLowerCase()} in Xero, so it can't be changed from here. Make any changes in Xero.`,
         });

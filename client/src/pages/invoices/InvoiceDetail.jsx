@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import api from '../../lib/api';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
@@ -12,6 +12,8 @@ const STATUS_COLOURS = { draft:'#6b7280', sent:'#0891b2', paid:'#16a34a', overdu
 export default function InvoiceDetail() {
   const canDeleteItems = useMayDelete();
   const { id } = useParams();
+  const navigate = useNavigate();
+  const [deleting, setDeleting] = useState(false);
   const [invoice, setInvoice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -82,6 +84,20 @@ export default function InvoiceDetail() {
       flash('success', status === 'paid' ? 'Invoice marked as paid — job marked complete!' : `Status updated to ${status}`);
     } catch { flash('error', 'Failed to update'); }
     finally { setSaving(false); }
+  }
+
+  // Drafts only; one pushed to Xero is deleted there too, first.
+  async function handleDelete() {
+    const inXero = !!invoice.xero_invoice_id;
+    if (!window.confirm(`Delete this draft invoice?${inXero ? '\n\nIts draft in Xero will be deleted too.' : ''}\n\nA super admin can put it back from Reports › Recycle bin.`)) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/invoices/${id}`);
+      navigate('/invoices');
+    } catch (err) {
+      flash('error', err.response?.data?.error || 'Could not delete this invoice');
+      setDeleting(false);
+    }
   }
 
   async function handleMarkPaid() {
@@ -161,6 +177,11 @@ export default function InvoiceDetail() {
           </button>
           {invoice.status !== 'paid' && (
             <button className={styles.btnPrimary} onClick={handleMarkPaid} disabled={saving}>✓ Mark as Paid</button>
+          )}
+          {invoice.status === 'draft' && canDeleteItems && (
+            <button className={styles.btnDanger} onClick={handleDelete} disabled={deleting}>
+              {deleting ? 'Deleting…' : '🗑 Delete Draft'}
+            </button>
           )}
         </div>
       </div>
