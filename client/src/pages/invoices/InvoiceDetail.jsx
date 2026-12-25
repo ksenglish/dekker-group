@@ -156,6 +156,8 @@ export default function InvoiceDetail() {
         </div>
         <div className={styles.headerActions}>
           <button className={styles.btnSecondary} onClick={handleDownload}>⬇ Download PDF</button>
+          {/* What the customer will get, the email and the online copy, before it goes. */}
+          <Link className={styles.btnSecondary} to={`/invoices/${id}/preview`}>👁 Preview</Link>
           {/* The customer's online copy. A draft hasn't gone out, so it has none yet. */}
           {invoice.public_token && invoice.status !== 'draft' && (
             <>

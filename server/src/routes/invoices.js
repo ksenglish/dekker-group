@@ -26,6 +26,21 @@ router.get('/:id', c.get);
 router.put('/:id', c.update);
 router.post('/:id/paid', c.markPaid);
 router.get('/:id/pdf', c.downloadPdf);
+// What the customer will see, before it's sent (Kyle, 26/12/2026): the online
+// copy and the email, a draft's included. Nothing is sent or changed.
+router.get('/:id/preview', async (req, res) => {
+  try {
+    const found = await invoiceDoc.current(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Invoice not found' });
+    const theme = await require('../utils/documentThemes').getThemeById(found.inv.theme_id);
+    const online = require('../controllers/publicInvoiceController').view(found.inv, found.items, theme);
+    const mail = await require('../services/invoiceEmail').composeEmail(found.inv, theme);
+    res.json({ online, email: { to: mail.to || null, subject: mail.subject, html: mail.html, booking_link: !!mail.booking } });
+  } catch (err) {
+    console.error('[invoices] preview failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
 router.post('/:id/email', c.sendEmail);
 router.delete('/:id', requireDeleter, c.remove);
 
