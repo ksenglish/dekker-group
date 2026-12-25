@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -6,6 +6,7 @@ import { isAdmin, mayDelete } from '../../lib/permissions';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import LinePlacement from '../../components/costs/LinePlacement';
 import XeroBillButton from '../../components/costs/XeroBillButton';
+import DocPreview from '../../components/costs/DocPreview';
 import styles from './Costs.module.css';
 
 const fmtMoney = cents => (Number(cents || 0) / 100).toLocaleString('en-NZ', {
@@ -92,6 +93,7 @@ export default function CostsPage() {
 function Unaccounted({ short, onChanged }) {
   const [open, setOpen] = useState(false);
   const [placing, setPlacing] = useState(null);
+  const [viewing, setViewing] = useState(null);
 
   if (!short) return null;
   const lines = short.direct.lines + short.operating.lines;
@@ -134,7 +136,9 @@ function Unaccounted({ short, onChanged }) {
                   <span className={styles.shortChip}>
                     {d.lines_placed} of {d.lines_total} placed
                   </span>
-                  <button className={styles.smallBtn} onClick={() => openDocument(d.id)}>PDF</button>
+                  <button className={styles.smallBtn} onClick={() => setViewing(viewing === d.id ? null : d.id)}>
+                    {viewing === d.id ? 'Hide PDF' : 'PDF'}
+                  </button>
                   {d.job_id ? (
                     <Link className={styles.smallBtn} to={`/jobs/${d.job_id}`}>Open job</Link>
                   ) : (
@@ -147,6 +151,7 @@ function Unaccounted({ short, onChanged }) {
                   )}
                 </div>
               </div>
+              {viewing === d.id && <DocPreview id={d.id} />}
               {placing === d.id && (
                 <LinePlacement scanId={d.id} onChanged={onChanged} />
               )}
@@ -166,6 +171,7 @@ function DirectCosts({ refreshKey }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [onlyShort, setOnlyShort] = useState(false);
+  const [viewing, setViewing] = useState(null);
 
   useEffect(() => {
     api.get('/costs/direct')
@@ -238,7 +244,8 @@ function DirectCosts({ refreshKey }) {
               </thead>
               <tbody>
                 {visible.map(r => (
-                  <tr key={r.id}>
+                  <Fragment key={r.id}>
+                  <tr>
                     <td className={styles.muted}>{fmtDate(r.created_at)}</td>
                     <td>
                       <div>{r.supplier || 'Unknown supplier'}</div>
@@ -261,13 +268,22 @@ function DirectCosts({ refreshKey }) {
                       <a
                         className={styles.viewLink}
                         href={`/api/costs/documents/${r.id}`}
-                        onClick={e => { e.preventDefault(); openDocument(r.id); }}
+                        onClick={e => { e.preventDefault(); setViewing(viewing === r.id ? null : r.id); }}
+                        aria-expanded={viewing === r.id}
                       >
-                        PDF
+                        {viewing === r.id ? 'Hide PDF' : 'PDF'}
                       </a>
                       {xeroOn && <div style={{ marginTop: 6 }}><XeroBillButton doc={r} className={styles.smallBtn} /></div>}
                     </td>
                   </tr>
+                  {viewing === r.id && (
+                    <tr>
+                      <td colSpan={6} style={{ paddingTop: 0 }}>
+                        <DocPreview id={r.id} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -276,20 +292,6 @@ function DirectCosts({ refreshKey }) {
       )}
     </>
   );
-}
-
-// The document endpoint needs the auth header, so it can't be a plain link —
-// same reason the job Costs tab fetches its documents as blobs.
-async function openDocument(id) {
-  try {
-    const res = await api.get(`/costs/documents/${id}`, { responseType: 'blob' });
-    const url = URL.createObjectURL(res.data);
-    window.open(url, '_blank');
-    // Revoked on a delay: revoking immediately can beat the new tab to it.
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  } catch {
-    alert('Could not open that document');
-  }
 }
 
 // Folders come back flat with a parent_id; nesting them here keeps the query
@@ -575,6 +577,7 @@ function FolderContents({ folderId, allFolders = [], refreshKey = 0, onChanged, 
   const [movingId, setMovingId] = useState(null);
   // And which is showing where its lines went.
   const [placingId, setPlacingId] = useState(null);
+  const [viewingId, setViewingId] = useState(null);
   useEffect(() => { if (openPlacementFor) setPlacingId(openPlacementFor); }, [openPlacementFor]);
 
   const load = useCallback(() => {
@@ -638,7 +641,9 @@ function FolderContents({ folderId, allFolders = [], refreshKey = 0, onChanged, 
               )}
             </div>
             <div className={styles.docActions}>
-              <button className={styles.smallBtn} onClick={() => openDocument(d.id)}>PDF</button>
+              <button className={styles.smallBtn} onClick={() => setViewingId(viewingId === d.id ? null : d.id)} aria-expanded={viewingId === d.id}>
+                {viewingId === d.id ? 'Hide PDF' : 'PDF'}
+              </button>
               {xeroOn && <XeroBillButton doc={d} className={styles.smallBtn} />}
               {d.lines_total > 0 && (
                 <button
@@ -674,6 +679,11 @@ function FolderContents({ folderId, allFolders = [], refreshKey = 0, onChanged, 
               {mayDelete(user) && <button className={styles.smallBtnDanger} onClick={() => remove(d)}>Delete</button>}
             </div>
           </div>
+          {viewingId === d.id && (
+            <div className={styles.docPlacement}>
+              <DocPreview id={d.id} />
+            </div>
+          )}
           {placingId === d.id && (
             <div className={styles.docPlacement}>
               <LinePlacement
