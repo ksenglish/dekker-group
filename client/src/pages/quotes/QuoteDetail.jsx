@@ -211,6 +211,10 @@ export default function QuoteDetail() {
   // Once a quote is approved it may be in front of the customer, so the editor
   // is read-only until someone deliberately resets it to draft.
   const isLocked = ['approved', 'sent', 'accepted'].includes(quote?.status);
+  // Claudia drafts, a person signs off: until an admin approves her draft it
+  // can't be emailed or accepted (the server holds the same line).
+  const claudiaHold = !!quote?.claudia_request_id && quote?.status === 'draft';
+  const mayApprove = !quote?.claudia_request_id || user?.role === 'admin';
 
   // The theme as currently chosen on screen, which is not necessarily the one
   // saved on the quote — switching the dropdown should show the terms that
@@ -586,14 +590,15 @@ export default function QuoteDetail() {
               👁 Preview
             </button>
           )}
-          {quote.public_token && (
+          {quote.public_token && !claudiaHold && (
             <button className={styles.btnSecondary} onClick={() => {
               const url = `${window.location.origin}/q/${quote.public_token}`;
               navigator.clipboard.writeText(url).then(() => flash('success', 'Acceptance link copied to clipboard'));
             }}>🔗 Copy Link</button>
           )}
           {quote.customer_email && (
-            <button className={styles.btnSecondary} onClick={() => setShowEmailModal(true)}>
+            <button className={styles.btnSecondary} onClick={() => setShowEmailModal(true)} disabled={claudiaHold}
+              title={claudiaHold ? 'Claudia drafted this quote: an admin approves it before it can be sent' : undefined}>
               ✉ Email to Customer
             </button>
           )}
@@ -609,6 +614,13 @@ export default function QuoteDetail() {
           )}
         </div>
       </div>
+
+      {claudiaHold && (
+        <div className={styles.claudiaDraft} role="note">
+          <strong>Drafted by Claudia.</strong> Check the lines and wording.{' '}
+          {mayApprove ? 'Approve it when it’s right, and it can then be sent.' : 'An admin approves it before it can be sent.'}
+        </div>
+      )}
 
       {reaccepting && (
         <ReacceptModal
@@ -936,7 +948,7 @@ export default function QuoteDetail() {
                 {savingDetails ? 'Saving…' : hasUnsavedDetails ? 'Save Changes' : 'Saved'}
               </button>
             )}
-            {quote.status === 'draft' && (
+            {quote.status === 'draft' && mayApprove && (
               <button className={styles.btnPrimary} onClick={handleApprove} disabled={saving}>
                 {saving ? 'Approving…' : '✓ Approve Quote'}
               </button>
