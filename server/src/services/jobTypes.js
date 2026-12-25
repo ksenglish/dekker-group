@@ -16,10 +16,17 @@ const accountCode = v => {
   return /^[A-Za-z0-9._-]{1,20}$/.test(s) ? s : null;
 };
 
+// A percentage above 0 up to 100, or null.
+const depositPercent = v => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 && n <= 100 ? Math.round(n * 100) / 100 : null;
+};
+
 function normaliseOne(entry) {
   if (typeof entry === 'string') {
     return { name: entry, theme_id: null, pre_install_form_ids: [], post_install_form_ids: [],
-      xero_sales_account_code: null, xero_expense_account_code: null };
+      xero_sales_account_code: null, xero_expense_account_code: null, deposit_percent: null };
   }
   return {
     name: String(entry?.name || '').trim(),
@@ -32,6 +39,9 @@ function normaliseOne(entry) {
     // doesn't yet.
     xero_sales_account_code: accountCode(entry?.xero_sales_account_code),
     xero_expense_account_code: accountCode(entry?.xero_expense_account_code),
+    // The deposit invoiced when one of its quotes is accepted, as a
+    // percentage of the quote (Kyle, 23/12/2026). None: no deposit drafted.
+    deposit_percent: depositPercent(entry?.deposit_percent),
   };
 }
 

@@ -11,6 +11,22 @@ router.get('/public/:token/pixel.gif', c.trackOpen);
 router.get('/public/:token/drawings/:attachmentId', c.publicDrawing);
 router.get('/public/:token/brochures/:productId', c.publicBrochure);
 
+// The customer's installation booking page (services/quoteAcceptance.js).
+// Its own token, sent once the quote is accepted.
+const acceptance = require('../services/quoteAcceptance');
+router.get('/booking/:token', async (req, res) => {
+  try { res.json(await acceptance.publicView(req.params.token)); } catch (err) {
+    if (err instanceof acceptance.BookingError) return res.status(err.status).json({ error: err.message });
+    console.error('[booking] view failed:', err.message); res.status(500).json({ error: 'Server error' });
+  }
+});
+router.post('/booking/:token', async (req, res) => {
+  try { res.json(await acceptance.book(req.params.token, req.body?.date)); } catch (err) {
+    if (err instanceof acceptance.BookingError) return res.status(err.status).json({ error: err.message });
+    console.error('[booking] book failed:', err.message); res.status(500).json({ error: 'Server error' });
+  }
+});
+
 router.use(authenticate);
 router.use(requireRole('admin', 'office'));
 

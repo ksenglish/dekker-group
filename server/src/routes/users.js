@@ -110,7 +110,7 @@ router.get('/', authenticate, async (req, res) => {
     // of the query rather than fetched and stripped.
     const adminOnly = req.user.role === 'admin' ? ', cost_rate, pay_rate::float AS pay_rate, permissions' : '';
     const { rows } = await pool.query(
-      `SELECT id, name, email, role, is_super_admin, diaries, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, is_active, created_at${adminOnly} FROM users ORDER BY name`
+      `SELECT id, name, email, role, is_super_admin, diaries, trades, default_billing_rate_id, billing_rate_ids, licence_number, mobile, mobile_nav, address, gst_number, gst_registered, is_active, created_at${adminOnly} FROM users ORDER BY name`
     );
     res.json(rows);
   } catch {
@@ -144,6 +144,26 @@ router.put('/on-cost', authenticate, requireRole('admin'), async (req, res) => {
   }
 });
 
+// The kinds of job somebody installs: job type names (migration 165). The
+// crew offered to a customer picking an installation date is everyone tagged
+// with the job's type (services/quoteAcceptance.js). Kept apart from the big
+// saves below, and left alone when a request doesn't mention it.
+function tradesFrom(v) {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > 30) return null;
+  const out = [...new Set(v.map(t => String(t || '').trim()).filter(Boolean))];
+  return out.every(t => t.length <= 100) ? out : null;
+}
+async function withTrades(row, trades) {
+  if (!row) return row;
+  if (trades === undefined) {
+    const { rows: [t] } = await pool.query('SELECT trades FROM users WHERE id=$1', [row.id]);
+    return { ...row, trades: t?.trades || [] };
+  }
+  await pool.query('UPDATE users SET trades=$1 WHERE id=$2', [trades, row.id]);
+  return { ...row, trades };
+}
+
 // Create user (admin only)
 router.post('/', authenticate, requireRole('admin'), async (req, res) => {
   const { name, email, password, role, diaries, default_billing_rate_id, billing_rate_ids,
@@ -160,6 +180,8 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
   if (diaries !== undefined && !validDiaries(diaries)) {
     return res.status(400).json({ error: 'Invalid diaries' });
   }
+  const trades = tradesFrom(req.body.trades);
+  if (trades === null) return res.status(400).json({ error: 'Invalid trades' });
   if (is_super_admin && !isSuperAdmin(req.user)) {
     return res.status(403).json({ error: 'Only a super admin can make somebody a super admin' });
   }
@@ -174,7 +196,7 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
        mobileNav(mobile_nav), address || null, gst_number || null, !!gst_registered, costRateOrNull(cost_rate),
        permissionsFor(role, permissions, null), !!is_super_admin]
     );
-    res.status(201).json(await settlePay(rows[0], payRate.value));
+    res.status(201).json(await withTrades(await settlePay(rows[0], payRate.value), trades ?? []));
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Email already in use' });
     res.status(500).json({ error: 'Server error' });
@@ -191,11 +213,13 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
   if (diaries !== undefined && !validDiaries(diaries)) {
     return res.status(400).json({ error: 'Invalid diaries' });
   }
+  const trades = tradesFrom(req.body.trades);
+  if (trades === null) return res.status(400).json({ error: 'Invalid trades' });
   // Left as it was when the request doesn't mention it.
   const payRate = req.body.pay_rate === undefined ? null : payRateFrom(req.body.pay_rate);
   if (payRate?.error) return res.status(400).json({ error: payRate.error });
   // The pay rate, kept or changed, and the cost worked out from it.
-  const withPayRate = row => settlePay(row, payRate ? payRate.value : undefined);
+  const withPayRate = async row => withTrades(await settlePay(row, payRate ? payRate.value : undefined), trades);
   try {
     // Keep existing diaries/rate/billing details when the request omits them
     const { rows: existingRows } = await pool.query(

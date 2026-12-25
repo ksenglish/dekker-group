@@ -28,6 +28,7 @@ import JobFormsTab from './JobFormsTab';
 import JobServiceReport from './JobServiceReport';
 import JobMaterials from './JobMaterials';
 import JobTools from './JobTools';
+import BillingAutomation from './BillingAutomation';
 import styles from './Jobs.module.css';
 import { overlayClose } from '../../lib/overlayClose';
 
@@ -2268,8 +2269,11 @@ export default function JobDetail() {
           {/* The role check again, because ?tab=invoices reaches this without
               going past the tab strip above. */}
           {activeTab === 'invoices' && isAdmin(user?.role) && (
-            <JobInvoicesTab jobId={id} lineItemCount={job.line_items?.length || 0}
-              canInvoice={canAct(user?.role)} />
+            <>
+              <BillingAutomation jobId={id} />
+              <JobInvoicesTab jobId={id} lineItemCount={job.line_items?.length || 0}
+                canInvoice={canAct(user?.role)} />
+            </>
           )}
 
           {activeTab === 'notes' && (

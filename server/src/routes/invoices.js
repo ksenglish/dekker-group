@@ -66,7 +66,8 @@ async function applyInvoicePayment(invoiceId, { amountCents, method, reference, 
 async function settleInvoice(inv) {
   if (inv.status === 'paid') return;
   await pool.query(`UPDATE invoices SET status='paid', paid_at=NOW(), updated_at=NOW() WHERE id=$1`, [inv.id]);
-  if (inv.job_id) {
+  // A deposit paid is the start of the job, not the end of it.
+  if (inv.job_id && !inv.is_deposit) {
     await pool.query(`UPDATE jobs SET status='complete', updated_at=NOW() WHERE id=$1`, [inv.job_id]);
     await onJobStatusChanged({ jobId: inv.job_id, status: 'complete' });
   }
@@ -189,7 +190,10 @@ router.post('/:id/push-to-xero', async (req, res) => {
       // A draft pushed earlier under Xero's own number takes the app's on its
       // next push. The job goes in the reference.
       invoiceNumber: number,
-      reference: job || undefined,
+      // A deposit says so in Xero too, with the quote it's for.
+      reference: inv.is_deposit
+        ? ['Deposit invoice', job, inv.quote_number ? `QT-${String(inv.quote_number).padStart(4, '0')}` : ''].filter(Boolean).join(' ')
+        : (job || undefined),
       lineItems: items.map(item => ({
         description: item.description,
         quantity: parseFloat(item.quantity),

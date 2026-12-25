@@ -1,7 +1,7 @@
 const pool = require('../db/pool');
-const { sendMail } = require('../utils/email');
 const invoiceDoc = require('../services/invoiceDocument');
 const { findJobType } = require('../services/jobTypes');
+const { emailInvoice, EmailError } = require('../services/invoiceEmail');
 const { logActivity } = require('../utils/activity');
 const { onJobStatusChanged } = require('../utils/jobCompleteNotify');
 const { appUrl } = require('../utils/appUrl');
@@ -65,7 +65,14 @@ async function update(req, res) {
       `UPDATE invoices SET status=$1, due_date=$2, notes=$3, paid_at=${paidAt}, updated_at=NOW() WHERE id=$4 RETURNING *`,
       [status, due_date || null, notes ?? null, req.params.id]
     );
-    if (status === 'paid') {
+    // Out of draft by hand counts as approved: a final invoice drafted with
+    // its deposit unpaid now voids that deposit (services/quoteAcceptance.js).
+    if ((status === 'sent' || status === 'paid') && rows[0]?.void_deposit_on_approval) {
+      await require('../services/quoteAcceptance').onFinalApproved(rows[0].id).catch(err =>
+        console.error('[invoices] voiding the unpaid deposit failed:', err.message));
+    }
+    // A deposit paid is the start of the job, not the end of it.
+    if (status === 'paid' && !rows[0]?.is_deposit) {
       await pool.query(`UPDATE jobs SET status='complete', updated_at=NOW() WHERE id=$1`, [rows[0].job_id]);
       await logActivity({ type: 'invoice_paid', entity_type: 'invoice', entity_id: rows[0].id, user_id: req.user?.id,
         message: `Invoice ${rows[0].invoice_number ? `INV-${String(rows[0].invoice_number).padStart(4,'0')}` : `INV-${rows[0].id.slice(0,8).toUpperCase()}`} marked as paid ($${(rows[0].total/100).toFixed(2)})` });
@@ -86,6 +93,8 @@ async function markPaid(req, res) {
       `UPDATE invoices SET status='paid', paid_at=NOW(), updated_at=NOW() WHERE id=$1 RETURNING *`,
       [req.params.id]
     );
+    // A deposit paid is the start of the job, not the end of it.
+    if (rows[0].is_deposit) return res.json(rows[0]);
     if (rows[0].job_id) await pool.query(`UPDATE jobs SET status='complete', updated_at=NOW() WHERE id=$1`, [rows[0].job_id]);
     res.json(rows[0]);
     onJobStatusChanged({ jobId: rows[0].job_id, status: 'complete', actor: req.user });
@@ -102,48 +111,17 @@ async function downloadPdf(req, res) {
   } catch (err) { console.error(err); res.status(500).json({ error: 'PDF generation failed' }); }
 }
 
-const escapeHtml = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const money = cents => `$${(Number(cents) / 100).toLocaleString('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 async function sendEmail(req, res) {
   try {
-    const found = await invoiceDoc.current(req.params.id);
-    if (!found) return res.status(404).json({ error: 'Not found' });
-    if (!found.inv.customer_email) return res.status(400).json({ error: 'Customer has no email address' });
-    if (!found.items.length) return res.status(400).json({ error: 'This invoice has no line items' });
-    // What goes out is what the invoice keeps from here on.
-    const inv = await invoiceDoc.freeze(found.inv, found.items);
-    const { buffer, theme, filename } = await invoiceDoc.pdf(inv, found.items);
-
-    const number = invoiceDoc.invoiceNumber(inv);
-    const job = invoiceDoc.jobNumber(inv);
-    const owing = Math.max(0, Number(inv.total) - (Number(inv.amount_paid) || 0));
-    const dueStr = inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-    const firstName = String(inv.customer_name || '').trim().split(/\s+/)[0] || 'there';
-    const company = theme.companyName || 'us';
-    // The online copy, where the app's address is known (utils/appUrl).
-    const onlineUrl = appUrl() && inv.public_token ? `${appUrl()}/i/${inv.public_token}` : '';
-    await sendMail({
-      to: inv.customer_email,
-      subject: `Invoice ${number} from ${company}${job ? ` (${job})` : ''}`,
-      html: `<p>Hi ${escapeHtml(firstName)},</p>
-<p>Please find attached invoice ${escapeHtml(number)}${job ? ` for job ${escapeHtml(job)}` : ''}.</p>
-<p><strong>Amount due: ${money(owing)}</strong> (incl. GST)${dueStr ? `<br>Due by ${escapeHtml(dueStr)}` : ''}</p>
-${onlineUrl ? `<p><a href="${escapeHtml(onlineUrl)}">View your invoice online</a></p>` : ''}
-<p>Payment details are on the invoice. Please use ${escapeHtml(number)} as the reference.</p>
-<p>If you have any questions, just reply to this email.</p>
-<p>Kind regards,<br>${escapeHtml(company)}</p>`,
-      attachments: [{ filename, content: buffer, contentType: 'application/pdf' }],
-    });
-    await pool.query(
-      `UPDATE invoices SET status = CASE WHEN status = 'paid' THEN status ELSE 'sent' END,
-              delivery_status = 'sent', updated_at = NOW() WHERE id = $1`, [req.params.id]);
-    await logActivity({ type: 'invoice_sent', entity_type: 'invoice', entity_id: req.params.id, user_id: req.user?.id,
-      message: `Invoice ${number} emailed to ${inv.customer_email} (${money(inv.total)})` });
-    await pool.query(
-      `INSERT INTO email_log (job_id, customer_id, type, recipient, status) VALUES ($1,$2,'invoice',$3,'sent')`,
-      [inv.job_id, inv.customer_id, inv.customer_email]
-    );
+    // The email itself is services/invoiceEmail.js, shared with the deposit
+    // invoice sent when a quote is accepted.
+    try {
+      await emailInvoice(req.params.id, { userId: req.user?.id });
+    } catch (err) {
+      if (err instanceof EmailError) return res.status(err.status).json({ error: err.message });
+      throw err;
+    }
     res.json({ message: 'Invoice sent' });
   } catch (err) { console.error(err); res.status(500).json({ error: err.message || 'Email failed' }); }
 }

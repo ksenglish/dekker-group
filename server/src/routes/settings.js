@@ -460,6 +460,39 @@ router.put('/job-reminders', authenticate, requireRole('admin'), async (req, res
   catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// Deposits, the booking link and the final invoice
+// (services/quoteAcceptance.js): the default for jobs, off to start with.
+router.get('/quote-acceptance', authenticate, requireRole('admin'), async (req, res) => {
+  try { res.json(await require('../services/quoteAcceptance').getSettings()); }
+  catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/quote-acceptance', authenticate, requireRole('admin'), async (req, res) => {
+  const qa = require('../services/quoteAcceptance');
+  try { res.json(await qa.saveSettings(req.body || {})); } catch (err) {
+    if (err instanceof qa.SettingsError) return res.status(400).json({ error: err.message });
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// The same, for one job: { setting: true | false | null (the default), crew_size }.
+router.get('/quote-acceptance/job/:jobId', authenticate, requireRole('admin', 'office'), async (req, res) => {
+  try {
+    const out = await require('../services/quoteAcceptance').jobSetting(req.params.jobId);
+    return out ? res.json(out) : res.status(404).json({ error: 'Job not found' });
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+router.put('/quote-acceptance/job/:jobId', authenticate, requireRole('admin', 'office'), async (req, res) => {
+  const qa = require('../services/quoteAcceptance');
+  try {
+    const out = await qa.setJobSetting(req.params.jobId, req.body || {});
+    return out ? res.json(out) : res.status(404).json({ error: 'Job not found' });
+  } catch (err) {
+    if (err instanceof qa.SettingsError) return res.status(400).json({ error: err.message });
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 router.get('/office-contact', authenticate, async (req, res) => {
   try {
     const { rows } = await pool.query(

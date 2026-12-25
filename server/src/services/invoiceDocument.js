@@ -39,6 +39,8 @@ async function load(id, db = pool) {
             j.job_number, j.external_ref, j.type AS job_type, j.site_address AS job_freeform_address,
             s.address AS job_site_address,
             q.payment_terms AS quote_payment_terms, q.terms_and_conditions AS quote_terms,
+            q.quote_number AS quote_number,
+            (SELECT d.invoice_number FROM invoices d WHERE d.id = i.deposit_invoice_id) AS deposit_invoice_number,
             COALESCE((SELECT SUM(amount) FROM invoice_payments p WHERE p.invoice_id = i.id), 0)::bigint AS amount_paid
        FROM invoices i
        LEFT JOIN customers c ON c.id = i.customer_id
@@ -50,8 +52,7 @@ async function load(id, db = pool) {
 }
 
 // The lines this invoice bills, as { description, quantity, unit_price, product_id }.
-async function lines(inv, db = pool) {
-  if (Array.isArray(inv.line_items_snapshot)) return inv.line_items_snapshot;
+async function billedLines(inv, db) {
   if (inv.job_id) {
     const { rows } = await db.query(
       `SELECT id, description, quantity, unit_price, product_id FROM line_items
@@ -66,6 +67,23 @@ async function lines(inv, db = pool) {
     return rows;
   }
   return [];
+}
+
+// A final invoice drafted when its job was completed takes off the deposit
+// the customer has paid (services/quoteAcceptance.js): one line, before GST,
+// so the same sales account and GST treatment the deposit went in with.
+function depositCredit(inv) {
+  if (inv.is_deposit || !inv.deposit_invoice_id || !(Number(inv.deposit_credit) > 0)) return [];
+  const dep = { id: inv.deposit_invoice_id, invoice_number: inv.deposit_invoice_number };
+  return [{ description: `Less deposit paid (${invoiceNumber(dep)})`, quantity: 1,
+    unit_price: -Number(inv.deposit_credit), product_id: null }];
+}
+
+async function lines(inv, db = pool) {
+  if (Array.isArray(inv.line_items_snapshot)) return inv.line_items_snapshot;
+  const billed = await billedLines(inv, db);
+  if (!billed.length) return billed;
+  return [...billed, ...depositCredit(inv)];
 }
 
 // Cents throughout, GST on the rounded subtotal: the way the app works an
@@ -122,6 +140,8 @@ async function pdf(inv, items) {
   const theme = await getThemeById(inv.theme_id);
   const buffer = await buildPDF({
     type: 'Invoice',
+    // A deposit says so at the top (Kyle, 23/12/2026).
+    title: inv.is_deposit ? 'Deposit Invoice' : undefined,
     number: invoiceNumber(inv),
     customer: {
       name: inv.customer_name, company: inv.customer_company, email: inv.customer_email,

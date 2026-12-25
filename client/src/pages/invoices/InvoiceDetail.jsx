@@ -194,6 +194,19 @@ export default function InvoiceDetail() {
 
       <div className={styles.detailLayout}>
         <div className={styles.detailMain}>
+          {/* A deposit, or a final invoice drafted when the job was completed,
+              and what to check before approving it (services/quoteAcceptance.js). */}
+          {invoice.is_deposit && (
+            <div style={{ padding: '10px 14px', borderRadius: 8, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: 14, marginBottom: 12 }}>
+              <strong>Deposit invoice.</strong> Made when the quote was accepted. It&rsquo;s titled Deposit Invoice on the
+              PDF and in Xero, and paying it doesn&rsquo;t complete the job.
+            </div>
+          )}
+          {invoice.review_note && (
+            <div role="alert" style={{ padding: '10px 14px', borderRadius: 8, background: '#fef3c7', border: '1px solid #f59e0b', color: '#78350f', fontSize: 14, marginBottom: 12 }}>
+              <strong>⚠ Deposit:</strong> {invoice.review_note}
+            </div>
+          )}
           <div className={styles.pipeline}>
             {STATUSES.map(s => (
               <button key={s} onClick={() => handleStatus(s)} disabled={saving}

@@ -213,6 +213,11 @@ async function onJobStatusChanged({ jobId, status, actor }) {
       // A recurring job's next visit (services/repeatJobs.js). Required here:
       // that module reaches this one through jobStatusFlow.
       await require('../services/repeatJobs').repeatCompletedJob(jobId);
+      // The draft final invoice, less any deposit paid, on a job with
+      // deposits switched on (services/quoteAcceptance.js). Before the office
+      // is told, so it's there when they look.
+      await require('../services/quoteAcceptance').onJobComplete(jobId).catch(err =>
+        console.error('[job complete] drafting the final invoice failed:', err.message));
       return await notifyJobComplete({ jobId, actor });
     }
     await pool.query(

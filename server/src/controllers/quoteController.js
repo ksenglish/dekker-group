@@ -1578,6 +1578,12 @@ async function publicAccept(req, res) {
     await notifyQuoteDecision({
       quoteId: rows[0].id, decision: 'accepted', name: name.trim(), when: rows[0].accepted_at,
     });
+    // The deposit invoice and the booking link, where switched on in Settings
+    // (services/quoteAcceptance.js). Never stops the acceptance.
+    try {
+      const done = await require('../services/quoteAcceptance').onAccepted(rows[0].id);
+      if (done && !done.skipped) console.log('[quote] on acceptance:', JSON.stringify(done));
+    } catch (err) { console.error('[quote] deposit/booking after acceptance failed:', err.message); }
     res.json(rows[0]);
   } catch (err) { console.error('[quote]', err.message); res.status(500).json({ error: 'Server error' }); }
 }
