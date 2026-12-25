@@ -73,6 +73,31 @@ async function loadScan(id) {
   return scan || null;
 }
 
+// The document's lines. Usually those the scan read, kept on the scan. But a
+// bill scanned straight onto a job (the job's Costs tab, or emailed in by the
+// Gmail script) keeps its lines only as the job's cost lines, so for those
+// the bill is built from them (Kyle, 23/12/2026: Approve said no lines were
+// read while the job showed them). Each keeps the job it is on, for its
+// expense account.
+async function documentLines(scan) {
+  const read = (Array.isArray(scan.parsed_items) ? scan.parsed_items : [])
+    .filter(i => i && String(i.description || '').trim() && num(i.unit_price) !== null);
+  if (read.length) return read;
+  const { rows } = await pool.query(
+    `SELECT c.description, c.quantity, c.unit_price, j.type AS job_type
+       FROM job_costs c LEFT JOIN jobs j ON j.id = c.job_id
+      WHERE c.scan_id = $1
+      ORDER BY c.sort_order, c.created_at`, [scan.id]);
+  return rows
+    .filter(c => String(c.description || '').trim())
+    .map(c => ({
+      description: c.description,
+      quantity: num(c.quantity) ?? 1,
+      unit_price: Number(c.unit_price || 0) / 100, // stored in cents
+      job_type: c.job_type || null,
+    }));
+}
+
 // Each line's expense account, per the order at the top.
 async function lineAccounts(scan, items, defaultCode) {
   const { rows: placed } = await pool.query(
@@ -87,16 +112,15 @@ async function lineAccounts(scan, items, defaultCode) {
   };
   const byLine = new Map(placed.map(p => [p.line_index, p.job_type]));
   const docAccount = await accountOf(scan.job_type);
-  return Promise.all(items.map(async (_, i) =>
-    (await accountOf(byLine.get(i))) || docAccount || defaultCode || null));
+  return Promise.all(items.map(async (item, i) =>
+    (await accountOf(item.job_type || byLine.get(i))) || docAccount || defaultCode || null));
 }
 
 // The Xero body for a document, and what it needs checking against Xero.
 async function buildBody(scan, conn, contactId) {
   const kind = KIND[scan.document_type];
-  const items = (Array.isArray(scan.parsed_items) ? scan.parsed_items : [])
-    .filter(i => i && String(i.description || '').trim() && num(i.unit_price) !== null);
-  if (!items.length) throw new BillError('No lines were read off this document, so there is nothing to send.');
+  const items = await documentLines(scan);
+  if (!items.length) throw new BillError('This document has no lines, on it or on its job, so there is nothing to send.');
 
   const accounts = await lineAccounts(scan, items, conn.defaultExpenseAccountCode);
   if (accounts.some(a => !a)) {
