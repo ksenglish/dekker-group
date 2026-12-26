@@ -47,3 +47,12 @@ SELECT 'booking_confirmation', 'Booking confirmation', 'Your start date is confi
   E'Hi {{customer_first_name}},\n\nThanks for booking in with us. We are confirming your start date and time:\n\nStart: {{start_date}} at {{start_time}}\n\nWe will see you then. If anything changes, just reply to this email or give us a call.\n\nKind regards,\n{{sender_name}}\n{{company_name}}',
   true
 WHERE NOT EXISTS (SELECT 1 FROM email_templates WHERE category = 'booking_confirmation');
+
+-- ── Cost as a % of sell, per product ────────────────────────────────────────
+-- For something sold at a fixed price that changes job to job (lawn mowing at
+-- $40 or $60): its cost is this % of the price the line charges
+-- (services/lineCost.js). NULL: a real supplier cost (cost_price) instead.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_pct_of_sell NUMERIC(5,2);
+ALTER TABLE products DROP CONSTRAINT IF EXISTS products_cost_pct_of_sell_range;
+ALTER TABLE products ADD CONSTRAINT products_cost_pct_of_sell_range
+  CHECK (cost_pct_of_sell IS NULL OR (cost_pct_of_sell > 0 AND cost_pct_of_sell <= 100));

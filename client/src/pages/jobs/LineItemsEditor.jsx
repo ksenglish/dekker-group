@@ -262,6 +262,15 @@ export default function LineItemsEditor({
 
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
+  // Unsaved items and the tab closing or reloading: the browser asks first.
+  // Only without autosave, where Save Items is the only way they get saved.
+  useEffect(() => {
+    if (autoSave || !dirty) return undefined;
+    const warn = e => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [autoSave, dirty]);
+
   function addRow() {
     setItems(i => [...i, { _key: nextRowKey(), description: '', quantity: 1, unit_price: '0.00', product_id: null, product_name: '', _cost: '', _listCost: '' }]);
     setDirty(true);

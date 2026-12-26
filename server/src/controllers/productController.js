@@ -40,7 +40,7 @@ async function list(req, res) {
     const { rows } = await pool.query(
       `SELECT id, name, description, quote_description, category,
               subcategory_1, subcategory_2, subcategory_3, subcategory_4,
-              unit, unit_price, cost_price, supplier, is_active, created_at, updated_at,
+              unit, unit_price, cost_price, cost_pct_of_sell, supplier, is_active, created_at, updated_at,
               stock_kind,
               (media_key IS NOT NULL OR media_base64 IS NOT NULL)       AS has_image,
               (brochure_key IS NOT NULL OR brochure_base64 IS NOT NULL) AS has_brochure,
@@ -65,7 +65,7 @@ async function list(req, res) {
     );
     // Cost stays with whoever may see what things cost. Everybody else gets
     // the price list without it, which is what a price list is for anyway.
-    res.json(seesCosts(req.user) ? rows : rows.map(({ cost_price, ...rest }) => rest));
+    res.json(seesCosts(req.user) ? rows : rows.map(({ cost_price, cost_pct_of_sell, ...rest }) => rest));
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 }
 
@@ -78,7 +78,7 @@ async function get(req, res) {
     );
     const product = { ...productToJson(rows[0]), component_count: kitCount.n };
     if (!seesCosts(req.user)) {
-      const { cost_price, ...rest } = product;
+      const { cost_price, cost_pct_of_sell, ...rest } = product;
       return res.json(rest);
     }
     res.json(product);
@@ -243,10 +243,26 @@ async function components(req, res) {
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server error' }); }
 }
 
+// Cost as a % of the sell price (Kyle, 26/12/2026), for something sold at a
+// fixed price whose price changes job to job, e.g. mowing a lawn at $40 or $60:
+// the cost moves with the price charged (services/lineCost.js). null: the
+// product has a real supplier cost instead. undefined: not mentioned.
+function costPct(body) {
+  if (!body || !('cost_pct_of_sell' in body)) return undefined;
+  const v = body.cost_pct_of_sell;
+  if (v === null || v === '' ) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 && n <= 100 ? Math.round(n * 100) / 100 : NaN;
+}
+// The stored cost price follows, so the price list's margin reads right too.
+const costFromPct = (sellCents, pct) => Math.round(sellCents * pct / 100);
+
 async function create(req, res) {
   const { name, description, quote_description, category, subcategory_1, subcategory_2, subcategory_3, subcategory_4,
     unit, unit_price, supplier, cost_price, media_base64, brochure_base64, sku } = req.body;
   if (!name) return res.status(400).json({ error: 'Name is required' });
+  const pct = costPct(req.body);
+  if (Number.isNaN(pct)) return res.status(400).json({ error: 'Cost as % of sell is 1 to 100, or blank.' });
   // Material unless the form says otherwise. Anything typed in that is neither
   // reads as a material, because the wrong half of the stock figure is worse
   // than a drill filed as a consumable.
@@ -269,15 +285,16 @@ async function create(req, res) {
       `INSERT INTO products (name, description, quote_description, category,
          subcategory_1, subcategory_2, subcategory_3, subcategory_4,
          unit, unit_price, supplier, cost_price,
-         media_base64, brochure_base64, media_key, brochure_key, sku, stock_kind)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+         media_base64, brochure_base64, media_key, brochure_key, sku, stock_kind, cost_pct_of_sell)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
       [name, description || null, quote_description || null, category || null,
        subcategory_1 || null, subcategory_2 || null, subcategory_3 || null, subcategory_4 || null,
        unit || 'each',
        prices ? prices.unit_price : Math.round((unit_price || 0) * 100), supplier || null,
-       prices ? prices.cost_price : Math.round((cost_price || 0) * 100),
+       prices ? prices.cost_price
+         : pct ? costFromPct(Math.round((unit_price || 0) * 100), pct) : Math.round((cost_price || 0) * 100),
        media.inline, brochure.inline, media.key, brochure.key,
-       sku && String(sku).trim() ? String(sku).trim() : null, stockKind]
+       sku && String(sku).trim() ? String(sku).trim() : null, stockKind, prices ? null : (pct ?? null)]
     );
     if (kit && kit.length) {
       const client = await pool.connect();
@@ -295,6 +312,8 @@ async function update(req, res) {
   // Left alone when the form does not mention it, so an older client saving a
   // product cannot quietly turn a drill back into a consumable.
   const stockKind = ['material', 'tool'].includes(req.body?.stock_kind) ? req.body.stock_kind : null;
+  const pct = costPct(req.body);
+  if (Number.isNaN(pct)) return res.status(400).json({ error: 'Cost as % of sell is 1 to 100, or blank.' });
   // Undefined means the form never mentioned components, so whatever the kit
   // already is stays as it is. An empty list means "not a kit any more".
   const kit = cleanComponents(req.body.components);
@@ -327,15 +346,20 @@ async function update(req, res) {
        media_base64=$14, brochure_base64=$15, media_key=$16, brochure_key=$17,
        -- Typed in the form, so an empty box genuinely clears it, unlike an
        -- import where a missing column means "said nothing".
-       sku=$19, stock_kind=COALESCE($20, stock_kind), updated_at=NOW()
+       sku=$19, stock_kind=COALESCE($20, stock_kind),
+       cost_pct_of_sell = CASE WHEN $21::boolean THEN $22::numeric ELSE cost_pct_of_sell END,
+       updated_at=NOW()
        WHERE id=$18 RETURNING *`,
       [name, description || null, quote_description || null, category || null,
        subcategory_1 || null, subcategory_2 || null, subcategory_3 || null, subcategory_4 || null,
        unit || 'each',
        prices ? prices.unit_price : Math.round((unit_price || 0) * 100), is_active !== false,
-       supplier || null, prices ? prices.cost_price : Math.round((cost_price || 0) * 100),
+       supplier || null,
+       prices ? prices.cost_price
+         : pct ? costFromPct(Math.round((unit_price || 0) * 100), pct) : Math.round((cost_price || 0) * 100),
        media.inline, brochure.inline, media.key, brochure.key, req.params.id,
-       sku && String(sku).trim() ? String(sku).trim() : null, stockKind]
+       sku && String(sku).trim() ? String(sku).trim() : null, stockKind,
+       pct !== undefined || !!prices, prices ? null : (pct ?? null)]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Not found' });
     if (kit) {

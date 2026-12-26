@@ -2162,6 +2162,10 @@ export default function JobDetail() {
                 onSave={handleSaveLineItems}
                 readonly={!canAct(user?.role)}
                 costColumn={!!job.costing}
+                // Saved with Save Items, as on quotes (Kyle, 26/12/2026). The
+                // autosave re-seeded the rows mid-typing and threw you out of
+                // the product search box.
+                autoSave={false}
               />
               {job.line_items?.length > 0 && (
                 <div className={styles.totals}>
