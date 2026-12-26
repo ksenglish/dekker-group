@@ -48,6 +48,7 @@ router.post('/invoice', async (req, res) => {
       due_date: scan.due_date,
       document_type: scan.document_type,
       document_total: scan.document_total,
+      total_incl_gst: scan.total_incl_gst,
       is_credit_note: scan.is_credit_note,
       sign_corrected: scan.sign_corrected,
     });

@@ -62,3 +62,20 @@ ALTER TABLE products ADD CONSTRAINT products_cost_pct_of_sell_range
 -- technical drawing (the first brochure), from Presenter Setup. NULL: the
 -- dearest product's, as before (utils/quoteLineMedia.js).
 ALTER TABLE job_proposals ADD COLUMN IF NOT EXISTS media_product_id UUID REFERENCES products(id) ON DELETE SET NULL;
+
+-- ── Supplier bills to Xero by themselves ────────────────────────────────────
+-- A scanned bill on a job goes to Xero once its lines add up to the total on
+-- the document; one that doesn't is flagged in Reports > Costs with a
+-- suggested fix (services/billAutoSend.js). Only bills scanned from now on.
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS document_total NUMERIC(12,2);
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS total_incl_gst NUMERIC(12,2);
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS total_check VARCHAR(20);
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS total_check_note TEXT;
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS total_checked_at TIMESTAMPTZ;
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS auto_sent_at TIMESTAMPTZ;
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS auto_send_tried_at TIMESTAMPTZ;
+ALTER TABLE job_cost_scans ADD COLUMN IF NOT EXISTS auto_send_error TEXT;
+
+INSERT INTO settings (key, value)
+VALUES ('supplier_bill_auto_send', jsonb_build_object('enabled', true, 'since', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))
+ON CONFLICT (key) DO NOTHING;

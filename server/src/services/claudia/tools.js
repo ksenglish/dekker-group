@@ -228,6 +228,14 @@ const DEFS = {
     'part of it first.',
     { reason: { type: 'string', description: 'One line: why.' } }),
 
+  // Supplier bills whose lines don't add up to the document (Kyle,
+  // 26/12/2026): only these need a person, and only these does she look at.
+  flagged_bills: strict('flagged_bills',
+    'List scanned supplier bills flagged because their lines do not add up to the total printed on ' +
+    'the PDF, with the suggested fix for each. Bills that add up go to Xero by themselves and are not ' +
+    'listed. Read-only: suggest the fix to the person; never change a bill.',
+    {}, []),
+
   // Sonnet's way up to Opus. Same name, so the loop treats it the same.
   hand_up_hard: strict('hand_up',
     'Pass this request to your most capable colleague. Only for genuinely hard requests: many steps ' +
@@ -238,7 +246,7 @@ const DEFS = {
 
 const SIMPLE = ['search_app', 'get_job', 'list_bookings', 'add_job_note', 'start_my_timer', 'stop_my_timer', 'update_notes', 'hand_up'];
 const STANDARD = ['search_app', 'get_job', 'list_bookings', 'add_job_note', 'start_my_timer', 'stop_my_timer', 'update_notes',
-  'find_products', 'draft_quote', 'draft_invoice'];
+  'find_products', 'draft_quote', 'draft_invoice', 'flagged_bills'];
 
 // Haiku and Sonnet can each hand a request up one step; Opus, the last step,
 // can't.
@@ -488,6 +496,21 @@ async function run(name, input, { asker, claudia, requestId }) {
           next: 'It is a draft in the app. An admin checks it, sends it and pushes it to Xero.',
         }),
         summary: `Drafted ${invoiceLabel(inv)} for ${jobLabel(job)}, ${money(inv.subtotal)} + GST, for an admin to check and send`,
+      };
+    }
+
+    case 'flagged_bills': {
+      const { rows } = await pool.query(
+        `SELECT s.supplier, s.invoice_number, s.total_check_note, s.created_at, j.job_number
+           FROM job_cost_scans s LEFT JOIN jobs j ON j.id = s.job_id
+          WHERE s.total_check = 'mismatch' AND s.xero_bill_id IS NULL
+          ORDER BY s.created_at DESC LIMIT 20`);
+      return {
+        content: JSON.stringify(rows.map(r => ({
+          supplier: r.supplier, invoice: r.invoice_number,
+          job: r.job_number != null ? `JB${String(r.job_number).padStart(5, '0')}` : null,
+          scanned: r.created_at, problem_and_suggested_fix: r.total_check_note,
+        }))),
       };
     }
 

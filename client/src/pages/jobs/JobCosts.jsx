@@ -160,6 +160,10 @@ export default function JobCosts({ jobId, user, readonly, onBillCosts }) {
             document_type: data.document_type === 'credit_note' ? 'credit_note' : 'invoice',
             is_credit_note: !!data.is_credit_note,
             sign_corrected: !!data.sign_corrected,
+            // The totals printed on it: the bill goes to Xero by itself once
+            // its lines add up to them.
+            document_total: data.document_total ?? null,
+            total_incl_gst: data.total_incl_gst ?? null,
           });
         }
       } catch (err) {
@@ -197,6 +201,8 @@ export default function JobCosts({ jobId, user, readonly, onBillCosts }) {
         document_type: scanMeta?.document_type || 'invoice',
         supplier_gst_number: scanMeta?.supplier_gst_number || null,
         supplier_read_as: scanMeta?.read_as || null,
+        document_total: scanMeta?.document_total ?? null,
+        total_incl_gst: scanMeta?.total_incl_gst ?? null,
       });
       await load();
       discardScan();

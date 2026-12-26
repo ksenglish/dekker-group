@@ -80,6 +80,9 @@ STEP 5 — Read the document's grand total into "document_total", as a number,
 keeping its sign. On a credit note this is negative (e.g. -48.36). Use the
 GST-exclusive total where the document shows one, otherwise the inclusive one.
 Use null if you genuinely cannot find a total.
+Also read the total INCLUDING GST (the amount the document asks to be paid,
+before any payments already made) into "total_incl_gst", keeping its sign, or
+null if it is not printed.
 
 Credits, returns, refunds and discounts are real line items — keep them, and
 keep the minus sign. A line showing -50.00, (50.00), a quantity of -1, "CREDIT
@@ -90,7 +93,7 @@ Ignore totals, subtotals, GST lines, freight/delivery charges, and payment terms
 If you cannot find any line items, return an empty "items" array.
 
 Return ONLY a JSON object, no markdown fences, no explanation:
-{"supplier":"Bunnings","supplier_gst_number":"24-882-403","invoice_number":"INV-1234","gst_treatment":"exclusive","invoice_date":"2026-09-29","due_date":null,"document_type":"invoice","document_total":37.00,"items":[{"description":"Filter replacement","sku":"0123456","quantity":2,"unit_price":18.50,"line_total":37.00}]}`;
+{"supplier":"Bunnings","supplier_gst_number":"24-882-403","invoice_number":"INV-1234","gst_treatment":"exclusive","invoice_date":"2026-09-29","due_date":null,"document_type":"invoice","document_total":37.00,"total_incl_gst":42.55,"items":[{"description":"Filter replacement","sku":"0123456","quantity":2,"unit_price":18.50,"line_total":37.00}]}`;
 
 // The suppliers already on file. Giving them to the scan stops one business
 // arriving under four spellings, and gives it something to match a logo
@@ -216,6 +219,7 @@ async function extractLineItems({ base64, mimeType, knownSuppliers = [] }) {
     due_date: /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.due_date || '')) ? parsed.due_date : null,
     document_type: isCreditNote ? 'credit_note' : 'invoice',
     document_total: documentTotal,
+    total_incl_gst: Number.isFinite(parseFloat(parsed.total_incl_gst)) ? parseFloat(parsed.total_incl_gst) : null,
     // So the screen can say "read as a credit note — every line comes off the
     // job" rather than leaving someone to notice the minus signs themselves.
     is_credit_note: isCreditNote,
