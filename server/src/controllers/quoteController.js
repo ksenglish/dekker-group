@@ -298,6 +298,10 @@ async function get(req, res) {
 
 async function create(req, res) {
   const { job_id, customer_id, notes, theme_id } = req.body;
+  // A new quote starts blank (Kyle, 27/12/2026). Copying the job's lines put
+  // an accepted quote's work, which lives on the job, into every new quote.
+  // Only "create a quote from this job's line items" asks for the copy.
+  const fromJobLines = !!(job_id && req.body.from_job_lines === true);
   // A quote raised straight from the Quotes page has no job behind it yet —
   // the customer is then the only thing identifying who it's for, so it can't
   // be left out. (Quotes raised from a job inherit the job's customer, which
@@ -306,9 +310,9 @@ async function create(req, res) {
     return res.status(400).json({ error: 'A customer is required for a quote that has no job' });
   }
   try {
-    // Seed the quote from the job's current line items — a job-less quote
-    // starts empty and is priced up in the line items editor.
-    const items = job_id
+    // Seeded from the job's line items only when asked; otherwise it starts
+    // empty and is priced up in the line items editor.
+    const items = fromJobLines
       ? await pool.query('SELECT * FROM line_items WHERE job_id=$1 AND quote_id IS NULL', [job_id])
       : { rows: [] };
     const { subtotal, gst, total } = calcTotals(items.rows);
@@ -356,7 +360,7 @@ async function create(req, res) {
     }
     // Take a copy of those items for the quote to own, so it can be priced
     // independently of the job and of any other quote on it.
-    if (job_id) {
+    if (fromJobLines) {
       await pool.query(
         // unit_cost_cents travels with the line. It is a fact about that
         // line, not about the document it happens to be sitting in.
