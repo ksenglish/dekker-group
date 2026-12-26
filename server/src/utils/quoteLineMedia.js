@@ -13,6 +13,10 @@
 //     its components.
 //   - Every brochure in the bundle comes with it, the unit's first, and each
 //     product's own picture and brochure still win when it has them.
+//   - A proposal can name its own pictures (job_proposals.media_product_id,
+//     Kyle 26/12/2026): a fence style's real install photo as the thumbnail
+//     and its technical drawing as the first brochure. They win over the
+//     parts'.
 //
 // Returns, per line, { picture: productId|null, brochures: [productId] }.
 const pool = require('../db/pool');
@@ -45,6 +49,14 @@ async function resolveLineMedia(items, db = pool) {
         ORDER BY c.parent_id, COALESCE(p.unit_price, 0) * c.quantity DESC, p.name`, [productIds]);
     rows.forEach(r => addPart(`k:${r.owner}`, r));
   }
+  const media = new Map();
+  if (proposalIds.length) {
+    const { rows: m } = await db.query(
+      `SELECT jp.id AS owner, p.id, ${HAS_MEDIA} AS has_media, ${HAS_BROCHURE} AS has_brochure
+         FROM job_proposals jp JOIN products p ON p.id = jp.media_product_id
+        WHERE jp.id = ANY($1)`, [proposalIds]);
+    m.forEach(r => media.set(r.owner, r));
+  }
   if (proposalIds.length) {
     const { rows } = await db.query(
       `SELECT pp.proposal_id AS owner, p.id, ${HAS_MEDIA} AS has_media, ${HAS_BROCHURE} AS has_brochure
@@ -58,9 +70,13 @@ async function resolveLineMedia(items, db = pool) {
     const self = i.product_id ? own.get(i.product_id) : null;
     const inside = i.product_id ? (parts.get(`k:${i.product_id}`) || [])
       : i.proposal_id ? (parts.get(`p:${i.proposal_id}`) || []) : [];
-    const picture = self?.has_media ? self.id : (inside.find(r => r.has_media)?.id || null);
+    const style = !i.product_id && i.proposal_id ? media.get(i.proposal_id) : null;
+    const picture = self?.has_media ? self.id
+      : style?.has_media ? style.id
+      : (inside.find(r => r.has_media)?.id || null);
     const brochures = [];
     if (self?.has_brochure) brochures.push(self.id);
+    if (style?.has_brochure) brochures.push(style.id);
     for (const r of inside) if (r.has_brochure && !brochures.includes(r.id)) brochures.push(r.id);
     return { picture, brochures };
   });

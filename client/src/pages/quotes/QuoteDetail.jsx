@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -393,6 +393,18 @@ export default function QuoteDetail() {
   // Products picked in the Sales Presenter get appended to this quote's line
   // items. Prices here are excl. GST dollars — the same units the line-items
   // endpoint expects — so no GST conversion happens on this path.
+  // A calculator in the presenter added its lines to this quote (and its
+  // wording to the description), rather than raising another quote.
+  const reloadAfterCalculator = useCallback(async () => {
+    const { data } = await api.get(`/quotes/${id}`);
+    setQuote(data);
+    setNotes(data.notes || '');
+    try {
+      const base = JSON.parse(savedDetailsRef.current || '{}');
+      savedDetailsRef.current = JSON.stringify({ ...base, notes: data.notes || '' });
+    } catch { /* the baseline is rebuilt on the next load */ }
+  }, [id]);
+
   async function handlePresenterPick(product) {
     if (!product) { setShowPresenter(false); return; }
     // The payload below is built from the saved line items, so typing in a row
@@ -651,7 +663,8 @@ export default function QuoteDetail() {
 
       {showPresenter && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 300 }}>
-          <SalesPresenter jobId={quote.job_id} onPick={handlePresenterPick} />
+          <SalesPresenter jobId={quote.job_id} onPick={handlePresenterPick}
+            quoteId={quote.id} onQuoteUpdated={reloadAfterCalculator} />
         </div>
       )}
 

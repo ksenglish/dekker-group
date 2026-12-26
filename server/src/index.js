@@ -193,6 +193,8 @@ async function start() {
     require('./services/siteVisitSweep').startSiteVisitSweep();
     require('./services/stalledJobSweep').startStalledJobSweep();
     require('./services/jobReminders').startJobReminders();
+    require('./services/bookingConfirm').startBookingNotices();
+    require('./services/billAutoSend').startBillAutoSend();
     require('./services/longRunningTimers').startTimerNudge();
     require('./services/backupWatch').startBackupWatch();
     require('./services/claudia/worker').startClaudia();

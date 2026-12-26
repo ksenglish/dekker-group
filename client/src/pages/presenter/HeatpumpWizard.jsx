@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { usePresenterQuote, addToQuote } from './presenterQuote';
 import api from '../../lib/api';
 import StepFlow, { visibleSteps, reachedThrough } from '../../components/calc/StepFlow';
 import CalcResult from '../../components/calc/CalcResult';
@@ -57,6 +58,10 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [made, setMade] = useState(null);
+  // The quote this calculator adds to: the one the presenter was opened from,
+  // else the one its first item raised. Each item is its own line on it.
+  const quoteCtx = usePresenterQuote();
+  const quoteTarget = useRef(null);
   // The brochure of whichever unit somebody asked to see.
   const [brochure, setBrochure] = useState(null);
 
@@ -357,21 +362,36 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
     : 'Heat pump install';
 
   // asQuote false stops at the proposal, so a job being priced scope by scope
-  // ends up with one quote rather than one per calculator run.
-  async function raiseQuote(asQuote) {
+  // ends up with one quote rather than one per calculator run. another: add
+  // it and clear the calculator for the next item, on the same quote.
+  // Cleared for the next item, which goes on the same quote as its own line.
+  function startAgain() {
+    setAnswers({});
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function raiseQuote(asQuote, another = false) {
     if (!total || !jobId) return;
-    setBusy(asQuote ? 'quote' : 'proposal'); setErr('');
+    setBusy(another ? 'another' : asQuote ? 'quote' : 'proposal'); setErr('');
+    const opts = {
+      jobId, name, lines: total.lines, labour,
+      quoteWording: quoteWording({ plan, lines: total.lines, unit: unitProduct, model: chosenModel }),
+    };
     try {
-      const built = await quoteFromBom(api, {
-        asQuote, jobId, name, lines: total.lines, labour,
-        quoteWording: quoteWording({ plan, lines: total.lines, unit: unitProduct, model: chosenModel }),
-      });
-      if (asQuote && built.quote?.id) { window.location.href = `/quotes/${built.quote.id}`; return; }
-      setMade({ kind: 'proposal', name });
+      if (!asQuote) {
+        await quoteFromBom(api, { ...opts, asQuote: false });
+        setMade({ kind: 'proposal', name });
+        setBusy('');
+        return;
+      }
+      const went = await addToQuote(api, quoteFromBom, opts, { targetRef: quoteTarget, ctx: quoteCtx, another });
+      if (went === 'navigated') return;
+      if (another) startAgain();
+      setMade({ kind: 'added', name, another });
       setBusy('');
     } catch (e) {
       setErr(e.response?.data?.error
-        || (asQuote ? 'Could not raise a quote from this' : 'Could not save this as a proposal'));
+        || (asQuote ? 'Could not add this to a quote' : 'Could not save this as a proposal'));
       setBusy('');
     }
   }
@@ -441,6 +461,8 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
           warnings={warnings}
           jobId={jobId} busy={busy} err={err} made={made}
           onQuote={() => raiseQuote(true)} onProposal={() => raiseQuote(false)} onKit={saveKit}
+          onAnother={() => raiseQuote(true, true)}
+          intoQuote={!!(quoteCtx.quoteId || quoteTarget.current)}
           onPickAll={onPick && (() => {
             for (const l of total.lines) {
               if (l.product && l.qty > 0) onPick({ ...l.product, quantity: l.qty });

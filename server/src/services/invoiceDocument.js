@@ -32,6 +32,7 @@ async function load(id, db = pool) {
   const { rows: [inv] } = await db.query(
     `SELECT i.*,
             c.name AS customer_name, c.email AS customer_email, c.company AS customer_company,
+            c.contact_name AS customer_contact_name,
             c.phone AS customer_phone,
             c.address_street AS customer_address_street, c.address_city AS customer_address_city,
             c.address_region AS customer_address_region, c.address_postcode AS customer_address_postcode,

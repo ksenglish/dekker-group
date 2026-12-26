@@ -70,6 +70,8 @@ function calcTotals(items) {
 }
 
 // Fill {{placeholder}} tokens in a saved email template with this quote's real data
+const { greetingName } = require('../utils/greeting');
+
 function resolveTemplateText(text, ctx) {
   return text.replace(/\{\{\s*([\w]+)\s*\}\}/g, (m, key) => (key in ctx ? ctx[key] : m));
 }
@@ -92,7 +94,7 @@ async function getSenderInfo(userId) {
 async function buildQuoteDescriptionContext({ quote, theme, senderId }) {
   const [{ rows: [customer] }, { rows: [job] }, sender] = await Promise.all([
     quote.customer_id
-      ? pool.query('SELECT name, company FROM customers WHERE id=$1', [quote.customer_id])
+      ? pool.query('SELECT name, company, contact_name FROM customers WHERE id=$1', [quote.customer_id])
       : Promise.resolve({ rows: [] }),
     quote.job_id
       ? pool.query(
@@ -109,7 +111,7 @@ async function buildQuoteDescriptionContext({ quote, theme, senderId }) {
   const name = customer?.name || '';
   const ctx = {
     customer_name: name,
-    customer_first_name: name.split(' ')[0] || '',
+    customer_first_name: greetingName({ contact_name: customer?.contact_name, customer_name: name }, ''),
     customer_company: customer?.company || '',
     company_name: theme?.companyName || '',
     sender_name: sender?.name || '',
@@ -129,7 +131,8 @@ async function buildQuoteEmailContext(q, theme, sender) {
   const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
   return {
     customer_name: q.customer_name || '',
-    customer_first_name: (q.customer_name || '').split(' ')[0] || '',
+    // The contact's first name where there is one (utils/greeting.js).
+    customer_first_name: greetingName({ contact_name: q.customer_contact_name, customer_name: q.customer_name }, ''),
     customer_company: q.customer_company || '',
     company_name: theme.companyName,
     // So one template can serve both kinds of theme: "Please find your
@@ -864,7 +867,7 @@ async function convertToInvoice(req, res) {
 async function getQuoteFull({ id, token }) {
   const { rows: [q] } = await pool.query(
     `SELECT q.*,
-            c.name AS customer_name, c.email AS customer_email,
+            c.name AS customer_name, c.email AS customer_email, c.contact_name AS customer_contact_name,
             c.extra_emails AS customer_extra_emails,
             c.company AS customer_company, c.phone AS customer_phone,
             c.address_street AS customer_address_street, c.address_city AS customer_address_city,
@@ -1165,7 +1168,7 @@ async function downloadPdf(req, res) {
 
 async function getQuoteForEmail(id) {
   const { rows: [q] } = await pool.query(
-    `SELECT q.*, c.name AS customer_name, c.email AS customer_email,
+    `SELECT q.*, c.name AS customer_name, c.email AS customer_email, c.contact_name AS customer_contact_name,
             c.company AS customer_company, c.phone AS customer_phone,
             j.job_number, j.external_ref
      FROM quotes q LEFT JOIN customers c ON c.id=q.customer_id

@@ -24,14 +24,26 @@ export default function CalcResult({
   name, total, labour = [], readBack = [], warnings = [], waiting,
   jobId, busy, err, made,
   onQuote, onProposal, onKit, onPickAll,
+  // intoQuote: adding to a quote that's already open, rather than raising one.
+  // onAnother: add this item to the quote and clear the calculator for the
+  // next, each its own line (Kyle, 26/12/2026).
+  intoQuote = false, onAnother,
   note,
 }) {
   const money = cents => (cents / 100).toLocaleString('en-NZ', {
     minimumFractionDigits: 2, maximumFractionDigits: 2,
   });
 
+  const addedNote = made?.kind === 'added' && (
+    <p className={styles.ok}>Added “{made.name}” to the quote as its own line.{made.another ? ' Price the next item above.' : ''}</p>
+  );
   if (!total) {
-    return <p className={styles.waiting}>{waiting || 'Answer the questions above and the price lands here.'}</p>;
+    return (
+      <>
+        {addedNote}
+        <p className={styles.waiting}>{waiting || 'Answer the questions above and the price lands here.'}</p>
+      </>
+    );
   }
 
   return (
@@ -80,6 +92,7 @@ export default function CalcResult({
       )}
 
       {err && <p className={styles.err}>{err}</p>}
+      {addedNote}
       {made?.kind === 'kit' && (
         <p className={styles.ok}>Saved to the Price List as “{made.name}”.</p>
       )}
@@ -94,12 +107,17 @@ export default function CalcResult({
         {jobId ? (
           // Once it is a proposal, offering the quote again would build a
           // second one off the same take-off and orphan the first.
-          made?.kind !== 'proposal' && (
+          made?.kind !== 'proposal' && made?.kind !== 'added' && (
             <>
               <button type="button" className={styles.primary} disabled={!!busy} onClick={onQuote}>
-                {busy === 'quote' ? 'Raising…' : 'Add to the job as a quote'}
+                {busy === 'quote' ? 'Adding…' : intoQuote ? 'Add to the quote' : 'Add to the job as a quote'}
               </button>
-              {onProposal && (
+              {onAnother && (
+                <button type="button" className={styles.secondary} disabled={!!busy} onClick={onAnother}>
+                  {busy === 'another' ? 'Adding…' : '＋ Add and price another item'}
+                </button>
+              )}
+              {onProposal && !intoQuote && (
                 <button type="button" className={styles.secondary} disabled={!!busy} onClick={onProposal}>
                   {busy === 'proposal' ? 'Saving…' : 'Keep as a proposal'}
                 </button>

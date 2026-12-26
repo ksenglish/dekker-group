@@ -1414,7 +1414,52 @@ const EMAIL_PLACEHOLDERS = [
   ['{{document_type_lower}}', 'The same word in lower case'],
 ];
 
+// Invoice and deposit emails (services/invoiceEmail.js).
+const INVOICE_PLACEHOLDERS = [
+  ['{{customer_first_name}}', 'The contact’s first name, else the customer’s'],
+  ['{{customer_name}}', 'Customer full name (as billed)'],
+  ['{{company_name}}', 'Your company name'],
+  ['{{sender_name}}', 'The staff member sending it'],
+  ['{{invoice_number}}', 'e.g. INV-0042'],
+  ['{{invoice_total}}', 'e.g. $1,234.56'],
+  ['{{amount_due}}', 'What is still owed'],
+  ['{{due_date}}', 'e.g. 9 January 2027'],
+  ['{{job_number}}', 'e.g. JB00885'],
+  ['{{quote_number}}', 'The quote it came from, if any'],
+  ['{{online_link}}', 'Sent as a “View Invoice” button'],
+];
+
+// The booking confirmation (services/bookingConfirm.js).
+const BOOKING_PLACEHOLDERS = [
+  ['{{customer_first_name}}', 'The contact’s first name, else the customer’s'],
+  ['{{customer_name}}', 'Customer full name'],
+  ['{{company_name}}', 'Your company name'],
+  ['{{sender_name}}', 'The staff member sending it'],
+  ['{{job_number}}', 'e.g. JB00885'],
+  ['{{quote_number}}', 'e.g. QT-0563'],
+  ['{{site_address}}', 'Where the work is'],
+  ['{{booked_date}}', 'The date they picked, e.g. Monday 11 January 2027'],
+  ['{{start_date}}', 'The confirmed start date'],
+  ['{{start_time}}', 'The confirmed start time, e.g. 8:00am'],
+  ['{{days}}', 'How many working days it is booked for'],
+];
+
+const TEMPLATE_CATEGORIES = [
+  { category: 'quote', title: 'Quote Email Templates', placeholders: null,
+    hint: 'These appear in the template picker when clicking "Email to Customer" on a quote. The default template loads automatically, and can be swapped or edited before sending.' },
+  { category: 'invoice', title: 'Invoice Email Templates', placeholders: INVOICE_PLACEHOLDERS,
+    hint: 'Loaded when clicking "Email to Customer" on an invoice, to read and change before sending. {{online_link}} becomes a "View Invoice" button.' },
+  { category: 'deposit_invoice', title: 'Deposit Invoice Email Templates', placeholders: INVOICE_PLACEHOLDERS,
+    hint: 'For deposit invoices. Where online booking is on, the link to pick an installation date is added under the "View Deposit Invoice" button by itself.' },
+  { category: 'booking_confirmation', title: 'Booking Confirmation', placeholders: BOOKING_PLACEHOLDERS,
+    hint: 'Sent from a job\'s summary panel to confirm a date the customer pencilled in online, with the start date and time. Not the day-before reminder, which is set under Email.' },
+];
+
 function EmailTemplatesTab() {
+  return <>{TEMPLATE_CATEGORIES.map(c => <TemplateCategory key={c.category} {...c} />)}</>;
+}
+
+function TemplateCategory({ category, title, hint, placeholders }) {
   const canDeleteItems = useMayDelete();
   const [templates, setTemplates] = useState([]);
   const [editing, setEditing] = useState(null); // null | 'new' | template object
@@ -1424,9 +1469,9 @@ function EmailTemplatesTab() {
   const [err, setErr] = useState('');
 
   function load() {
-    api.get('/email-templates', { params: { category: 'quote' } }).then(r => setTemplates(r.data)).catch(() => {});
+    api.get('/email-templates', { params: { category } }).then(r => setTemplates(r.data)).catch(() => {});
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [category]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function openNew() { setForm(EMPTY); setErr(''); setEditing('new'); }
   function openEdit(t) { setForm({ name: t.name, subject: t.subject, body: t.body, is_default: t.is_default }); setErr(''); setEditing(t); }
@@ -1437,7 +1482,7 @@ function EmailTemplatesTab() {
     }
     setSaving(true); setErr('');
     try {
-      if (editing === 'new') await api.post('/email-templates', { ...form, category: 'quote' });
+      if (editing === 'new') await api.post('/email-templates', { ...form, category });
       else await api.put(`/email-templates/${editing.id}`, form);
       setEditing(null);
       load();
@@ -1455,12 +1500,12 @@ function EmailTemplatesTab() {
     <div className={styles.section}>
       <div className={styles.card}>
         <div className={styles.cardHeader}>
-          <h2>Quote Email Templates</h2>
+          <h2>{title}</h2>
           <button className={styles.btnPrimary} onClick={openNew}>+ New Template</button>
         </div>
         <div className={styles.cardBody}>
           <p className={styles.hint} style={{ marginBottom: 12 }}>
-            These appear in the template picker when clicking "Email to Customer" on a quote. The default template loads automatically, and can be swapped or edited before sending.
+            {hint}
           </p>
           {templates.length === 0 && <p style={{ color: 'var(--color-text-muted)', fontSize: 14 }}>No templates yet.</p>}
           {templates.map(t => (
@@ -1504,10 +1549,10 @@ function EmailTemplatesTab() {
                   placeholder={'Hi {{customer_first_name}},\n\nPlease find your quote attached…'}
                   style={{ width: '100%', padding: '8px 10px', border: '1px solid var(--color-border)', borderRadius: 6, fontSize: 13, resize: 'vertical', boxSizing: 'border-box', fontFamily: 'inherit' }} />
               </div>
-              <PlaceholderList placeholders={EMAIL_PLACEHOLDERS} />
+              <PlaceholderList placeholders={placeholders || EMAIL_PLACEHOLDERS} />
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
                 <input type="checkbox" checked={form.is_default} onChange={e => setForm(f => ({ ...f, is_default: e.target.checked }))} />
-                Use as the default quote email template
+                Use as the default for this kind of email
               </label>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 24 }}>

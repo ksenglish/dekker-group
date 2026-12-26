@@ -56,8 +56,8 @@ export default function PublicBooking() {
 
         {view.booked ? (
           <div style={s.ok}>
-            <strong>You&rsquo;re booked in.</strong> We&rsquo;ll start on <strong>{view.booked_label}</strong>.
-            We&rsquo;ll be in touch before then. If you need to change it, just reply to our email or give us a call.
+            <strong>Thanks, your date is pencilled in:</strong> <strong>{view.booked_label}</strong>.
+            The team will be in touch closer to the time to confirm the start date and time.
           </div>
         ) : view.closed ? (
           <p style={{ ...s.muted, marginTop: 14 }}>Online booking isn&rsquo;t available right now. Please get in touch with us to book your date.</p>

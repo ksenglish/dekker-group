@@ -460,6 +460,45 @@ router.put('/job-reminders', authenticate, requireRole('admin'), async (req, res
   catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// A job's reminder emails: its visit days and which get one, and the office
+// asking for one before a chosen day (Kyle, 26/12/2026).
+router.get('/job-reminders/job/:jobId', authenticate, requireRole('admin', 'office'), async (req, res) => {
+  const jr = require('../services/jobReminders');
+  try { res.json(await jr.jobReminderDays(req.params.jobId)); }
+  catch (err) {
+    if (err instanceof jr.ReminderError) return res.status(err.status).json({ error: err.message });
+    console.error('[reminders] job days failed:', err.message); res.status(500).json({ error: 'Server error' });
+  }
+});
+
+router.post('/job-reminders/job/:jobId', authenticate, requireRole('admin', 'office'), async (req, res) => {
+  const jr = require('../services/jobReminders');
+  try { res.json(await jr.requestReminder(req.params.jobId, req.body?.date, req.user?.id)); }
+  catch (err) {
+    if (err instanceof jr.ReminderError) return res.status(err.status).json({ error: err.message });
+    console.error('[reminders] request failed:', err.message); res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// A date the customer pencilled in online: its state on the job, and the
+// office confirming it (services/bookingConfirm.js).
+const bookingRoute = fn => async (req, res) => {
+  const bc = require('../services/bookingConfirm');
+  try { res.json(await fn(bc, req)); }
+  catch (err) {
+    if (err instanceof bc.ConfirmError) return res.status(err.status).json({ error: err.message });
+    console.error('[booking] confirm route failed:', err.message); res.status(500).json({ error: 'Server error' });
+  }
+};
+router.get('/booking-confirm/job/:jobId', authenticate, requireRole('admin', 'office'),
+  bookingRoute((bc, req) => bc.jobStatus(req.params.jobId)));
+router.post('/booking-confirm/job/:jobId/called', authenticate, requireRole('admin', 'office'),
+  bookingRoute((bc, req) => bc.markCalled(req.params.jobId, req.user?.id)));
+router.get('/booking-confirm/job/:jobId/draft', authenticate, requireRole('admin', 'office'),
+  bookingRoute((bc, req) => bc.confirmationDraft(req.params.jobId, req.query, req.user?.id)));
+router.post('/booking-confirm/job/:jobId/send', authenticate, requireRole('admin', 'office'),
+  bookingRoute((bc, req) => bc.sendConfirmation(req.params.jobId, req.body || {}, req.user?.id)));
+
 // Deposits, the booking link and the final invoice
 // (services/quoteAcceptance.js): the default for jobs, off to start with.
 router.get('/quote-acceptance', authenticate, requireRole('admin'), async (req, res) => {

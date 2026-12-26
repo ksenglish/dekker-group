@@ -263,7 +263,22 @@ function DirectCosts({ refreshKey }) {
                         </span>
                       ) : r.item_count}
                     </td>
-                    <td className={styles.num}>{fmtMoney(r.total_cents)}</td>
+                    <td className={styles.num}>
+                      {fmtMoney(r.total_cents)}
+                      {/* Its lines against the document's own total: a bill
+                          that adds up goes to Xero by itself; one that doesn't
+                          waits here for the office (Kyle, 26/12/2026). */}
+                      {r.total_check === 'mismatch' && (
+                        <div style={{ color: '#b91c1c', fontSize: 12, fontWeight: 600 }} title={r.total_check_note || ''}>
+                          ⚠ Doesn&rsquo;t match the PDF
+                          {r.total_incl_gst != null ? ` (${fmtMoney(Math.round(Number(r.total_incl_gst) * 100))} incl.)` : ''}
+                        </div>
+                      )}
+                      {r.auto_sent_at && <div style={{ color: '#15803d', fontSize: 12 }}>Sent to Xero by itself</div>}
+                      {r.auto_send_error && !r.xero_bill_id && (
+                        <div style={{ color: '#b45309', fontSize: 12 }} title={r.auto_send_error}>Couldn&rsquo;t send by itself</div>
+                      )}
+                    </td>
                     <td className={styles.num}>
                       <a
                         className={styles.viewLink}
@@ -276,6 +291,13 @@ function DirectCosts({ refreshKey }) {
                       {xeroOn && <div style={{ marginTop: 6 }}><XeroBillButton doc={r} className={styles.smallBtn} /></div>}
                     </td>
                   </tr>
+                  {(r.total_check === 'mismatch' || (r.auto_send_error && !r.xero_bill_id)) && (
+                    <tr>
+                      <td colSpan={6} style={{ paddingTop: 0, fontSize: 13, color: '#7f1d1d' }}>
+                        {r.total_check === 'mismatch' ? r.total_check_note : `Not sent by itself: ${r.auto_send_error} Approve it once that's fixed.`}
+                      </td>
+                    </tr>
+                  )}
                   {viewing === r.id && (
                     <tr>
                       <td colSpan={6} style={{ paddingTop: 0 }}>

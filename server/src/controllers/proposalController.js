@@ -218,6 +218,19 @@ async function update(req, res) {
        'quote_wording' in b ? cleanWording(b.quote_wording) : existing.quote_wording, id]
     );
 
+    // The pictures its quote line shows (Kyle, 26/12/2026): a product kept for
+    // them, whose image is the thumbnail and whose brochure goes first, e.g.
+    // a fence style's install photo and technical drawing. Empty: the dearest
+    // product's, as before (utils/quoteLineMedia.js).
+    if ('media_product_id' in b) {
+      const mid = b.media_product_id || null;
+      if (mid) {
+        const { rows: [p] } = await client.query('SELECT id FROM products WHERE id = $1', [mid]);
+        if (!p) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'That picture is no longer on the Price List.' }); }
+      }
+      await client.query('UPDATE job_proposals SET media_product_id = $1 WHERE id = $2', [mid, id]);
+    }
+
     // How many people the job needs (1 to 6; empty: the default of 2). It sets
     // how many days the customer's installation booking takes
     // (services/quoteAcceptance.js).
@@ -430,6 +443,42 @@ async function createQuote(req, res) {
     const scopes = chosen.map(scopeDescription).filter(Boolean);
     const quoteDescription = [docTheme?.quoteDescription || '', ...scopes]
       .filter(Boolean).join('<div><br></div>') || null;
+
+    // Into a quote that's already open (Kyle, 26/12/2026): the presenter
+    // opened from a quote, or a second item priced on the same quote, adds
+    // its lines and wording there instead of raising another quote.
+    const intoId = req.body?.quote_id || null;
+    if (intoId) {
+      const { rows: [into] } = await pool.query('SELECT id, job_id, status, notes FROM quotes WHERE id = $1', [intoId]);
+      if (!into || into.job_id !== jobId) return res.status(404).json({ error: 'That quote is not on this job' });
+      if (['accepted', 'declined', 'cancelled'].includes(into.status)) {
+        return res.status(400).json({ error: `That quote is ${into.status}, so nothing more can go on it` });
+      }
+      await client.query('BEGIN');
+      for (const l of lines) {
+        await client.query(
+          `INSERT INTO line_items (job_id, quote_id, description, quantity, unit_price, product_id, product_name, proposal_id, unit_cost_cents)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [jobId, into.id, l.description, l.quantity, l.unit_price,
+           l.product_id || null, l.product_name || null, l.proposal_id || null,
+           Number.isFinite(l.unit_cost_cents) && l.unit_cost_cents >= 0 ? Math.round(l.unit_cost_cents) : null]
+        );
+      }
+      const notes = [into.notes || '', ...scopes].filter(Boolean).join('<div><br></div>') || null;
+      const { rows: [quote] } = await client.query(
+        `WITH t AS (SELECT COALESCE(SUM(ROUND(quantity * unit_price)), 0)::int AS sub FROM line_items WHERE quote_id = $1)
+         UPDATE quotes SET subtotal = t.sub, gst = ROUND(t.sub * $3::numeric)::int, total = t.sub + ROUND(t.sub * $3::numeric)::int,
+                notes = $2, updated_at = NOW()
+           FROM t WHERE quotes.id = $1 RETURNING quotes.*`,
+        [into.id, notes, GST_RATE]
+      );
+      await client.query(
+        'UPDATE job_proposals SET quoted_on=$1, updated_at=NOW() WHERE id = ANY($2::uuid[])',
+        [into.id, chosen.map(p => p.id)]
+      );
+      await client.query('COMMIT');
+      return res.status(200).json({ quote, lines: lines.length, added: true });
+    }
 
     await client.query('BEGIN');
     const { rows: [quote] } = await client.query(

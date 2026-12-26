@@ -34,6 +34,7 @@
 // being accepted or the job being completed.
 const crypto = require('crypto');
 const pool = require('../db/pool');
+const { greetingName } = require('../utils/greeting');
 const { appUrl } = require('../utils/appUrl');
 const { logActivity } = require('../utils/activity');
 const { findJobType } = require('./jobTypes');
@@ -50,7 +51,8 @@ const DEFAULTS = {
 };
 const FINAL_DUE_DAYS = 7;
 const MAX_JOB_DAYS = 15;
-const MAX_OFFERED = 20;
+// The first 10 free dates (Kyle, 26/12/2026).
+const MAX_OFFERED = 10;
 const GST_RATE = 0.15;
 
 class SettingsError extends Error { constructor(m) { super(m); this.status = 400; } }
@@ -225,7 +227,8 @@ async function loadQuote(where, value, db = pool) {
             q.deposit_invoice_id, q.booking_token, q.booking_sent_at, q.booked_at,
             to_char(q.booked_date, 'YYYY-MM-DD') AS booked_date, q.theme_id,
             q.notes AS quote_notes,
-            c.name AS customer_name, c.email AS customer_email,
+            c.name AS customer_name, c.email AS customer_email, c.contact_name AS customer_contact_name,
+            q.created_by, j.site_address AS job_site_address,
             j.type AS job_type, j.job_number, j.status AS job_status, j.billing_automation,
             -- How many to book: the job's own setting, else the calculator's
             -- (the proposal the quote came from, else the job's), else the default.
@@ -564,7 +567,7 @@ async function publicView(token) {
   if (!/^[0-9a-f-]{36}$/i.test(String(token || ''))) throw new BookingError('Not found', 404);
   const q = await loadQuote('q.booking_token', token);
   if (!q || q.status !== 'accepted') throw new BookingError('Not found', 404);
-  const base = { quote: quoteNo(q), customer: String(q.customer_name || '').split(/\s+/)[0] || '', job_type: q.job_type };
+  const base = { quote: quoteNo(q), customer: greetingName({ contact_name: q.customer_contact_name, customer_name: q.customer_name }, ''), job_type: q.job_type };
   if (q.booked_date) return { ...base, booked: true, booked_date: q.booked_date, booked_label: niceDate(q.booked_date) };
   const s = await getSettings();
   if (!s.booking_enabled || !isOn(q, s)) return { ...base, closed: true, dates: [] };
@@ -612,11 +615,19 @@ async function book(token, date) {
       }
     }
     await client.query('UPDATE quotes SET booked_at = NOW(), booked_date = $1 WHERE id = $2', [date, q.id]);
-    await client.query(
-      `UPDATE jobs SET status = 'scheduled', updated_at = NOW() WHERE id = $1 AND status IN ('new','quoted')`, [q.job_id]);
     await client.query('COMMIT');
+    // The job moves to Scheduled, from wherever it was before that, the sale
+    // stage included (Kyle, 26/12/2026). By label, so a renamed status still works.
+    const flow = require('../utils/jobStatusFlow');
+    await (flow.advanceJobStatusByLabel(q.job_id, l => /schedul/.test(l))
+      .then(moved => moved || flow.advanceJobStatus(q.job_id, 'scheduled')))
+      .catch(err => console.error('[booking] job status not moved:', err.message));
     await logActivity({ type: 'install_booked', entity_type: 'quote', entity_id: q.id,
       message: `${q.customer_name || 'The customer'} booked their installation online for ${niceDate(date)} (${a.size.days} day${a.size.days === 1 ? '' : 's'}, ${[...new Set(booked.map(b => b.user))].join(', ')})` });
+    // The customer's confirmation, and the office and salesperson told
+    // (services/bookingConfirm.js). Never undoes the booking.
+    await require('./bookingConfirm').onBooked(q, date, a.size.days, [...new Set(booked.map(b => b.user))])
+      .catch(err => console.error('[booking] booking emails failed:', err.message));
     return { booked: true, booked_date: date, booked_label: niceDate(date), days: a.size.days };
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -630,4 +641,6 @@ module.exports = {
   getSettings, saveSettings, jobSetting, setJobSetting,
   onAccepted, bookingForEmail, bookingSent, onJobComplete, onFinalApproved,
   publicView, book, labourHours, sizeJob, isPublicHoliday, SettingsError, BookingError, DEFAULTS,
+  // For services/bookingConfirm.js.
+  isWorkingDay, closures, addDays, todayNz, niceDate, quoteNo, loadQuote,
 };
