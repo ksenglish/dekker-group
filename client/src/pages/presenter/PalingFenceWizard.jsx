@@ -5,11 +5,27 @@ import RunPlanner, { segmentsOf } from '../../components/plan/RunPlanner';
 import StepFlow, { visibleSteps, reachedThrough } from '../../components/calc/StepFlow';
 import CalcResult from '../../components/calc/CalcResult';
 import { quoteFromBom, kitFromBom, describeBom } from '../../components/calc/bomToQuote';
-import { takeOff, priceUp, readSpec, quoteWording, gatesFor, priceGate, gateWording, gateName } from './palingFence';
-import { FenceGlyph, MeasureGlyph } from './palingArt';
+import {
+  takeOff, priceUp, readSpec, quoteWording, gatesFor, priceGate, gateWording, gateName,
+  STYLE_KEYS, styleTakeOff, priceStyle, styleWording,
+  oldFence, demolitionLine, pickBins, disposalLine, paintingLine,
+} from './palingFence';
+import { FenceGlyph, MeasureGlyph, StyleGlyph } from './palingArt';
+import { segmentsOf as planSegments } from '../../components/plan/planGeometry';
+import { shapesOf, activeIdOf } from '../../components/plan/planShapes';
+import { planToDataUrl } from '../../components/plan/planSvg';
 import styles from './PalingFenceWizard.module.css';
 
-// Quoting a timber paling fence, one question at a time.
+// Quoting a fence, one question at a time.
+//
+// The Fence calculator (Kyle, 27/12/2026; it was the Timber Paling Fence).
+// It asks how the fence is measured (typed, drawn, or a drawing already on
+// the job), then the style: timber paling as before, or aluminium, chain link
+// or composite, each counted the Urban Group way and priced off its own parts
+// in Presenter Setup. Taking an old fence out, a skip bin for it, and painting
+// or staining a timber fence are each their own line on the quote, like gates.
+//
+// What follows is how the timber paling questions came to be.
 //
 // The same take-off as before — palingFence.js is untouched, and the numbers
 // this produces are the numbers that calculator produced. What is different is
@@ -42,6 +58,8 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [made, setMade] = useState(null);
+  // The drawing the runs were taken from, when they came off the job's.
+  const [fromDrawing, setFromDrawing] = useState('');
   // The quote this calculator adds to: the one the presenter was opened from,
   // else the one its first item raised. Each item is its own line on it.
   const quoteCtx = usePresenterQuote();
@@ -64,7 +82,15 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
       // Changing how it is measured throws away what was measured the other
       // way. Keeping it would price a drawn fence off typed lengths nobody
       // can see any more.
-      if (id === 'measure' && a.measure !== value) { delete next.runs; setPoints([]); }
+      if (id === 'measure' && a.measure !== value) { delete next.runs; setPoints([]); setFromDrawing(''); }
+      // Another style has its own heights, gates, and no cap or paint unless
+      // it's timber.
+      if (id === 'style' && a.style !== value) {
+        delete next.height; delete next.cap; delete next.gatePicks; delete next.paint;
+      }
+      // No old fence: nothing to size or get rid of.
+      if (id === 'demolish' && !value) { delete next.oldFence; delete next.dispose; }
+      if (id === 'oldFence') delete next.dispose;
       // No gateways means there is no width to remember. Left behind it comes
       // back the next time one is added, as a number nobody chose.
       if (id === 'gates' && !value) { delete next.gateWidth; delete next.gatePicks; }
@@ -78,45 +104,77 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
 
   // ── The questions ─────────────────────────────────────────────────────────
   const steps = useMemo(() => {
-    const tallest = Math.max(2000, ...spec.heights.map(h => h.mm));
+    const timber = answers.style === 'timber';
+    const styleSpec = !timber && answers.style ? spec.styles[answers.style] : null;
+    const heights = styleSpec ? styleSpec.heights : spec.heights;
+    const tallest = Math.max(2000, ...heights.map(h => h.mm));
+    const old = answers.oldFence ? oldFence(answers.oldFence) : null;
+    const bins = old ? pickBins({ old, spec }) : null;
+    const fenceLength = (answers.runs || []).reduce((t, m) => t + (m > 0 ? m : 0), 0);
     return [
       {
         id: 'measure',
-        question: 'How shall we measure the fence?',
-        hint: 'Either works. Drawing it keeps the corners, which is what decides the posts.',
+        // The first question (Kyle, 27/12/2026): type, draw, or a drawing
+        // already on the job.
+        question: 'Enter the measurements, draw, or use an existing drawing?',
+        hint: 'Drawing it keeps the corners, which is what decides the posts.',
         kind: 'choice',
         options: [
+          { value: 'type', label: 'Enter the measurements',
+            sub: 'One run at a time, in metres', node: <MeasureGlyph kind="type" /> },
           { value: 'draw', label: 'Draw the fence line',
             sub: 'Press and drag out each run', node: <MeasureGlyph kind="draw" /> },
-          { value: 'type', label: 'Type the lengths',
-            sub: 'One run at a time, in metres', node: <MeasureGlyph kind="type" /> },
+          ...(jobId ? [{ value: 'existing', label: 'Use an existing drawing',
+            sub: 'A fence sketched in the job\'s drawing tool', node: <MeasureGlyph kind="existing" /> }] : []),
         ],
       },
       {
         id: 'runs',
-        question: answers.measure === 'draw' ? 'Draw the fence line' : 'How long is each run?',
+        question: answers.measure === 'draw' ? 'Draw the fence line'
+          : answers.measure === 'existing' ? 'Which drawing?' : 'How long is each run?',
         hint: answers.measure === 'draw'
           ? 'Drag the next run off the end of the last one. Type over any measurement to make it exact.'
-          : 'A run is a straight length between corners. Add one for each.',
+          : answers.measure === 'existing'
+            ? 'The drawings saved on this job. Pick the one with the fence on it.'
+            : 'A run is a straight length between corners. Add one for each.',
         kind: 'custom',
         render: ({ value, set }) => (answers.measure === 'draw'
           ? <DrawnRuns value={value} onOpen={() => setDrawing(true)} />
-          : <TypedRuns value={value} set={set} />),
+          : answers.measure === 'existing'
+            ? <ExistingDrawing jobId={jobId} value={value} picked={fromDrawing}
+              onUse={(runList, label) => { setFromDrawing(label); set(runList); }} />
+            : <TypedRuns value={value} set={set} />),
+      },
+      {
+        id: 'style',
+        question: 'Which style of fence?',
+        hint: 'Timber paling is built from posts, rails and palings. The others are priced off the parts set up for them in Presenter Setup.',
+        kind: 'choice',
+        options: [
+          { value: 'timber', label: 'Timber paling', sub: 'Posts, rails and palings',
+            node: <FenceGlyph heightMm={1800} rails={3} tallestMm={2000} /> },
+          ...STYLE_KEYS.map(k => ({
+            value: k, label: spec.styles[k].label, sub: spec.styles[k].sub, node: <StyleGlyph kind={k} />,
+          })),
+        ],
       },
       {
         id: 'height',
         question: 'How high?',
-        hint: 'Ground to the top of the palings. The rails come with the height.',
+        hint: timber ? 'Ground to the top of the palings. The rails come with the height.' : 'Ground to the top of the fence.',
         kind: 'choice',
-        options: spec.heights.map(h => ({
+        options: heights.map(h => ({
           value: h.mm,
           label: `${(h.mm / 1000).toFixed(1)}m`,
-          sub: `${h.rails} ${h.rails === 1 ? 'rail' : 'rails'}`,
-          node: <FenceGlyph heightMm={h.mm} rails={h.rails} tallestMm={tallest} />,
+          sub: timber ? `${h.rails} ${h.rails === 1 ? 'rail' : 'rails'}` : styleSpec?.label,
+          node: timber
+            ? <FenceGlyph heightMm={h.mm} rails={h.rails} tallestMm={tallest} />
+            : <StyleGlyph kind={answers.style} />,
         })),
       },
       {
         id: 'cap',
+        when: a => a.style === 'timber',
         question: 'A cap along the top?',
         hint: 'A rail laid flat over the palings. It finishes the line off and keeps the weather off the end grain.',
         kind: 'choice',
@@ -168,12 +226,67 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
         hint: 'Pick the gate for each gateway, which side it hinges on as seen from the street, and which way it opens. Or leave a gateway as an opening only.',
         kind: 'custom',
         render: ({ value, set }) => (
-          <GatePicks count={Number(answers.gates) || 0} options={gatesFor(spec, answers.height)}
+          <GatePicks count={Number(answers.gates) || 0} options={gatesFor(spec, answers.height)
+            // A timber gate in an aluminium fence is a trap, not a choice.
+            .filter(g => timber || !/timber/i.test(g.range))}
             value={value} set={set} products={products} spec={spec} />
         ),
       },
+      {
+        id: 'paint',
+        // Timber only (Kyle, 27/12/2026), priced by the square metre.
+        when: a => a.style === 'timber',
+        question: 'Painting or staining?',
+        hint: spec.painting.perM2 > 0
+          ? `$${money(Math.round(spec.painting.perM2 * 100))} a square metre of fence face, its own line on the quote.`
+          : 'Its own line on the quote. Set the rate per square metre in Presenter Setup.',
+        kind: 'choice',
+        options: [
+          { value: 0, label: 'No', sub: 'Left as it is', node: <FenceGlyph heightMm={answers.height || 1800} rails={3} tallestMm={2000} /> },
+          { value: 1, label: 'Yes, one side',
+            sub: fenceLength && answers.height ? `${(fenceLength * answers.height / 1000).toFixed(1)}m²` : 'The street side',
+            node: <FenceGlyph heightMm={answers.height || 1800} rails={3} tallestMm={2000} /> },
+          { value: 2, label: 'Yes, both sides',
+            sub: fenceLength && answers.height ? `${(fenceLength * answers.height / 1000 * 2).toFixed(1)}m²` : 'Both faces',
+            node: <FenceGlyph heightMm={answers.height || 1800} rails={3} tallestMm={2000} /> },
+        ],
+      },
+      {
+        id: 'demolish',
+        question: 'Demolishing an existing fence?',
+        hint: 'Taking the old one out is its own line on the quote, by the metre.',
+        kind: 'choice',
+        options: [
+          { value: true, label: 'Yes', sub: 'An old fence comes out first', node: <FenceGlyph heightMm={1500} rails={2} gap tallestMm={2000} /> },
+          { value: false, label: 'No', sub: 'Nothing to take out', node: <FenceGlyph heightMm={0} rails={0} tallestMm={2000} /> },
+        ],
+      },
+      {
+        id: 'oldFence',
+        when: a => a.demolish === true,
+        question: 'How much fence comes out?',
+        hint: 'Its length in metres, or its face in square metres, and how high it is.',
+        kind: 'custom',
+        render: ({ value, set }) => (
+          <OldFenceSize value={value} set={set} lengthM={fenceLength} heightM={(answers.height || 1800) / 1000} />
+        ),
+      },
+      {
+        id: 'dispose',
+        when: a => a.demolish === true,
+        question: 'A skip bin to get rid of it?',
+        hint: old ? `About ${old.m2}m² of old fence, roughly ${bins?.volume ?? 0}m³ once it's broken up.` : '',
+        kind: 'choice',
+        options: [
+          { value: true,
+            label: bins ? `Yes, ${bins.count > 1 ? `${bins.count} × ` : ''}${bins.bin.m3}m³ bin` : 'Yes',
+            sub: bins && bins.bin.price > 0 ? `$${money(Math.round(bins.bin.price * 100) * bins.count)} + GST` : 'Its own line on the quote',
+            node: <BinGlyph /> },
+          { value: false, label: 'No', sub: 'It goes another way', node: <FenceGlyph heightMm={0} rails={0} tallestMm={2000} /> },
+        ],
+      },
     ];
-  }, [spec, products, answers.measure, answers.height, answers.gates]);
+  }, [spec, products, jobId, fromDrawing, answers.measure, answers.style, answers.height, answers.gates, answers.runs, answers.oldFence]);
 
   // Every question that applies, answered. Until then there is no take-off:
   // a half-answered form has no price, and showing one for the height it
@@ -185,16 +298,41 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
 
   // ── The take-off ──────────────────────────────────────────────────────────
   const runs = useMemo(() => (answers.runs || []).filter(m => m > 0), [answers.runs]);
-  const plan = useMemo(() => (!done ? null : takeOff({
-    runs,
-    heightMm: answers.height,
-    spec,
-    topCap: answers.cap === true,
-    openings: Number(answers.gates) || 0,
-    openingWidthMm: Math.round((Number(answers.gateWidth) || 0) * 1000),
-  })), [done, runs, answers.height, answers.cap, answers.gates, answers.gateWidth, spec]);
+  const isTimber = answers.style === 'timber';
+  const plan = useMemo(() => {
+    if (!done) return null;
+    const common = {
+      runs, heightMm: answers.height, spec,
+      openings: Number(answers.gates) || 0,
+      openingWidthMm: Math.round((Number(answers.gateWidth) || 0) * 1000),
+    };
+    return isTimber
+      ? takeOff({ ...common, topCap: answers.cap === true })
+      : styleTakeOff({ ...common, styleKey: answers.style });
+  }, [done, isTimber, runs, answers.height, answers.cap, answers.gates, answers.gateWidth, answers.style, spec]);
 
-  const total = useMemo(() => priceUp({ plan, spec, products }), [plan, spec, products]);
+  const total = useMemo(() => (isTimber ? priceUp({ plan, spec, products }) : priceStyle({ plan, spec, products })),
+    [isTimber, plan, spec, products]);
+
+  // Demolition, a skip bin and painting: each its own line (Kyle, 27/12/2026).
+  const extras = useMemo(() => {
+    if (!plan) return [];
+    const out = [];
+    const old = answers.demolish && answers.oldFence ? oldFence(answers.oldFence) : null;
+    if (old) {
+      const d = demolitionLine({ old, spec });
+      out.push({ ...d, key: 'demolish', name: `Demolish the existing fence — ${old.metres}m` });
+      if (answers.dispose) {
+        const b = disposalLine({ old, spec, products });
+        if (b) out.push({ ...b, key: 'dispose', name: `Disposal — ${b.count > 1 ? `${b.count} × ` : ''}${b.name}` });
+      }
+    }
+    if (isTimber && Number(answers.paint) > 0) {
+      const p = paintingLine({ plan, sides: Number(answers.paint), spec });
+      if (p) out.push({ ...p, key: 'paint', name: `Painting or staining — ${p.m2}m²` });
+    }
+    return out;
+  }, [plan, isTimber, spec, products, answers.demolish, answers.oldFence, answers.dispose, answers.paint]);
 
   // The gates picked, each priced from its own kit.
   const gates = useMemo(() => {
@@ -209,9 +347,10 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
     }).filter(Boolean);
   }, [plan, spec, products, answers.gatePicks]);
   const fenceMedia = useMemo(() => {
-    const h = spec.heights.find(x => x.mm === Number(answers.height));
+    const list = isTimber ? spec.heights : (spec.styles[answers.style]?.heights || []);
+    const h = list.find(x => x.mm === Number(answers.height));
     return h?.mediaProductId || null;
-  }, [spec, answers.height]);
+  }, [spec, isTimber, answers.style, answers.height]);
 
   useEffect(() => { onQuantityChange?.(plan ? plan.fenceMetres : 0); }, [plan, onQuantityChange]);
 
@@ -219,26 +358,31 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
   // wants them as their own lines with their own cost against them.
   const labour = useMemo(() => {
     if (!plan) return [];
-    const l = spec.labour || {};
+    const l = (isTimber ? spec.labour : spec.styles[answers.style]?.labour) || {};
     return [
       { label: 'Install the fence', quantity: plan.fenceMetres,
         charge: Math.round((l.perMetre || 0) * 100), cost: Math.round((l.costPerMetre || 0) * 100) },
       { label: 'Dig and concrete the posts', quantity: plan.posts,
         charge: Math.round((l.perPost || 0) * 100), cost: Math.round((l.costPerPost || 0) * 100) },
     ].filter(x => x.quantity > 0 && x.charge > 0);
-  }, [plan, spec]);
+  }, [plan, spec, isTimber, answers.style]);
 
   // ── Onto the job ──────────────────────────────────────────────────────────
+  const styleName = isTimber ? 'Paling fence' : `${spec.styles[answers.style]?.label || 'Fence'} fence`;
   const name = plan
-    ? `Paling fence — ${plan.fenceMetres}m at ${(plan.heightMm / 1000).toFixed(1)}m`
-    : 'Paling fence';
+    ? `${styleName} — ${plan.fenceMetres}m at ${(plan.heightMm / 1000).toFixed(1)}m`
+    : styleName;
+  // An extra with no rate set in Presenter Setup is left off rather than put
+  // on the quote at nothing; the result says so.
+  const pricedExtras = extras.filter(x => !x.unpriced);
+  const unpricedExtras = extras.filter(x => x.unpriced);
 
   // asQuote false stops at the proposal, so a job being priced scope by scope
   // ends up with one quote rather than one per calculator run. another: add
   // it and clear the calculator for the next item, on the same quote.
   // Cleared for the next item, which goes on the same quote as its own line.
   function startAgain() {
-    setAnswers({}); setPoints([]);
+    setAnswers({}); setPoints([]); setFromDrawing('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -247,14 +391,18 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
     setBusy(another ? 'another' : asQuote ? 'quote' : 'proposal'); setErr('');
     const opts = {
       jobId, name, lines: total.lines, labour,
-      quoteWording: quoteWording({ plan, lines: total.lines, gatesPicked: gates.length }),
+      quoteWording: isTimber
+        ? quoteWording({ plan, lines: total.lines, gatesPicked: gates.length })
+        : styleWording({ plan, lines: total.lines, gatesPicked: gates.length }),
       mediaProductId: fenceMedia,
     };
     // Each gate is its own line on the same quote, after the fence.
     const gateOpts = gates.map(g => ({
       jobId, name: g.name, lines: g.priced.lines, labour: g.priced.labour,
       quoteWording: gateWording({ gate: g.gate, pick: g.pick, widthMm: g.widthMm, heightMm: plan.heightMm, lines: g.priced.lines }),
-    }));
+    })).concat(pricedExtras.map(x => ({
+      jobId, name: x.name, lines: x.lines || [], labour: x.labour || [], quoteWording: x.wording,
+    })));
     try {
       if (!asQuote) {
         await quoteFromBom(api, { ...opts, asQuote: false });
@@ -297,9 +445,15 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
   // shared with the other calculators; what goes in it is this one's business.
   const readBack = plan ? [
     { label: 'Fence', value: `${plan.fenceMetres}m over ${plan.runCount} run${plan.runCount === 1 ? '' : 's'}` },
-    { label: 'Posts', value: `${plan.posts} at ${plan.postLengthMm}mm, ${plan.concreteBags} bags` },
-    { label: 'Bays', value: `${plan.bays}, widest ${(plan.widestBayMm / 1000).toFixed(2)}m` },
-    { label: 'Palings', value: `${plan.palings} at ${plan.palingCoverMm}mm cover` },
+    ...(isTimber ? [
+      { label: 'Posts', value: `${plan.posts} at ${plan.postLengthMm}mm, ${plan.concreteBags} bags` },
+      { label: 'Bays', value: `${plan.bays}, widest ${(plan.widestBayMm / 1000).toFixed(2)}m` },
+      { label: 'Palings', value: `${plan.palings} at ${plan.palingCoverMm}mm cover` },
+    ] : [
+      { label: 'Style', value: plan.styleLabel },
+      { label: 'Posts', value: String(plan.posts) },
+      { label: 'Bays', value: `${plan.bays} at up to ${(plan.panelWidthMm / 1000).toFixed(2)}m` },
+    ]),
     ...(plan.openings > 0
       ? [{ label: 'Gateways', value: `${plan.openings} at ${(plan.openingWidthMm / 1000).toFixed(2)}m` }]
       : []),
@@ -307,6 +461,13 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
       label: `Gate ${g.i + 1}`,
       value: `${g.gate.model}, hinged ${g.pick.hinge}, opens ${g.pick.swing}: $${money(g.priced.incGst)} incl. GST, its own line`,
     })),
+    ...extras.map(x => ({
+      label: { demolish: 'Demolition', dispose: 'Disposal', paint: 'Painting' }[x.key],
+      value: x.unpriced
+        ? `${x.name}: no rate set in Presenter Setup, so it is left off the quote`
+        : `${x.name}: $${money(Math.round(x.exGst * 1.15))} incl. GST, its own line`,
+    })),
+    ...(fromDrawing ? [{ label: 'Measured from', value: fromDrawing }] : []),
   ] : [];
 
   if (loading) return <div className={styles.loading}>Loading the price list…</div>;
@@ -318,8 +479,11 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
           total={total} labour={labour} readBack={readBack} name={name}
           note={total && <>
             Goes on as one line at ${money(total.exGst)} + GST, with each product&rsquo;s
-            Quote Description under it. The posts, palings and concrete are still there
-            to be ordered once the quote is accepted.
+            Quote Description under it. The parts are still there to be ordered once the
+            quote is accepted.
+            {pricedExtras.length > 0 && <> {pricedExtras.map(x => x.name).join(', ')} {pricedExtras.length === 1 ? 'goes' : 'go'} on as {pricedExtras.length === 1 ? 'its own line' : 'their own lines'}.</>}
+            {unpricedExtras.length > 0 && <> <strong>Not added:</strong> {unpricedExtras.map(x => x.name).join(', ')}: set the rate in Presenter Setup › Fence calculator.</>}
+            {total.missing?.length > 0 && <> <strong>No product picked yet:</strong> {total.missing.join(', ')}.</>}
           </>}
           jobId={jobId} busy={busy} err={err} made={made}
           onQuote={() => raiseQuote(true)} onProposal={() => raiseQuote(false)} onKit={saveKit}
@@ -465,7 +629,7 @@ function GatePicks({ count, options, value, set, products, spec }) {
   if (!options.length) {
     return (
       <div className={styles.runsBlock}>
-        <p style={{ color: '#64748b' }}>No gates are set up for this height yet. Add them in Presenter Setup › Timber Paling Fence › Gates. For now the gateways go on as openings only.</p>
+        <p style={{ color: '#64748b' }}>No gates are set up for this height yet. Add them in Presenter Setup › Fence Calculator › Gates. For now the gateways go on as openings only.</p>
         <button type="button" className={styles.go} onClick={() => set(picks.map(() => ({ none: true })))}>Next</button>
       </div>
     );
@@ -535,6 +699,177 @@ function GatePicks({ count, options, value, set, products, spec }) {
       })}
       <div className={styles.runActions}>
         <button type="button" className={styles.go} disabled={!ready} onClick={() => set(picks)}>Next</button>
+      </div>
+    </div>
+  );
+}
+
+/** A skip bin, for the disposal question. */
+function BinGlyph() {
+  return (
+    <svg viewBox="0 0 120 96" role="img" aria-hidden="true">
+      <rect x="6" y="6" width="108" height="84" rx="6" fill="#fff" stroke="#e2e8f0" strokeWidth="2" />
+      <path d="M20 34 L100 34 L90 76 L30 76 Z" fill="#f59e0b" stroke="#b45309" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d="M38 34 L44 22 M60 34 L58 18 M80 34 L76 24" stroke="#78350f" strokeWidth="4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/**
+ * The old fence's size: metres or square metres, and its height, so either
+ * gives the other. Starts at the new fence's length and height, which is
+ * usually what comes out. Held here until Next, like the typed runs.
+ */
+function OldFenceSize({ value, set, lengthM, heightM }) {
+  const [unit, setUnit] = useState(value?.unit || 'm');
+  const [amount, setAmount] = useState(value?.amount ?? (lengthM ? Math.round(lengthM * 100) / 100 : ''));
+  const [height, setHeight] = useState(value?.heightM ?? heightM);
+  const old = oldFence({ amount, unit, heightM: height });
+  const chip = on => ({
+    padding: '8px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 14,
+    border: on ? '2px solid #78350f' : '1px solid #cbd5e1', background: on ? '#fef3c7' : '#fff',
+  });
+  return (
+    <div className={styles.runsBlock}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        <button type="button" style={chip(unit === 'm')} onClick={() => setUnit('m')}>Length (m)</button>
+        <button type="button" style={chip(unit === 'm2')} onClick={() => setUnit('m2')}>Area (m²)</button>
+      </div>
+      <div className={styles.typed}>
+        <label className={styles.typedRow}>
+          <span>{unit === 'm2' ? 'Fence face' : 'Length'}</span>
+          <input type="number" inputMode="decimal" min="0" step="0.1" aria-label={unit === 'm2' ? 'Old fence area' : 'Old fence length'}
+            value={amount} onChange={e => setAmount(e.target.value)} />
+          <em>{unit === 'm2' ? 'm²' : 'm'}</em>
+        </label>
+        <label className={styles.typedRow}>
+          <span>Height</span>
+          <input type="number" inputMode="decimal" min="0" step="0.1" aria-label="Old fence height"
+            value={height} onChange={e => setHeight(e.target.value)} />
+          <em>m</em>
+        </label>
+      </div>
+      <div className={styles.runActions}>
+        <button type="button" className={styles.go} disabled={!old}
+          onClick={() => set({ amount: Number(amount), unit, heightM: Number(height) })}>
+          {old ? `Next · ${old.metres}m, ${old.m2}m²` : 'Next'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A drawing's shapes that have a line on them, each with its runs. */
+function drawnFenceShapes(plan) {
+  return shapesOf(plan).map((sh, i) => {
+    const segs = planSegments(sh.points, sh.closed);
+    return { id: sh.id, n: i + 1, closed: sh.closed, runs: segs.map(x => Math.round(x.metres * 100) / 100).filter(m => m > 0) };
+  }).filter(sh => sh.runs.length > 0);
+}
+
+/**
+ * A drawing already on the job (Kyle, 27/12/2026): the fence sketched in the
+ * job's drawing tool. With several drawings, pick one; with several shapes
+ * in it (the house, the fence...), pick the fence. Only drawings made in the
+ * drawing tool carry their measurements; photos and PDFs aren't offered.
+ */
+function ExistingDrawing({ jobId, value, picked, onUse }) {
+  const [list, setList] = useState(null);
+  const [choice, setChoice] = useState(null);
+  const [shapeId, setShapeId] = useState(null);
+  useEffect(() => {
+    let gone = false;
+    api.get(`/jobs/${jobId}/attachments`)
+      .then(r => { if (!gone) setList((r.data || []).filter(a => a.plan_json && drawnFenceShapes(a.plan_json).length)); })
+      .catch(() => { if (!gone) setList([]); });
+    return () => { gone = true; };
+  }, [jobId]);
+  // One drawing: it is the one.
+  useEffect(() => { if (list && list.length === 1 && !choice) setChoice(list[0]); }, [list, choice]);
+
+  const shapes = choice ? drawnFenceShapes(choice.plan_json) : [];
+  // The shape being drawn on when it was saved, else the only one, else the
+  // first open line: a fence is a line, a house is a closed outline.
+  useEffect(() => {
+    if (!choice) return;
+    const sh = drawnFenceShapes(choice.plan_json);
+    const active = activeIdOf(choice.plan_json);
+    const pick = sh.length === 1 ? sh[0] : (sh.find(x => x.id === active && !x.closed) || sh.find(x => !x.closed) || null);
+    setShapeId(pick?.id || null);
+  }, [choice]);
+  const shape = shapes.find(x => x.id === shapeId);
+  const title = a => String(a.filename || 'Drawing').replace(/\.svg$/i, '');
+  const thumb = a => {
+    try {
+      const plan = a.plan_json;
+      const act = activeIdOf(plan);
+      return planToDataUrl({ ...plan, others: shapesOf(plan).filter(x => x.id !== act), title: title(a) });
+    } catch { return null; }
+  };
+
+  if (list === null) return <div className={styles.runsBlock}><p style={{ color: '#64748b' }}>Looking for drawings on this job…</p></div>;
+  if (!list.length) {
+    return (
+      <div className={styles.runsBlock}>
+        <p style={{ color: '#64748b' }}>There are no drawings with measurements on this job yet. Draw the fence on the job (Pre-Install Forms › Drawing), or go back and enter or draw the measurements here.</p>
+      </div>
+    );
+  }
+  const card = on => ({
+    border: on ? '2px solid #78350f' : '1px solid #cbd5e1', background: on ? '#fef3c7' : '#fff',
+    borderRadius: 10, padding: 8, cursor: 'pointer', width: 180, textAlign: 'left',
+  });
+  return (
+    <div className={styles.runsBlock}>
+      {value && value.length > 0 && picked && (
+        <p style={{ marginTop: 0 }}>Using <strong>{picked}</strong>: {value.length} run{value.length === 1 ? '' : 's'}, {value.reduce((t, m) => t + m, 0).toFixed(2)}m.</p>
+      )}
+      {list.length > 1 && (
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+          {list.map(a => {
+            const src = thumb(a);
+            return (
+              <button key={a.id} type="button" style={card(choice?.id === a.id)} onClick={() => setChoice(a)}>
+                {src && <img src={src} alt="" style={{ width: '100%', height: 110, objectFit: 'contain', background: '#f8fafc', borderRadius: 6 }} />}
+                <strong style={{ display: 'block', marginTop: 6, fontSize: 14 }}>{title(a)}</strong>
+                <span style={{ fontSize: 12, color: '#64748b' }}>{new Date(a.created_at).toLocaleDateString('en-NZ')}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {choice && list.length === 1 && (
+        <p style={{ marginTop: 0 }}><strong>{title(choice)}</strong></p>
+      )}
+      {choice && shapes.length > 1 && (
+        <>
+          <p style={{ margin: '4px 0 8px', color: '#475569' }}>This drawing has more than one line on it. Which is the fence?</p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            {shapes.map(x => (
+              <button key={x.id} type="button" style={{ ...card(shapeId === x.id), width: 'auto' }} onClick={() => setShapeId(x.id)}>
+                <strong>Line {x.n}</strong>
+                <span style={{ display: 'block', fontSize: 12, color: '#64748b' }}>
+                  {x.runs.length} run{x.runs.length === 1 ? '' : 's'} · {x.runs.reduce((t, m) => t + m, 0).toFixed(2)}m{x.closed ? ' · closed outline' : ''}
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {shape && (
+        <ul className={styles.runList}>
+          {shape.runs.map((m, i) => <li key={i}><span>Run {i + 1}</span><strong>{m.toFixed(2)}m</strong></li>)}
+          <li className={styles.runTotal}>
+            <span>{shape.runs.length} run{shape.runs.length === 1 ? '' : 's'}</span>
+            <strong>{shape.runs.reduce((t, m) => t + m, 0).toFixed(2)}m</strong>
+          </li>
+        </ul>
+      )}
+      <div className={styles.runActions}>
+        <button type="button" className={styles.go} disabled={!shape}
+          onClick={() => onUse(shape.runs, shapes.length > 1 ? `${title(choice)}, line ${shape.n}` : title(choice))}>
+          Use this drawing
+        </button>
       </div>
     </div>
   );

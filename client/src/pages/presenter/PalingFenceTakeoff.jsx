@@ -338,7 +338,7 @@ export default function PalingFenceTakeoff({
               <div className={own.note}>
                 Nothing is picked yet for: {total.missing.join(', ').toLowerCase()}. The
                 quantities above are right either way — set the Price List items under
-                Presenter Setup → Timber Paling Fence Calculator and it prices itself.
+                Presenter Setup → Fence Calculator and it prices itself.
               </div>
             )}
 

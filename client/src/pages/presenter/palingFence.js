@@ -1,3 +1,5 @@
+import { takeOff as urbanTakeOff } from './urbanFence.js';
+
 // Taking off a timber paling fence.
 //
 // The way we build them: 100 x 100 posts concreted 600mm into the ground, no
@@ -72,7 +74,89 @@ export const DEFAULT_SPEC = {
   // Hanging a gate, by the hour. The same rule as the fence: what it costs
   // us apart from what we charge, and nothing made up.
   gateLabour: { perHour: 0, costPerHour: 0 },
+
+  // The other fence styles (Kyle, 27/12/2026): the Fence calculator asks the
+  // style first. Each is counted the way the Urban Group calculator counts
+  // panels and posts (urbanFence.js takeOff, bays of bayWidthMm), and priced
+  // off the parts picked for it here, like the paling fence. A part is so
+  // many of a Price List product per bay, per post, per metre of fence or per
+  // gateway; heightMm null means every height. Nothing is picked to start
+  // with, and nothing is priced until it is.
+  styles: {
+    aluminium: {
+      label: 'Aluminium', sub: 'Slat or picket panels between posts', bayWidthMm: 2400,
+      heights: [{ mm: 1200, mediaProductId: null }, { mm: 1500, mediaProductId: null }, { mm: 1800, mediaProductId: null }],
+      parts: [], labour: { perMetre: 0, perPost: 0, costPerMetre: 0, costPerPost: 0 },
+    },
+    chain_link: {
+      label: 'Chain link', sub: 'Mesh on a top rail, posts at wide spacings', bayWidthMm: 3000,
+      heights: [{ mm: 1200, mediaProductId: null }, { mm: 1500, mediaProductId: null }, { mm: 1800, mediaProductId: null }],
+      parts: [], labour: { perMetre: 0, perPost: 0, costPerMetre: 0, costPerPost: 0 },
+    },
+    composite: {
+      label: 'Composite', sub: 'Composite boards slotted between posts', bayWidthMm: 1800,
+      heights: [{ mm: 1200, mediaProductId: null }, { mm: 1500, mediaProductId: null }, { mm: 1800, mediaProductId: null }],
+      parts: [], labour: { perMetre: 0, perPost: 0, costPerMetre: 0, costPerPost: 0 },
+    },
+  },
+
+  // Taking the old fence out (Kyle, 27/12/2026), by the linear metre.
+  demolition: { perMetre: 0, costPerMetre: 0 },
+  // Getting rid of it: a skip bin sized off the old fence. wastePerM2 is how
+  // many cubic metres of waste a square metre of fence face makes once it is
+  // broken up; the smallest bin that holds it is offered. Sizes are a start
+  // and the prices are left at nothing for the business to fill in.
+  disposal: {
+    wastePerM2: 0.1,
+    bins: [
+      { id: 'bin-2', m3: 2, price: 0, cost: 0, productId: null },
+      { id: 'bin-3', m3: 3, price: 0, cost: 0, productId: null },
+      { id: 'bin-4.5', m3: 4.5, price: 0, cost: 0, productId: null },
+      { id: 'bin-6', m3: 6, price: 0, cost: 0, productId: null },
+      { id: 'bin-9', m3: 9, price: 0, cost: 0, productId: null },
+    ],
+  },
+  // Painting or staining a timber fence, by the square metre of fence face.
+  painting: { perM2: 0, costPerM2: 0 },
 };
+
+export const STYLE_KEYS = ['aluminium', 'chain_link', 'composite'];
+const PER = ['bay', 'post', 'metre', 'gateway'];
+const num = (v, d = 0) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
+
+/** A style's part as stored, tidied. */
+export function readPart(p) {
+  return {
+    productId: p?.productId || null,
+    qty: Number(p?.qty) > 0 ? Number(p.qty) : 1,
+    per: PER.includes(p?.per) ? p.per : 'bay',
+    heightMm: Number(p?.heightMm) > 0 ? Number(p.heightMm) : null,
+  };
+}
+
+function readStyle(key, stored) {
+  const d = DEFAULT_SPEC.styles[key];
+  const st = stored && typeof stored === 'object' ? stored : {};
+  const heights = Array.isArray(st.heights) && st.heights.length ? st.heights : d.heights;
+  return {
+    key,
+    label: String(st.label || d.label),
+    sub: String(st.sub ?? d.sub),
+    bayWidthMm: Number(st.bayWidthMm) > 0 ? Number(st.bayWidthMm) : d.bayWidthMm,
+    heights: heights.map(h => ({ mm: Number(h.mm), mediaProductId: h.mediaProductId || null }))
+      .filter(h => h.mm > 0).sort((a, b) => a.mm - b.mm),
+    parts: (Array.isArray(st.parts) ? st.parts : []).map(readPart),
+    labour: { ...d.labour, ...(st.labour || {}) },
+  };
+}
+
+function readBins(bins) {
+  const list = Array.isArray(bins) && bins.length ? bins : DEFAULT_SPEC.disposal.bins;
+  return list.map((b, i) => ({
+    id: b?.id || `bin-${num(b?.m3) || i}`,
+    m3: num(b?.m3), price: num(b?.price), cost: num(b?.cost), productId: b?.productId || null,
+  })).filter(b => b.m3 > 0).sort((a, b) => a.m3 - b.m3);
+}
 
 const gateId = () => `gate-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 /** A gate model as stored, tidied. */
@@ -109,6 +193,13 @@ export function readSpec(stored) {
     labour: { ...DEFAULT_SPEC.labour, ...(s.labour || {}) },
     gates: (Array.isArray(s.gates) ? s.gates : DEFAULT_SPEC.gates).map(readGate),
     gateLabour: { ...DEFAULT_SPEC.gateLabour, ...(s.gateLabour || {}) },
+    styles: Object.fromEntries(STYLE_KEYS.map(k => [k, readStyle(k, s.styles?.[k])])),
+    demolition: { ...DEFAULT_SPEC.demolition, ...(s.demolition || {}) },
+    disposal: {
+      wastePerM2: Number(s.disposal?.wastePerM2) > 0 ? Number(s.disposal.wastePerM2) : DEFAULT_SPEC.disposal.wastePerM2,
+      bins: readBins(s.disposal?.bins),
+    },
+    painting: { ...DEFAULT_SPEC.painting, ...(s.painting || {}) },
   };
 }
 
@@ -371,5 +462,163 @@ export function quoteWording({ plan, lines = [], gatesPicked = 0 }) {
     main: `Supply and install ${metres}m of ${high}m high timber paling fence, with posts set in concrete.`,
     inclusions,
     exclusions,
+  };
+}
+
+// ── The other styles ────────────────────────────────────────────────────────
+
+/**
+ * Aluminium, chain link and composite: bays and posts counted the Urban Group
+ * way (runs, corners, gateways), then each part picked for the style in
+ * Presenter Setup, so many per bay, post, metre or gateway.
+ */
+export function styleTakeOff({ styleKey, runs, heightMm, spec, openings = 0, openingWidthMm = 0 }) {
+  const style = readSpec(spec).styles[styleKey];
+  if (!style || !Number(heightMm)) return null;
+  const plan = urbanTakeOff({ runs, panelWidthMm: style.bayWidthMm, gates: openings, gateWidthMm: openingWidthMm });
+  if (!plan) return null;
+  return {
+    ...plan,
+    style: styleKey, styleLabel: style.label, heightMm: Number(heightMm),
+    bays: plan.panels, posts: plan.postsInFence, openings: Math.max(0, openings), openingWidthMm,
+  };
+}
+
+export function priceStyle({ plan, spec, products }) {
+  if (!plan) return null;
+  const s = readSpec(spec);
+  const style = s.styles[plan.style];
+  const find = id => (id ? products.find(p => p.id === id) : null);
+  const count = { bay: plan.bays, post: plan.posts, metre: plan.fenceMetres, gateway: plan.openings };
+  const lines = style.parts
+    .filter(p => !p.heightMm || p.heightMm === plan.heightMm)
+    .map((p, i) => {
+      const product = find(p.productId);
+      const raw = p.qty * (count[p.per] || 0);
+      // Whole products, except by the metre, which is bought by the metre.
+      const qty = p.per === 'metre' ? Math.round(raw * 100) / 100 : Math.ceil(raw - 1e-9);
+      return {
+        key: `part-${i}`, label: product?.name || 'A part not picked yet', qty, product,
+        unitPrice: product?.unit_price || 0, total: (product?.unit_price || 0) * qty,
+      };
+    })
+    .filter(l => l.qty > 0);
+  const materials = lines.reduce((t, l) => t + l.total, 0);
+  const labour = Math.round((style.labour.perMetre || 0) * 100) * plan.fenceMetres
+    + Math.round((style.labour.perPost || 0) * 100) * plan.posts;
+  return {
+    lines, missing: lines.filter(l => !l.product).map(l => l.label),
+    materials, labour: Math.round(labour),
+    exGst: Math.round(materials + labour), incGst: Math.round((materials + labour) * 1.15),
+  };
+}
+
+export function styleWording({ plan, lines = [], gatesPicked = 0 }) {
+  if (!plan) return null;
+  const inclusions = [];
+  const exclusions = [];
+  for (const l of lines) {
+    const text = String(l.product?.quote_description || '').trim();
+    if (text && !inclusions.includes(text)) inclusions.push(text);
+  }
+  if (plan.openings > 0) {
+    const width = plan.openingWidthMm > 0 ? `, ${(plan.openingWidthMm / 1000).toFixed(1)}m wide` : '';
+    inclusions.push(`${plan.openings} gateway opening${plan.openings === 1 ? '' : 's'} left in the fence${width}`);
+    if (gatesPicked > 0) inclusions.push(gatesPicked === 1 ? 'The gate is its own line below' : `The ${words(gatesPicked)} gates are their own lines below`);
+    const without = Math.max(0, plan.openings - gatesPicked);
+    if (without > 0) {
+      exclusions.push(without === plan.openings
+        ? (without === 1 ? 'The gate itself' : 'The gates themselves')
+        : `A gate for the other ${without === 1 ? 'gateway' : `${words(without)} gateways`}`);
+    }
+  }
+  return {
+    main: `Supply and install ${plan.fenceMetres}m of ${(plan.heightMm / 1000).toFixed(1)}m high ${plan.styleLabel.toLowerCase()} fence.`,
+    inclusions, exclusions,
+  };
+}
+
+// ── Demolition, disposal and painting: each its own line (Kyle, 27/12/2026) ──
+
+/**
+ * The old fence, from what was measured: its length in metres, or its face in
+ * square metres, and how high it is. Either way gives the other.
+ */
+export function oldFence({ amount, unit = 'm', heightM }) {
+  const h = Number(heightM);
+  const a = Number(amount);
+  if (!(a > 0) || !(h > 0)) return null;
+  const metres = unit === 'm2' ? a / h : a;
+  return { metres: Math.round(metres * 100) / 100, m2: Math.round(metres * h * 100) / 100, heightM: h };
+}
+
+export function demolitionLine({ old, spec }) {
+  if (!old) return null;
+  const d = readSpec(spec).demolition;
+  return {
+    labour: [{ label: 'Demolish and remove the existing fence', quantity: old.metres,
+      charge: Math.round((d.perMetre || 0) * 100), cost: Math.round((d.costPerMetre || 0) * 100) }],
+    lines: [],
+    exGst: Math.round((d.perMetre || 0) * 100 * old.metres),
+    wording: {
+      main: `Demolish and remove ${old.metres}m of existing fence (about ${old.m2}m² of fence face).`,
+      inclusions: ['Posts pulled or cut below ground level'],
+      exclusions: [],
+    },
+    unpriced: !(d.perMetre > 0),
+  };
+}
+
+/** The smallest bin that holds the waste; the biggest, as many as it takes, if none does. */
+export function pickBins({ old, spec }) {
+  if (!old) return null;
+  const { wastePerM2, bins } = readSpec(spec).disposal;
+  if (!bins.length) return null;
+  const volume = Math.round(old.m2 * wastePerM2 * 100) / 100;
+  const fits = bins.find(b => b.m3 >= volume);
+  if (fits) return { bin: fits, count: 1, volume };
+  const biggest = bins[bins.length - 1];
+  return { bin: biggest, count: Math.ceil(volume / biggest.m3), volume };
+}
+
+export function disposalLine({ old, spec, products = [], choice = null }) {
+  const pick = choice || pickBins({ old, spec });
+  if (!pick) return null;
+  const { bin, count, volume } = pick;
+  const product = bin.productId ? products.find(p => p.id === bin.productId) : null;
+  const name = `${bin.m3}m³ skip bin`;
+  const lines = product ? [{ key: 'bin', label: product.name, qty: count, product,
+    unitPrice: product.unit_price || 0, total: (product.unit_price || 0) * count }] : [];
+  const labour = product ? [] : [{ label: name, quantity: count,
+    charge: Math.round(bin.price * 100), cost: Math.round(bin.cost * 100) }];
+  const exGst = product ? (product.unit_price || 0) * count : Math.round(bin.price * 100) * count;
+  return {
+    lines, labour, exGst, name, count, volume, bin,
+    wording: {
+      main: `Supply ${count === 1 ? 'a' : count} ${name}${count === 1 ? '' : 's'} and dispose of the old fence (about ${volume}m³ of waste).`,
+      inclusions: ['Delivery and collection of the bin', 'Disposal fees'],
+      exclusions: [],
+    },
+    unpriced: exGst <= 0,
+  };
+}
+
+/** sides: 1 or 2. Timber fences only. */
+export function paintingLine({ plan, sides = 1, spec }) {
+  if (!plan || !(sides > 0)) return null;
+  const p = readSpec(spec).painting;
+  const m2 = Math.round(plan.fenceMetres * (plan.heightMm / 1000) * sides * 100) / 100;
+  return {
+    m2,
+    labour: [{ label: `Paint or stain the fence (${sides === 2 ? 'both sides' : 'one side'})`, quantity: m2,
+      charge: Math.round((p.perM2 || 0) * 100), cost: Math.round((p.costPerM2 || 0) * 100) }],
+    lines: [],
+    exGst: Math.round((p.perM2 || 0) * 100 * m2),
+    wording: {
+      main: `Paint or stain the new fence, ${sides === 2 ? 'both sides' : 'one side'} (${m2}m²).`,
+      inclusions: ['Two coats'],
+      exclusions: ['The colour is the customer\'s choice, confirmed before we start'],
+    },
+    unpriced: !(p.perM2 > 0),
   };
 }
