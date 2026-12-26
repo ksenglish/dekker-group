@@ -56,3 +56,9 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_pct_of_sell NUMERIC(5,2);
 ALTER TABLE products DROP CONSTRAINT IF EXISTS products_cost_pct_of_sell_range;
 ALTER TABLE products ADD CONSTRAINT products_cost_pct_of_sell_range
   CHECK (cost_pct_of_sell IS NULL OR (cost_pct_of_sell > 0 AND cost_pct_of_sell <= 100));
+
+-- ── A proposal's own pictures ───────────────────────────────────────────────
+-- A fence style's real install photo (the quote line's thumbnail) and its
+-- technical drawing (the first brochure), from Presenter Setup. NULL: the
+-- dearest product's, as before (utils/quoteLineMedia.js).
+ALTER TABLE job_proposals ADD COLUMN IF NOT EXISTS media_product_id UUID REFERENCES products(id) ON DELETE SET NULL;

@@ -5,7 +5,7 @@ import RunPlanner, { segmentsOf } from '../../components/plan/RunPlanner';
 import StepFlow, { visibleSteps, reachedThrough } from '../../components/calc/StepFlow';
 import CalcResult from '../../components/calc/CalcResult';
 import { quoteFromBom, kitFromBom, describeBom } from '../../components/calc/bomToQuote';
-import { takeOff, priceUp, readSpec, quoteWording } from './palingFence';
+import { takeOff, priceUp, readSpec, quoteWording, gatesFor, priceGate, gateWording, gateName } from './palingFence';
 import { FenceGlyph, MeasureGlyph } from './palingArt';
 import styles from './PalingFenceWizard.module.css';
 
@@ -28,7 +28,8 @@ const money = cents => (cents / 100).toLocaleString('en-NZ', {
   minimumFractionDigits: 2, maximumFractionDigits: 2,
 });
 
-const NEW_RUN_M = 10;
+// A new run starts blank, not at a length nobody measured (Kyle, 26/12/2026).
+const NEW_RUN_M = 0;
 
 export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
   const [spec, setSpec] = useState(() => readSpec(null));
@@ -66,7 +67,11 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
       if (id === 'measure' && a.measure !== value) { delete next.runs; setPoints([]); }
       // No gateways means there is no width to remember. Left behind it comes
       // back the next time one is added, as a number nobody chose.
-      if (id === 'gates' && !value) delete next.gateWidth;
+      if (id === 'gates' && !value) { delete next.gateWidth; delete next.gatePicks; }
+      // A different number of gateways, or a different height, is a different
+      // set of gates to pick.
+      if (id === 'gates' && a.gates !== value) delete next.gatePicks;
+      if (id === 'height' && a.height !== value) delete next.gatePicks;
       return next;
     });
   }, []);
@@ -150,10 +155,25 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
         min: 0.3,
         max: 12,
         step: 0.1,
-        placeholder: '0.9',
+        // Blank, not a grey 0.9 that reads as an answer (Kyle, 26/12/2026).
+        placeholder: '',
+      },
+      {
+        id: 'gatePicks',
+        // What hangs in each gateway (Kyle, 26/12/2026): range › brand ›
+        // model, the hinge side and the swing. Each gate is its own line on
+        // the quote.
+        when: a => Number(a.gates) > 0,
+        question: Number(answers.gates) > 1 ? 'Which gates?' : 'Which gate?',
+        hint: 'Pick the gate for each gateway, which side it hinges on as seen from the street, and which way it opens. Or leave a gateway as an opening only.',
+        kind: 'custom',
+        render: ({ value, set }) => (
+          <GatePicks count={Number(answers.gates) || 0} options={gatesFor(spec, answers.height)}
+            value={value} set={set} products={products} spec={spec} />
+        ),
       },
     ];
-  }, [spec, answers.measure, answers.height, answers.gates]);
+  }, [spec, products, answers.measure, answers.height, answers.gates]);
 
   // Every question that applies, answered. Until then there is no take-off:
   // a half-answered form has no price, and showing one for the height it
@@ -175,6 +195,23 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
   })), [done, runs, answers.height, answers.cap, answers.gates, answers.gateWidth, spec]);
 
   const total = useMemo(() => priceUp({ plan, spec, products }), [plan, spec, products]);
+
+  // The gates picked, each priced from its own kit.
+  const gates = useMemo(() => {
+    if (!plan) return [];
+    const options = gatesFor(spec, plan.heightMm);
+    return (answers.gatePicks || []).map((pick, i) => {
+      const gate = pick?.gateId ? options.find(g => g.id === pick.gateId) : null;
+      if (!gate) return null;
+      const widthMm = gate.widthMm || plan.openingWidthMm || null;
+      const priced = priceGate({ gate, spec, products });
+      return { i, gate, pick, widthMm, priced, name: gateName(gate, widthMm) };
+    }).filter(Boolean);
+  }, [plan, spec, products, answers.gatePicks]);
+  const fenceMedia = useMemo(() => {
+    const h = spec.heights.find(x => x.mm === Number(answers.height));
+    return h?.mediaProductId || null;
+  }, [spec, answers.height]);
 
   useEffect(() => { onQuantityChange?.(plan ? plan.fenceMetres : 0); }, [plan, onQuantityChange]);
 
@@ -210,16 +247,28 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
     setBusy(another ? 'another' : asQuote ? 'quote' : 'proposal'); setErr('');
     const opts = {
       jobId, name, lines: total.lines, labour,
-      quoteWording: quoteWording({ plan, lines: total.lines }),
+      quoteWording: quoteWording({ plan, lines: total.lines, gatesPicked: gates.length }),
+      mediaProductId: fenceMedia,
     };
+    // Each gate is its own line on the same quote, after the fence.
+    const gateOpts = gates.map(g => ({
+      jobId, name: g.name, lines: g.priced.lines, labour: g.priced.labour,
+      quoteWording: gateWording({ gate: g.gate, pick: g.pick, widthMm: g.widthMm, heightMm: plan.heightMm, lines: g.priced.lines }),
+    }));
     try {
       if (!asQuote) {
         await quoteFromBom(api, { ...opts, asQuote: false });
+        for (const o of gateOpts) await quoteFromBom(api, { ...o, asQuote: false });
         setMade({ kind: 'proposal', name });
         setBusy('');
         return;
       }
-      const went = await addToQuote(api, quoteFromBom, opts, { targetRef: quoteTarget, ctx: quoteCtx, another });
+      let went = await addToQuote(api, quoteFromBom, opts,
+        { targetRef: quoteTarget, ctx: quoteCtx, another: another || gateOpts.length > 0 });
+      for (let n = 0; n < gateOpts.length; n++) {
+        went = await addToQuote(api, quoteFromBom, gateOpts[n],
+          { targetRef: quoteTarget, ctx: quoteCtx, another: another || n < gateOpts.length - 1 });
+      }
       if (went === 'navigated') return;
       if (another) startAgain();
       setMade({ kind: 'added', name, another });
@@ -254,6 +303,10 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
     ...(plan.openings > 0
       ? [{ label: 'Gateways', value: `${plan.openings} at ${(plan.openingWidthMm / 1000).toFixed(2)}m` }]
       : []),
+    ...gates.map(g => ({
+      label: `Gate ${g.i + 1}`,
+      value: `${g.gate.model}, hinged ${g.pick.hinge}, opens ${g.pick.swing}: $${money(g.priced.incGst)} incl. GST, its own line`,
+    })),
   ] : [];
 
   if (loading) return <div className={styles.loading}>Loading the price list…</div>;
@@ -380,6 +433,108 @@ function TypedRuns({ value, set }) {
             Next · {usable.reduce((t, m) => t + m, 0).toFixed(2)}m
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+const SIDE = [
+  { value: 'left', label: 'Hinged left', sub: 'As seen from the street' },
+  { value: 'right', label: 'Hinged right', sub: 'As seen from the street' },
+];
+const SWING = [
+  { value: 'in', label: 'Opens in', sub: 'Into the property' },
+  { value: 'out', label: 'Opens out', sub: 'Towards the street' },
+];
+
+/**
+ * A gate for each gateway (Kyle, 26/12/2026), picked range › brand › model the
+ * way a heat pump is, then its hinge side and swing. Held here until Next, like
+ * the typed runs.
+ */
+function GatePicks({ count, options, value, set, products, spec }) {
+  const [picks, setPicks] = useState(() => Array.from({ length: count }, (_, i) => (value && value[i]) || {}));
+  const change = (i, patch) => setPicks(cur => cur.map((p, j) => (j === i ? { ...p, ...patch } : p)));
+  const ready = picks.every(p => p.none || (p.gateId && p.hinge && p.swing));
+  const chip = on => ({
+    padding: '8px 12px', borderRadius: 8, cursor: 'pointer', fontSize: 14, textAlign: 'left',
+    border: on ? '2px solid #78350f' : '1px solid #cbd5e1', background: on ? '#fef3c7' : '#fff',
+  });
+  const ranges = [...new Set(options.map(g => g.range || 'Other'))];
+
+  if (!options.length) {
+    return (
+      <div className={styles.runsBlock}>
+        <p style={{ color: '#64748b' }}>No gates are set up for this height yet. Add them in Presenter Setup › Timber Paling Fence › Gates. For now the gateways go on as openings only.</p>
+        <button type="button" className={styles.go} onClick={() => set(picks.map(() => ({ none: true })))}>Next</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.runsBlock}>
+      {picks.map((p, i) => {
+        const inRange = options.filter(g => (g.range || 'Other') === p.range);
+        const brands = [...new Set(inRange.map(g => g.brand || '—'))];
+        const models = inRange.filter(g => (g.brand || '—') === p.brand);
+        return (
+          <div key={i} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 12, marginBottom: 12 }}>
+            {count > 1 && <strong style={{ display: 'block', marginBottom: 8 }}>Gateway {i + 1}</strong>}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {ranges.map(r => (
+                <button key={r} type="button" style={chip(p.range === r && !p.none)}
+                  onClick={() => change(i, { none: false, range: r, brand: null, gateId: null })}>{r}</button>
+              ))}
+              <button type="button" style={chip(!!p.none)}
+                onClick={() => change(i, { none: true, range: null, brand: null, gateId: null })}>No gate (opening only)</button>
+            </div>
+            {p.range && !p.none && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                {brands.map(b => (
+                  <button key={b} type="button" style={chip(p.brand === b)}
+                    onClick={() => change(i, { brand: b, gateId: null })}>{b}</button>
+                ))}
+              </div>
+            )}
+            {p.brand && !p.none && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                {models.map(g => {
+                  const priced = priceGate({ gate: g, spec, products });
+                  return (
+                    <button key={g.id} type="button" style={chip(p.gateId === g.id)} onClick={() => change(i, { gateId: g.id })}>
+                      <strong>{g.model}</strong>
+                      <span style={{ display: 'block', fontSize: 12, color: '#64748b' }}>
+                        {g.widthMm ? `${(g.widthMm / 1000).toFixed(2)}m · ` : ''}
+                        {priced.incGst > 0 ? `$${money(priced.incGst)} incl. GST` : 'No kit set up yet'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {p.gateId && !p.none && (
+              <>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                  {SIDE.map(o => (
+                    <button key={o.value} type="button" style={chip(p.hinge === o.value)} onClick={() => change(i, { hinge: o.value })}>
+                      <strong>{o.label}</strong><span style={{ display: 'block', fontSize: 12, color: '#64748b' }}>{o.sub}</span>
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                  {SWING.map(o => (
+                    <button key={o.value} type="button" style={chip(p.swing === o.value)} onClick={() => change(i, { swing: o.value })}>
+                      <strong>{o.label}</strong><span style={{ display: 'block', fontSize: 12, color: '#64748b' }}>{o.sub}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })}
+      <div className={styles.runActions}>
+        <button type="button" className={styles.go} disabled={!ready} onClick={() => set(picks)}>Next</button>
       </div>
     </div>
   );

@@ -38,7 +38,7 @@ const c = n => Math.max(0, Math.round(Number(n) || 0));
  *
  * Returns the created quote.
  */
-export async function proposalFromBom(api, { jobId, name, lines, labour = [], quotePrice = null, quoteWording = null }) {
+export async function proposalFromBom(api, { jobId, name, lines, labour = [], quotePrice = null, quoteWording = null, mediaProductId = null }) {
   const products = lines
     .filter(l => l.product && Number(l.qty) > 0)
     .map(l => ({
@@ -80,6 +80,9 @@ export async function proposalFromBom(api, { jobId, name, lines, labour = [], qu
     // { main, inclusions[], exclusions[] }: how the scope reads on the quote,
     // in place of a bullet per product. Left out, the bullets it is.
     ...(quoteWording ? { quote_wording: quoteWording } : {}),
+    // The quote line's own pictures, e.g. a fence style's install photo and
+    // technical drawing (utils/quoteLineMedia.js on the server).
+    ...(mediaProductId ? { media_product_id: mediaProductId } : {}),
   });
   return filled || proposal;
 }

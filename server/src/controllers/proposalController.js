@@ -218,6 +218,19 @@ async function update(req, res) {
        'quote_wording' in b ? cleanWording(b.quote_wording) : existing.quote_wording, id]
     );
 
+    // The pictures its quote line shows (Kyle, 26/12/2026): a product kept for
+    // them, whose image is the thumbnail and whose brochure goes first, e.g.
+    // a fence style's install photo and technical drawing. Empty: the dearest
+    // product's, as before (utils/quoteLineMedia.js).
+    if ('media_product_id' in b) {
+      const mid = b.media_product_id || null;
+      if (mid) {
+        const { rows: [p] } = await client.query('SELECT id FROM products WHERE id = $1', [mid]);
+        if (!p) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'That picture is no longer on the Price List.' }); }
+      }
+      await client.query('UPDATE job_proposals SET media_product_id = $1 WHERE id = $2', [mid, id]);
+    }
+
     // How many people the job needs (1 to 6; empty: the default of 2). It sets
     // how many days the customer's installation booking takes
     // (services/quoteAcceptance.js).
