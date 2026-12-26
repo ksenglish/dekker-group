@@ -74,8 +74,9 @@ router.post('/:id/costs', authenticateAutomation, async (req, res) => {
       const { rows: [scan] } = await pool.query(
         `INSERT INTO job_cost_scans (job_id, document_base64, mime_type, gst_treatment, status,
                                      storage_key, size_bytes, supplier, invoice_number, invoice_date,
-                                     document_type, supplier_gst_number, cost_kind, due_date)
-         VALUES ($1,$2,$3,$4,'matched',$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+                                     document_type, supplier_gst_number, cost_kind, due_date,
+                                     document_total, total_incl_gst)
+         VALUES ($1,$2,$3,$4,'matched',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
         [req.params.id, stored ? null : document_base64, mime_type || 'image/jpeg',
          gst_treatment || 'exclusive', stored?.key || null, stored?.size || null,
          supplier?.trim() || null, invoice_number?.trim() || null,
@@ -85,7 +86,11 @@ router.post('/:id/costs', authenticateAutomation, async (req, res) => {
          document_type === 'credit_note' ? 'credit_note' : 'invoice',
          supplier_gst_number?.trim() || null, costKind,
          // When the bill is due, as printed; the Xero bill is due then.
-         /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.due_date || '')) ? req.body.due_date : null]
+         /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.due_date || '')) ? req.body.due_date : null,
+         // The document's totals as the scan read them, to check its lines
+         // against before it goes to Xero by itself (services/billAutoSend.js).
+         Number.isFinite(parseFloat(req.body?.document_total)) ? parseFloat(req.body.document_total) : null,
+         Number.isFinite(parseFloat(req.body?.total_incl_gst)) ? parseFloat(req.body.total_incl_gst) : null]
       );
       scanId = scan.id;
       // Whatever name was confirmed on the review screen is the right one for
@@ -122,6 +127,8 @@ router.post('/:id/costs', authenticateAutomation, async (req, res) => {
       documentType: document_type === 'credit_note' ? 'credit_note' : 'invoice',
       costKind,
     });
+    // To Xero by itself if its lines add up to the document's total.
+    if (scanId) require('../services/billAutoSend').kick(scanId);
     res.status(201).json({ items: inserted, scan_id: scanId, price_list: added });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });

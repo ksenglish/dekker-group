@@ -26,6 +26,37 @@ router.get('/:id', c.get);
 router.put('/:id', c.update);
 router.post('/:id/paid', c.markPaid);
 router.get('/:id/pdf', c.downloadPdf);
+// What the customer will see, before it's sent (Kyle, 26/12/2026): the online
+// copy and the email, a draft's included. Nothing is sent or changed.
+// The email to show in the compose box before sending, from a template
+// (default, or the one picked), filled in for this invoice.
+router.get('/:id/email-preview', async (req, res) => {
+  try {
+    const found = await invoiceDoc.current(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Invoice not found' });
+    const theme = await require('../utils/documentThemes').getThemeById(found.inv.theme_id);
+    const ie = require('../services/invoiceEmail');
+    const draft = await ie.draftEmail(found.inv, theme, { templateId: req.query.templateId || null, userId: req.user?.id });
+    const { booking } = await ie.composeEmail(found.inv, theme, { subject: draft.subject, body: draft.body });
+    res.json({ ...draft, category: found.inv.is_deposit ? 'deposit_invoice' : 'invoice', booking_link: !!booking });
+  } catch (err) {
+    console.error('[invoices] email preview failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+router.get('/:id/preview', async (req, res) => {
+  try {
+    const found = await invoiceDoc.current(req.params.id);
+    if (!found) return res.status(404).json({ error: 'Invoice not found' });
+    const theme = await require('../utils/documentThemes').getThemeById(found.inv.theme_id);
+    const online = require('../controllers/publicInvoiceController').view(found.inv, found.items, theme);
+    const mail = await require('../services/invoiceEmail').composeEmail(found.inv, theme);
+    res.json({ online, email: { to: mail.to || null, subject: mail.subject, html: mail.html, booking_link: !!mail.booking } });
+  } catch (err) {
+    console.error('[invoices] preview failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
 router.post('/:id/email', c.sendEmail);
 router.delete('/:id', requireDeleter, c.remove);
 
@@ -102,10 +133,10 @@ router.delete('/:id/payments/:payId', requireDeleter, async (req, res) => {
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
-// Push this invoice to Xero as a DRAFT (never auto-authorised — a bad push
-// shouldn't finalise a real invoice in the customer's accounting system
-// without a human reviewing it in Xero first). Pushing again updates that
-// draft, as long as it is still a draft in Xero.
+// Push this invoice to Xero. Xero follows the app (Kyle, 26/12/2026): a draft
+// here goes as a draft there; one already sent here goes approved (awaiting
+// payment). Sending a draft that's already in Xero approves it there
+// (services/invoiceXeroStatus.js). Pushing again updates a Xero draft.
 //
 // Which sales account the revenue goes to is chosen per invoice (Kyle,
 // 23/12/2026: Building by default, or Dekker Hire, HVAC, Landscaping), so
@@ -201,8 +232,9 @@ router.post('/:id/push-to-xero', async (req, res) => {
         accountCode,
         taxType: conn.defaultTaxType,
       })),
-      status: 'DRAFT',
+      status: require('../services/invoiceXeroStatus').xeroStatusFor(inv.status),
     };
+    if (inv.status === 'cancelled') return res.status(400).json({ error: 'This invoice is cancelled, so it isn\'t sent to Xero.' });
 
     const result = await xero.createOrUpdateInvoice(invoiceBody, inv.xero_invoice_id);
 

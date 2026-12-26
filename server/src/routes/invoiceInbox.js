@@ -221,8 +221,9 @@ router.post('/', authenticateAutomation, async (req, res) => {
     const { rows: [row] } = await pool.query(
       `INSERT INTO job_cost_scans
          (document_base64, mime_type, supplier, invoice_number, detected_job_number, parsed_items, status,
-          storage_key, size_bytes, document_type, cost_kind, supplier_gst_number, invoice_date, due_date)
-       VALUES ($1, $2, $3, $4, $5, $6, 'unmatched', $7, $8, $9, $10, $11, $12, $13)
+          storage_key, size_bytes, document_type, cost_kind, supplier_gst_number, invoice_date, due_date,
+          document_total, total_incl_gst)
+       VALUES ($1, $2, $3, $4, $5, $6, 'unmatched', $7, $8, $9, $10, $11, $12, $13, $14, $15)
        RETURNING id, supplier, invoice_number, detected_job_number, created_at`,
       [
         stored ? null : document_base64,
@@ -241,6 +242,9 @@ router.post('/', authenticateAutomation, async (req, res) => {
         // Dates only when real ones were read; the bill's due date goes to Xero.
         isoDate(req.body?.invoice_date),
         isoDate(req.body?.due_date),
+        // The document's totals, where the script read them (billAutoSend).
+        Number.isFinite(parseFloat(req.body?.document_total)) ? parseFloat(req.body.document_total) : null,
+        Number.isFinite(parseFloat(req.body?.total_incl_gst)) ? parseFloat(req.body.total_incl_gst) : null,
       ]
     );
 
@@ -575,8 +579,8 @@ router.post('/upload', authenticate, async (req, res) => {
       `INSERT INTO job_cost_scans
          (document_base64, mime_type, supplier, invoice_number, invoice_date, parsed_items,
           status, storage_key, size_bytes, document_type, supplier_gst_number, cost_kind,
-          gst_treatment, due_date)
-       VALUES ($1,$2,$3,$4,$5,$6,'unmatched',$7,$8,$9,$10,$11,$12,$13)
+          gst_treatment, due_date, document_total, total_incl_gst)
+       VALUES ($1,$2,$3,$4,$5,$6,'unmatched',$7,$8,$9,$10,$11,$12,$13,$14,$15)
        RETURNING id, supplier, invoice_number, detected_job_number, created_at`,
       [
         stored ? null : data_base64,
@@ -591,6 +595,7 @@ router.post('/upload', authenticate, async (req, res) => {
         await subcontractors.kindFor({ supplier, gstNumber: scan.supplier_gst_number }),
         scan.gst_treatment || 'exclusive',
         isoDate(scan.due_date),
+        scan.document_total ?? null, scan.total_incl_gst ?? null,
       ]
     );
 
@@ -754,6 +759,8 @@ router.post('/:id/link', authenticate, async (req, res) => {
       costKind: scan.cost_kind,
     });
 
+    // On a job now: to Xero by itself if its lines add up (services/billAutoSend.js).
+    require('../services/billAutoSend').kick(req.params.id);
     res.json({ message: 'Linked successfully', items_posted: costItems.length, price_list: added });
   } catch (err) {
     await client.query('ROLLBACK');

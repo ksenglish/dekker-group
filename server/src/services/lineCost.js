@@ -43,7 +43,7 @@ async function costOfLines(lineIds) {
   const ids = (lineIds || []).filter(Boolean);
   if (!ids.length) return new Map();
   const { rows } = await pool.query(
-    `SELECT li.id, li.quantity, li.unit_cost_cents, li.unit_cost_overridden, p.cost_price
+    `SELECT li.id, li.quantity, li.unit_price, li.unit_cost_cents, li.unit_cost_overridden, p.cost_price, p.cost_pct_of_sell
        FROM line_items li
        LEFT JOIN products p ON p.id = li.product_id
       WHERE li.id = ANY($1::uuid[])`,
@@ -52,7 +52,12 @@ async function costOfLines(lineIds) {
   const out = new Map();
   for (const r of rows) {
     const qty = Number(r.quantity) || 0;
-    const listCents = r.cost_price > 0 ? r.cost_price : null;
+    // A product costed as a % of its sell price (Kyle, 26/12/2026: lawn mowing
+    // at $40 or $60) costs that % of what this line charges, so changing the
+    // price on the job moves the cost with it.
+    const pct = r.cost_pct_of_sell != null ? Number(r.cost_pct_of_sell) : null;
+    const listCents = pct > 0 ? Math.round((Number(r.unit_price) || 0) * pct / 100)
+      : r.cost_price > 0 ? r.cost_price : null;
     // Somebody looked at this line and said what it costs. That beats the list,
     // which is a true statement about the product and not about this line.
     //
@@ -188,6 +193,7 @@ async function costOfJobs(jobIds) {
               li.quantity * li.unit_price AS revenue_cents,
               CASE WHEN li.unit_cost_overridden AND li.unit_cost_cents IS NOT NULL
                      THEN li.quantity * li.unit_cost_cents
+                   WHEN p.cost_pct_of_sell > 0 THEN li.quantity * ROUND(li.unit_price * p.cost_pct_of_sell / 100)
                    WHEN p.cost_price > 0 THEN li.quantity * p.cost_price
                    WHEN li.unit_cost_cents IS NOT NULL THEN li.quantity * li.unit_cost_cents
               END AS cost_cents

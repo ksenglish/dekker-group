@@ -35,11 +35,14 @@ export const DEFAULT_SPEC = {
     railLengthMm: 4800,
     capLengthMm: 4800,
   },
+  // mediaProductId: the style's pictures (Kyle, 26/12/2026), a product kept
+  // for them alone whose image is a real install photo (the quote line's
+  // thumbnail) and whose brochure is the technical drawing.
   heights: [
-    { mm: 1200, rails: 2, postProductId: null, palingProductId: null },
-    { mm: 1500, rails: 3, postProductId: null, palingProductId: null },
-    { mm: 1800, rails: 3, postProductId: null, palingProductId: null },
-    { mm: 2000, rails: 3, postProductId: null, palingProductId: null },
+    { mm: 1200, rails: 2, postProductId: null, palingProductId: null, mediaProductId: null },
+    { mm: 1500, rails: 3, postProductId: null, palingProductId: null, mediaProductId: null },
+    { mm: 1800, rails: 3, postProductId: null, palingProductId: null, mediaProductId: null },
+    { mm: 2000, rails: 3, postProductId: null, palingProductId: null, mediaProductId: null },
   ],
   components: {
     rail: { productId: null },
@@ -55,7 +58,38 @@ export const DEFAULT_SPEC = {
   // margin on labour is wrong in the safe direction, where one that shows all
   // of it is how a job gets quoted at a loss.
   labour: { perMetre: 0, perPost: 0, costPerMetre: 0, costPerPost: 0 },
+  // The gates that can hang in a gateway (Kyle, 26/12/2026), picked range ›
+  // brand › model the way a heat pump is. Each has its own kit here, not on
+  // the Price List: the parts (the gate itself, hinges, latch, drop bolt...)
+  // and the hours to hang it. heightMm null: any height. Starts with the
+  // timber ones we build; more (aluminium by brand and height) are added in
+  // Presenter Setup.
+  gates: [
+    { id: 'timber-single-900', range: 'Timber paling', brand: 'Dekker built', model: 'Single pedestrian gate', heightMm: null, widthMm: 900, parts: [], labourHours: 0 },
+    { id: 'timber-single-1200', range: 'Timber paling', brand: 'Dekker built', model: 'Wide single gate', heightMm: null, widthMm: 1200, parts: [], labourHours: 0 },
+    { id: 'timber-double-3000', range: 'Timber paling', brand: 'Dekker built', model: 'Double driveway gates', heightMm: null, widthMm: 3000, parts: [], labourHours: 0 },
+  ],
+  // Hanging a gate, by the hour. The same rule as the fence: what it costs
+  // us apart from what we charge, and nothing made up.
+  gateLabour: { perHour: 0, costPerHour: 0 },
 };
+
+const gateId = () => `gate-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+/** A gate model as stored, tidied. */
+export function readGate(g) {
+  return {
+    id: g?.id || gateId(),
+    range: String(g?.range || '').trim(),
+    brand: String(g?.brand || '').trim(),
+    model: String(g?.model || '').trim(),
+    heightMm: Number(g?.heightMm) > 0 ? Number(g.heightMm) : null,
+    widthMm: Number(g?.widthMm) > 0 ? Number(g.widthMm) : null,
+    parts: (Array.isArray(g?.parts) ? g.parts : [])
+      .map(p => ({ productId: p?.productId || null, qty: Number(p?.qty) > 0 ? Number(p.qty) : 1 })),
+    labourHours: Number(g?.labourHours) > 0 ? Number(g.labourHours) : 0,
+  };
+}
+export const newGate = () => readGate({ range: 'Aluminium', brand: '', model: '' });
 
 /** The spec as stored, with anything missing filled from the defaults. */
 export function readSpec(stored) {
@@ -73,6 +107,70 @@ export function readSpec(stored) {
       concrete: { ...DEFAULT_SPEC.components.concrete, ...(s.components?.concrete || {}) },
     },
     labour: { ...DEFAULT_SPEC.labour, ...(s.labour || {}) },
+    gates: (Array.isArray(s.gates) ? s.gates : DEFAULT_SPEC.gates).map(readGate),
+    gateLabour: { ...DEFAULT_SPEC.gateLabour, ...(s.gateLabour || {}) },
+  };
+}
+
+/** The gates that fit a fence this high: range › brand › model. */
+export function gatesFor(spec, heightMm) {
+  return readSpec(spec).gates.filter(g => g.model && (!g.heightMm || g.heightMm === Number(heightMm)));
+}
+
+const words = n => ['', 'one', 'two', 'three'][n] || String(n);
+const sideOf = { left: 'left', right: 'right' };
+const swingOf = { in: 'inward, into the property', out: 'outward, towards the street' };
+
+/** A gate's name on the quote. */
+export const gateName = (gate, widthMm) =>
+  `Gate: ${[gate.brand && gate.brand !== 'Dekker built' ? gate.brand : '', gate.model].filter(Boolean).join(' ')}${
+    widthMm ? `, ${(widthMm / 1000).toFixed(2)}m` : ''}`;
+
+/**
+ * What one gate comes to: its kit off the Price List and the hours to hang
+ * it. pick is { hinge: 'left'|'right', swing: 'in'|'out' }.
+ */
+export function priceGate({ gate, spec, products }) {
+  const s = readSpec(spec);
+  const find = id => (id ? products.find(p => p.id === id) : null);
+  const lines = gate.parts.map((part, i) => {
+    const product = find(part.productId);
+    return {
+      key: `gate-part-${i}`, label: product?.name || 'A part not picked yet', qty: part.qty, product,
+      unitPrice: product?.unit_price || 0, total: (product?.unit_price || 0) * part.qty,
+    };
+  });
+  const rate = Math.round((s.gateLabour.perHour || 0) * 100);
+  const labour = gate.labourHours > 0 && rate > 0 ? [{
+    label: 'Hang the gate', quantity: gate.labourHours,
+    charge: rate, cost: Math.round((s.gateLabour.costPerHour || 0) * 100),
+  }] : [];
+  const materials = lines.reduce((t, l) => t + l.total, 0);
+  const lab = labour.reduce((t, l) => t + l.charge * l.quantity, 0);
+  return {
+    lines, labour,
+    missing: lines.filter(l => !l.product).map(l => l.label),
+    exGst: Math.round(materials + lab),
+    incGst: Math.round((materials + lab) * 1.15),
+  };
+}
+
+/** How a gate reads on the quote: the hinge side and the swing spelled out. */
+export function gateWording({ gate, pick, widthMm, heightMm, lines = [] }) {
+  const width = widthMm ? `${(widthMm / 1000).toFixed(2)}m wide` : '';
+  const high = heightMm ? `${(heightMm / 1000).toFixed(1)}m high` : '';
+  const size = [width, high].filter(Boolean).join(', ');
+  const inclusions = [];
+  if (pick?.hinge) inclusions.push(`Hinged on the ${sideOf[pick.hinge]}-hand side, as seen from the street`);
+  if (pick?.swing) inclusions.push(`Opens ${swingOf[pick.swing]}`);
+  for (const l of lines) {
+    const text = String(l.product?.quote_description || '').trim();
+    if (text && !inclusions.includes(text)) inclusions.push(text);
+  }
+  return {
+    main: `Supply and hang a ${[gate.brand && gate.brand !== 'Dekker built' ? gate.brand : '', gate.model].filter(Boolean).join(' ').toLowerCase() || 'gate'}${size ? ` (${size})` : ''} in the fence gateway.`,
+    inclusions,
+    exclusions: [],
   };
 }
 
@@ -242,7 +340,9 @@ export function priceUp({ plan, spec, products }) {
  * included, rather than a bullet for every post and bag of concrete (Kyle,
  * 23/12/2026). Goes to the proposal as its quote_wording.
  */
-export function quoteWording({ plan, lines = [] }) {
+// gatesPicked: how many of the gateways have a gate picked for them, each on
+// its own line of the quote, so only the rest say the gate isn't included.
+export function quoteWording({ plan, lines = [], gatesPicked = 0 }) {
   if (!plan) return null;
   const metres = Number(plan.fenceMetres) || 0;
   const high = (plan.heightMm / 1000).toFixed(1);
@@ -257,7 +357,15 @@ export function quoteWording({ plan, lines = [] }) {
   if (plan.openings > 0) {
     const width = plan.openingWidthMm > 0 ? `, ${(plan.openingWidthMm / 1000).toFixed(1)}m wide` : '';
     inclusions.push(`${plan.openings} gateway opening${plan.openings === 1 ? '' : 's'} left in the fence${width}`);
-    exclusions.push(plan.openings === 1 ? 'The gate itself' : 'The gates themselves');
+    const without = Math.max(0, plan.openings - gatesPicked);
+    if (gatesPicked > 0) {
+      inclusions.push(gatesPicked === 1 ? 'The gate is its own line below' : `The ${words(gatesPicked)} gates are their own lines below`);
+    }
+    if (without > 0) {
+      exclusions.push(without === plan.openings
+        ? (without === 1 ? 'The gate itself' : 'The gates themselves')
+        : `A gate for the other ${without === 1 ? 'gateway' : `${words(without)} gateways`}`);
+    }
   }
   return {
     main: `Supply and install ${metres}m of ${high}m high timber paling fence, with posts set in concrete.`,

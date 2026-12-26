@@ -71,6 +71,10 @@ async function update(req, res) {
       await require('../services/quoteAcceptance').onFinalApproved(rows[0].id).catch(err =>
         console.error('[invoices] voiding the unpaid deposit failed:', err.message));
     }
+    // Out of draft here: approved in Xero too, if it's there as a draft.
+    if (rows[0] && (status === 'sent' || status === 'paid')) {
+      await require('../services/invoiceXeroStatus').approveInXero(rows[0].id).catch(() => {});
+    }
     // A deposit paid is the start of the job, not the end of it.
     if (status === 'paid' && !rows[0]?.is_deposit) {
       await pool.query(`UPDATE jobs SET status='complete', updated_at=NOW() WHERE id=$1`, [rows[0].job_id]);
@@ -93,6 +97,7 @@ async function markPaid(req, res) {
       `UPDATE invoices SET status='paid', paid_at=NOW(), updated_at=NOW() WHERE id=$1 RETURNING *`,
       [req.params.id]
     );
+    await require('../services/invoiceXeroStatus').approveInXero(req.params.id).catch(() => {});
     // A deposit paid is the start of the job, not the end of it.
     if (rows[0].is_deposit) return res.json(rows[0]);
     if (rows[0].job_id) await pool.query(`UPDATE jobs SET status='complete', updated_at=NOW() WHERE id=$1`, [rows[0].job_id]);
@@ -117,7 +122,14 @@ async function sendEmail(req, res) {
     // The email itself is services/invoiceEmail.js, shared with the deposit
     // invoice sent when a quote is accepted.
     try {
-      await emailInvoice(req.params.id, { userId: req.user?.id });
+      // What was read and edited in the compose box, if anything; else the
+      // default template (services/invoiceEmail.js).
+      const { subject, body } = req.body || {};
+      await emailInvoice(req.params.id, {
+        userId: req.user?.id,
+        subject: typeof subject === 'string' ? subject.trim().slice(0, 500) : '',
+        body: typeof body === 'string' ? body.slice(0, 20000) : '',
+      });
     } catch (err) {
       if (err instanceof EmailError) return res.status(err.status).json({ error: err.message });
       throw err;

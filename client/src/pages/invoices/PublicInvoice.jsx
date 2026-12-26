@@ -43,7 +43,6 @@ function useNarrow() {
 }
 
 export default function PublicInvoice() {
-  const narrow = useNarrow();
   const { token } = useParams();
   const [params] = useSearchParams();
   const [inv, setInv] = useState(null);
@@ -57,6 +56,18 @@ export default function PublicInvoice() {
 
   if (error) return <div style={s.page}><div style={{ ...s.card, padding: 32, textAlign: 'center' }}>{error}</div></div>;
   if (!inv) return <div style={s.page}><div style={{ ...s.card, padding: 32, textAlign: 'center', ...s.muted }}>Loading…</div></div>;
+  return (
+    <div style={s.page}>
+      <InvoiceView inv={inv}
+        pdf={<a href={`/api/invoices/public/${token}/pdf`} target="_blank" rel="noreferrer" style={s.btn}>Download PDF</a>} />
+    </div>
+  );
+}
+
+// What the customer sees online. `pdf` is the download button: a link for the
+// customer, a signed-in download in the staff preview (InvoicePreview.jsx).
+export function InvoiceView({ inv, pdf }) {
+  const narrow = useNarrow();
 
   const banner = inv.status === 'paid'
     ? { text: 'Paid in full. Thank you.', bg: '#dcfce7', fg: '#166534' }
@@ -69,13 +80,12 @@ export default function PublicInvoice() {
   const logoHeight = { small: 36, medium: 52, large: 72 }[inv.company?.logoSize || 'medium'] || 52;
 
   return (
-    <div style={s.page}>
       <div style={s.card}>
         <div style={{ ...s.section, ...pad }}>
           <div style={s.head}>
             <div>
               {inv.company?.logo && <img src={inv.company.logo} alt={inv.company.name || ''} style={{ height: logoHeight, marginBottom: 12 }} />}
-              <h1 style={s.title}>TAX INVOICE <span style={{ fontSize: 15, fontWeight: 700 }}>{inv.number}</span></h1>
+              <h1 style={s.title}>{inv.is_deposit ? 'DEPOSIT INVOICE' : 'TAX INVOICE'} <span style={{ fontSize: 15, fontWeight: 700 }}>{inv.number}</span></h1>
               {inv.company?.gstNumber && <div style={s.muted}>GST No. {inv.company.gstNumber}</div>}
             </div>
             <div style={{ ...s.muted, whiteSpace: 'pre-line', textAlign: narrow ? 'left' : 'right' }}>
@@ -168,9 +178,8 @@ export default function PublicInvoice() {
 
         <div style={{ ...s.section, ...pad, borderBottom: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <span style={s.muted}>Questions about this invoice? Just reply to the email it came with.</span>
-          <a href={`/api/invoices/public/${token}/pdf`} target="_blank" rel="noreferrer" style={s.btn}>Download PDF</a>
+          {pdf}
         </div>
       </div>
-    </div>
   );
 }

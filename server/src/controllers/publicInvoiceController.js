@@ -40,41 +40,48 @@ async function publicGet(req, res) {
       }).catch(() => {});
     }
 
-    const total = Number(inv.total) || 0;
-    const paid = Number(inv.amount_paid) || 0;
-    const overdue = !['paid', 'cancelled'].includes(inv.status)
-      && inv.due_date && new Date(inv.due_date) < new Date(new Date().toDateString());
-    res.json({
-      number: invoiceDoc.invoiceNumber(inv),
-      status: inv.status,
-      is_overdue: !!overdue,
-      issued_at: inv.created_at,
-      due_date: inv.due_date,
-      customer_name: inv.customer_name || '',
-      customer_company: inv.customer_company || '',
-      customer_address: customerAddress(inv),
-      job_number: invoiceDoc.jobNumber(inv),
-      job_address: inv.job_site_address || inv.job_freeform_address || '',
-      line_items: items.map(i => ({
-        description: i.description, quantity: Number(i.quantity), unit_price: Number(i.unit_price),
-      })),
-      subtotal: Number(inv.subtotal) || 0,
-      gst: Number(inv.gst) || 0,
-      total,
-      amount_paid: paid,
-      amount_owing: inv.status === 'cancelled' ? 0 : Math.max(0, total - paid),
-      notes: inv.notes || '',
-      payment_terms: (inv.quote_payment_terms ?? theme.paymentTerms) || '',
-      company: {
-        name: theme.companyName, contactDetails: theme.contactDetails, logo: theme.logoBase64,
-        logoSize: theme.logoSize, logoPosition: theme.logoPosition, contactPosition: theme.contactPosition,
-        gstNumber: theme.gstNumber || '',
-      },
-    });
+    res.json(view(inv, items, theme));
   } catch (err) {
     console.error('[invoice] public view failed -', err.message);
     res.status(500).json({ error: 'Server error' });
   }
+}
+
+// What the customer's online copy shows. Also the invoice's Preview, for
+// staff, which shows a draft before it goes out (routes/invoices.js).
+function view(inv, items, theme) {
+  const total = Number(inv.total) || 0;
+  const paid = Number(inv.amount_paid) || 0;
+  const overdue = !['paid', 'cancelled'].includes(inv.status)
+    && inv.due_date && new Date(inv.due_date) < new Date(new Date().toDateString());
+  return {
+    number: invoiceDoc.invoiceNumber(inv),
+    is_deposit: !!inv.is_deposit,
+    status: inv.status,
+    is_overdue: !!overdue,
+    issued_at: inv.created_at,
+    due_date: inv.due_date,
+    customer_name: inv.customer_name || '',
+    customer_company: inv.customer_company || '',
+    customer_address: customerAddress(inv),
+    job_number: invoiceDoc.jobNumber(inv),
+    job_address: inv.job_site_address || inv.job_freeform_address || '',
+    line_items: items.map(i => ({
+      description: i.description, quantity: Number(i.quantity), unit_price: Number(i.unit_price),
+    })),
+    subtotal: Number(inv.subtotal) || 0,
+    gst: Number(inv.gst) || 0,
+    total,
+    amount_paid: paid,
+    amount_owing: inv.status === 'cancelled' ? 0 : Math.max(0, total - paid),
+    notes: inv.notes || '',
+    payment_terms: (inv.quote_payment_terms ?? theme.paymentTerms) || '',
+    company: {
+      name: theme.companyName, contactDetails: theme.contactDetails, logo: theme.logoBase64,
+      logoSize: theme.logoSize, logoPosition: theme.logoPosition, contactPosition: theme.contactPosition,
+      gstNumber: theme.gstNumber || '',
+    },
+  };
 }
 
 async function publicPdf(req, res) {
@@ -90,4 +97,4 @@ async function publicPdf(req, res) {
   }
 }
 
-module.exports = { publicGet, publicPdf };
+module.exports = { publicGet, publicPdf, view };

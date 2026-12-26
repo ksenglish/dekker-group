@@ -126,6 +126,10 @@ router.get('/direct', async (req, res) => {
       `SELECT s.id, s.supplier, s.invoice_number, s.mime_type, s.created_at, s.job_id,
               s.document_type, s.xero_bill_id, s.xero_bill_status, s.xero_bill_linked, s.xero_bill_sent_at,
               s.xero_bill_approved_at, (SELECT name FROM users u WHERE u.id = s.xero_bill_approved_by) AS xero_bill_approved_by_name,
+              -- Whether its lines add up to the document's total, and what
+              -- happened sending it by itself (services/billAutoSend.js).
+              s.total_check, s.total_check_note, s.auto_sent_at, s.auto_send_error,
+              s.document_total, s.total_incl_gst,
               j.job_number, j.external_ref, j.description AS job_description,
               c.name AS customer_name,
               s.parsed_items,
@@ -285,8 +289,8 @@ router.post('/documents', requireRole('admin', 'office'), async (req, res) => {
       `INSERT INTO job_cost_scans
          (folder_id, status, document_base64, mime_type, supplier, invoice_number,
           gst_treatment, parsed_items, storage_key, size_bytes, invoice_date, document_type,
-          supplier_gst_number, due_date)
-       VALUES ($1, 'filed', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          supplier_gst_number, due_date, document_total, total_incl_gst)
+       VALUES ($1, 'filed', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        RETURNING id, supplier, invoice_number, mime_type, created_at, folder_id, parsed_items`,
       [
         folder_id, stored ? null : data_base64, mime_type,
@@ -298,6 +302,7 @@ router.post('/documents', requireRole('admin', 'office'), async (req, res) => {
         scan.document_type === 'credit_note' ? 'credit_note' : 'invoice',
         scan.supplier_gst_number || null,
         scan.due_date || null,
+        scan.document_total ?? null, scan.total_incl_gst ?? null,
       ]
     );
     res.status(201).json({ ...rows[0], scan_error });

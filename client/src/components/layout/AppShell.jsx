@@ -15,6 +15,7 @@ import QuoteList from '../../pages/quotes/QuoteList';
 import QuoteDetail from '../../pages/quotes/QuoteDetail';
 import InvoiceList from '../../pages/invoices/InvoiceList';
 import InvoiceDetail from '../../pages/invoices/InvoiceDetail';
+import InvoicePreview from '../../pages/invoices/InvoicePreview';
 import SettingsPage from '../../pages/settings/SettingsPage';
 import ProductList from '../../pages/products/ProductList';
 import UsersPage from '../../pages/users/UsersPage';
@@ -328,6 +329,7 @@ export default function AppShell() {
           <Route path="/quotes/:id" element={<QuoteDetail />} />
           <Route path="/invoices" element={<AdminOnly title="Invoices"><InvoiceList /></AdminOnly>} />
           <Route path="/invoices/:id" element={<AdminOnly title="Invoices"><InvoiceDetail /></AdminOnly>} />
+          <Route path="/invoices/:id/preview" element={<AdminOnly title="Invoices"><InvoicePreview /></AdminOnly>} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/products" element={<ProductList />} />
           <Route path="/users" element={<UsersPage />} />

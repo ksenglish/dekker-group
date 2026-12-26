@@ -31,6 +31,10 @@ function ProductModal({ product, onSave, onClose, isAdmin }) {
     unit: product?.unit || 'each',
     unit_price: product ? (product.unit_price / 100).toFixed(2) : '',
     cost_price: product ? (product.cost_price / 100).toFixed(2) : '',
+    // Cost as a % of the sell price (Kyle, 26/12/2026): for something whose
+    // price changes job to job, e.g. lawn mowing at $40 or $60. Blank: the
+    // real supplier cost above.
+    cost_pct_of_sell: product?.cost_pct_of_sell != null ? String(Number(product.cost_pct_of_sell)) : '',
     supplier: product?.supplier || '',
     sku: product?.sku || '',
     quote_description: product?.quote_description || '',
@@ -98,8 +102,14 @@ function ProductModal({ product, onSave, onClose, isAdmin }) {
   const kitTotals = rollUp(kitLines.map(l => ({ ...l, quantity: parseFloat(l.quantity) || 0 })));
   const kitPriced = isKit && kitLines.length > 0;
 
+  const pctOfSell = (() => {
+    const n = parseFloat(form.cost_pct_of_sell);
+    return !kitPriced && Number.isFinite(n) && n > 0 && n <= 100 ? n : null;
+  })();
+
   const costExGst = (() => {
     if (kitPriced) return kitTotals.cost / 100;
+    if (pctOfSell) return Math.round((parseFloat(form.unit_price) || 0) * pctOfSell) / 100;
     const n = parseFloat(form.cost_price);
     if (!Number.isFinite(n) || n <= 0) return 0;
     return costInclGst ? n / (1 + GST_RATE) : n;
@@ -125,7 +135,8 @@ function ProductModal({ product, onSave, onClose, isAdmin }) {
       // is read-only and shows the rolled-up figure, but `form.unit_price` still
       // holds whatever was last typed or loaded — so it is sent explicitly
       // rather than left to go stale behind the kit it is meant to describe.
-      const payload = { ...form, cost_price: Math.round(costExGst * 100) / 100 };
+      const payload = { ...form, cost_price: Math.round(costExGst * 100) / 100,
+        cost_pct_of_sell: kitPriced ? null : pctOfSell };
       if (kitPriced) payload.unit_price = kitTotals.sell / 100;
       // Always sent once the toggle has been touched: an empty list is how a
       // kit goes back to being an ordinary product.
@@ -312,16 +323,29 @@ function ProductModal({ product, onSave, onClose, isAdmin }) {
                       onClick={() => setCostGst(incl)}>{label}</button>
                   ))}
                   <input type="number" min="0" step="0.01"
-                    value={kitPriced ? (kitTotals.cost / 100).toFixed(2) : form.cost_price}
-                    readOnly={kitPriced}
+                    value={kitPriced ? (kitTotals.cost / 100).toFixed(2) : pctOfSell ? costExGst.toFixed(2) : form.cost_price}
+                    readOnly={kitPriced || !!pctOfSell}
                     onChange={e => setCostPrice(e.target.value)} placeholder="0.00" />
                 </div>
                 <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
                   {kitPriced
                     ? <>Added up from the kit above.</>
+                    : pctOfSell
+                    ? <>{pctOfSell}% of the sell price. On a job or quote it follows the price charged.</>
                     : costInclGst
                     ? <>Stored as <strong>${costExGst.toFixed(2)}</strong> excl. GST.</>
                     : <>Switch to Incl. GST to type the figure straight off a supplier invoice.</>}
+                </span>
+              </div>
+            )}
+            {isAdmin && !kitPriced && (
+              <div className={styles.formGroup}>
+                <label>Cost as % of sell <span style={{ fontWeight: 400, color: '#64748b' }}>(optional)</span></label>
+                <input type="number" min="0" max="100" step="0.1" value={form.cost_pct_of_sell}
+                  onChange={e => set('cost_pct_of_sell', e.target.value)} placeholder="e.g. 60" />
+                <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+                  For something sold at a price that changes job to job, like lawn mowing at $40 or $60: the cost
+                  is this % of what the job charges. Leave blank to use the real supplier cost.
                 </span>
               </div>
             )}
