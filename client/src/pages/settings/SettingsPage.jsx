@@ -15,6 +15,7 @@ import SubcontractorsTab from './SubcontractorsTab';
 import styles from './Settings.module.css';
 import JobRemindersCard from './JobRemindersCard';
 import QuoteAcceptanceCard from './QuoteAcceptanceCard';
+import CardPaymentsCard from './CardPaymentsCard';
 import { overlayClose } from '../../lib/overlayClose';
 import RichTextEditor from '../../components/RichTextEditor';
 import { isHtml } from '../../lib/richText';
@@ -197,6 +198,7 @@ export default function SettingsPage() {
 
           {activeTab === 'Integrations' && <IntegrationsTab />}
           {activeTab === 'Integrations' && isAdmin(user?.role) && <QuoteAcceptanceCard />}
+          {activeTab === 'Integrations' && isAdmin(user?.role) && <CardPaymentsCard />}
 
           {activeTab === 'Forms' && <FormsTab />}
 

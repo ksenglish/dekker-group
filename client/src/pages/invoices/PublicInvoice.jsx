@@ -48,17 +48,54 @@ export default function PublicInvoice() {
   const [inv, setInv] = useState(null);
   const [error, setError] = useState('');
 
+  const [paying, setPaying] = useState(false);
+  const [payErr, setPayErr] = useState('');
+  const backFromCard = params.get('paid') === '1';
+
   useEffect(() => {
-    axios.get(`/api/invoices/public/${token}`, { params: params.get('preview') === '1' ? { preview: 1 } : {} })
+    const load = () => axios.get(`/api/invoices/public/${token}`, { params: params.get('preview') === '1' ? { preview: 1 } : {} })
       .then(r => setInv(r.data))
       .catch(() => setError('This invoice link is no longer valid. Please contact us for a copy.'));
-  }, [token, params]);
+    load();
+    // Back from paying by card: Stripe tells us a moment later, so look again.
+    const again = backFromCard ? setTimeout(load, 5000) : null;
+    return () => { if (again) clearTimeout(again); };
+  }, [token, params, backFromCard]);
+
+  // Pay by card (Kyle, 27/12/2026): off to a page hosted by Stripe.
+  async function payByCard() {
+    setPaying(true); setPayErr('');
+    try {
+      const { data } = await axios.post(`/api/invoices/public/${token}/pay`);
+      window.location.assign(data.url);
+    } catch (err) {
+      setPayErr(err.response?.data?.error || 'Could not open the card payment. Please try again, or use the payment details below.');
+      setPaying(false);
+    }
+  }
 
   if (error) return <div style={s.page}><div style={{ ...s.card, padding: 32, textAlign: 'center' }}>{error}</div></div>;
   if (!inv) return <div style={s.page}><div style={{ ...s.card, padding: 32, textAlign: 'center', ...s.muted }}>Loading…</div></div>;
   return (
     <div style={s.page}>
       <InvoiceView inv={inv}
+        thanks={backFromCard && inv.status !== 'paid' ? 'Thank you, your card payment has gone through. It will show here as paid shortly.' : null}
+        card={inv.card && !backFromCard && (
+          <div>
+            <div style={s.label}>Pay by card</div>
+            <p style={{ fontSize: 14, margin: '0 0 10px' }}>
+              {inv.card.surcharge > 0
+                ? <>A card surcharge of {[inv.card.surcharge_percent ? `${inv.card.surcharge_percent}%` : '', inv.card.surcharge_fixed ? `$${Number(inv.card.surcharge_fixed).toFixed(2)}` : ''].filter(Boolean).join(' + ')} ({fmt(inv.card.surcharge)}) applies, so it comes to <strong>{fmt(inv.card.total)}</strong> by card. Bank transfer has no surcharge.</>
+                : <>Pay the {fmt(inv.card.owing)} owing by credit or debit card.</>}
+            </p>
+            <button type="button" onClick={payByCard} disabled={paying}
+              style={{ ...s.btn, background: '#1e40af', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 15, padding: '10px 22px' }}>
+              {paying ? 'Opening…' : `Pay ${fmt(inv.card.total)} by card`}
+            </button>
+            <div style={{ ...s.muted, marginTop: 6 }}>Secure payment through Stripe.</div>
+            {payErr && <p style={{ color: '#b91c1c', fontSize: 14 }}>{payErr}</p>}
+          </div>
+        )}
         pdf={<a href={`/api/invoices/public/${token}/pdf`} target="_blank" rel="noreferrer" style={s.btn}>Download PDF</a>} />
     </div>
   );
@@ -66,10 +103,14 @@ export default function PublicInvoice() {
 
 // What the customer sees online. `pdf` is the download button: a link for the
 // customer, a signed-in download in the staff preview (InvoicePreview.jsx).
-export function InvoiceView({ inv, pdf }) {
+// card: the Pay by card box, when the invoice can be paid that way; thanks:
+// the line shown on coming back from paying.
+export function InvoiceView({ inv, pdf, card = null, thanks = null }) {
   const narrow = useNarrow();
 
-  const banner = inv.status === 'paid'
+  const banner = thanks
+    ? { text: thanks, bg: '#dcfce7', fg: '#166534' }
+    : inv.status === 'paid'
     ? { text: 'Paid in full. Thank you.', bg: '#dcfce7', fg: '#166534' }
     : inv.status === 'cancelled'
       ? { text: 'This invoice has been cancelled. Nothing is owed on it.', bg: '#f1f5f9', fg: '#334155' }
@@ -156,6 +197,10 @@ export function InvoiceView({ inv, pdf }) {
           {inv.amount_paid > 0 && <><span>Paid</span><span style={s.num}>−{fmt(inv.amount_paid)}</span></>}
           {inv.status !== 'cancelled' && <><span style={s.owing}>Amount due</span><span style={{ ...s.num, ...s.owing }}>{fmt(inv.amount_owing)}</span></>}
         </div>
+
+        {card && inv.status !== 'cancelled' && inv.amount_owing > 0 && (
+          <div style={{ ...s.section, ...pad }}>{card}</div>
+        )}
 
         {inv.payment_terms && inv.status !== 'cancelled' && inv.amount_owing > 0 && (
           <div style={{ ...s.section, ...pad }}>

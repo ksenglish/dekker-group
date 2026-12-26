@@ -501,6 +501,28 @@ router.post('/booking-confirm/job/:jobId/send', authenticate, requireRole('admin
 
 // Deposits, the booking link and the final invoice
 // (services/quoteAcceptance.js): the default for jobs, off to start with.
+// ── Card payments through Stripe (Kyle, 27/12/2026) ─────────────────────────
+// services/stripePayments.js. The keys are server environment variables and
+// never come back here, only whether they're set.
+router.get('/card-payments', authenticate, requireRole('admin'), async (req, res) => {
+  try {
+    const cards = require('../services/stripePayments');
+    const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0];
+    res.json({ ...(await cards.status()), webhook_url: `${proto}://${req.get('host')}/api/stripe/webhook` });
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+router.put('/card-payments', authenticate, requireRole('admin'), async (req, res) => {
+  const cards = require('../services/stripePayments');
+  try {
+    await cards.saveSettings(req.body || {});
+    const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0];
+    res.json({ ...(await cards.status()), webhook_url: `${proto}://${req.get('host')}/api/stripe/webhook` });
+  } catch (err) {
+    if (err instanceof cards.CardError) return res.status(err.status).json({ error: err.message });
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 router.get('/quote-acceptance', authenticate, requireRole('admin'), async (req, res) => {
   try { res.json(await require('../services/quoteAcceptance').getSettings()); }
   catch { res.status(500).json({ error: 'Server error' }); }

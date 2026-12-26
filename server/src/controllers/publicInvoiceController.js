@@ -40,7 +40,9 @@ async function publicGet(req, res) {
       }).catch(() => {});
     }
 
-    res.json(view(inv, items, theme));
+    // Pay by card, when Stripe is connected and it's owing (services/stripePayments.js).
+    const card = await require('../services/stripePayments').offerFor(inv).catch(() => null);
+    res.json({ ...view(inv, items, theme), card });
   } catch (err) {
     console.error('[invoice] public view failed -', err.message);
     res.status(500).json({ error: 'Server error' });

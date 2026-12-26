@@ -92,6 +92,8 @@ app.use((req, res, next) => {
 // below — the handler always sends a response itself, so this request never
 // reaches the generic JSON parser.
 app.use('/api/xero/webhook', express.raw({ type: 'application/json' }), xeroWebhookRoutes);
+// Stripe's webhook is signed over the raw bytes too (routes/stripe.js).
+app.use('/api/stripe', express.raw({ type: 'application/json', limit: '1mb' }), require('./routes/stripe'));
 
 // Before the body parsers, so a request that dies parsing a large upload is
 // still counted among what was in flight when memory went up.
