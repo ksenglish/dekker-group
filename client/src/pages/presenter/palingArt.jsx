@@ -71,6 +71,19 @@ export function FenceGlyph({ heightMm, rails = 3, cap = false, gap = false, tall
 
 /** Drawing the line out, versus typing the lengths in. */
 export function MeasureGlyph({ kind }) {
+  // A drawing already saved on the job (Kyle, 27/12/2026): a sheet with the
+  // fence line on it.
+  if (kind === 'existing') {
+    return (
+      <svg viewBox="0 0 120 96" role="img" aria-hidden="true">
+        <rect x="22" y="10" width="66" height="78" rx="4" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
+        <rect x="32" y="6" width="66" height="78" rx="4" fill="#fff" stroke="#94a3b8" strokeWidth="2" />
+        <path d="M42 66 L62 66 L62 40 L88 40" fill="none" stroke="#78350f" strokeWidth="3.5"
+          strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="42" y="16" width="30" height="5" rx="2.5" fill="#cbd5e1" />
+      </svg>
+    );
+  }
   if (kind === 'draw') {
     return (
       <svg viewBox="0 0 120 96" role="img" aria-hidden="true">
@@ -102,4 +115,44 @@ export function MeasureGlyph({ kind }) {
 export function GatewayGlyph({ count }) {
   if (!count) return <FenceGlyph heightMm={1800} rails={3} />;
   return <FenceGlyph heightMm={1800} rails={3} gap />;
+}
+
+/** The fence styles (Kyle, 27/12/2026): a small elevation of each. */
+export function StyleGlyph({ kind }) {
+  const frame = <rect x="6" y="6" width="108" height="84" rx="6" fill="#fff" stroke="#e2e8f0" strokeWidth="2" />;
+  const ground = <line x1="10" y1="80" x2="110" y2="80" stroke="#94a3b8" strokeWidth="2" />;
+  const posts = [18, 60, 102].map(x => <rect key={x} x={x - 3} y="22" width="6" height="58" fill="#475569" />);
+  if (kind === 'chain_link') {
+    const mesh = [];
+    for (let x = 22; x < 100; x += 8) {
+      mesh.push(<path key={x} d={`M${x} 30 L${x + 8} 78`} stroke="#94a3b8" strokeWidth="1.2" />);
+      mesh.push(<path key={`b${x}`} d={`M${x + 8} 30 L${x} 78`} stroke="#94a3b8" strokeWidth="1.2" />);
+    }
+    return (
+      <svg viewBox="0 0 120 96" role="img" aria-hidden="true">
+        {frame}{mesh}<line x1="15" y1="28" x2="105" y2="28" stroke="#475569" strokeWidth="3" />{posts}{ground}
+      </svg>
+    );
+  }
+  if (kind === 'composite') {
+    return (
+      <svg viewBox="0 0 120 96" role="img" aria-hidden="true">
+        {frame}
+        {[0, 1, 2, 3, 4, 5].map(i => (
+          <rect key={i} x="18" y={26 + i * 9} width="84" height="7.5" rx="1" fill={i % 2 ? '#a8a29e' : '#78716c'} />
+        ))}
+        {posts}{ground}
+      </svg>
+    );
+  }
+  // Aluminium: horizontal slats with gaps.
+  return (
+    <svg viewBox="0 0 120 96" role="img" aria-hidden="true">
+      {frame}
+      {[0, 1, 2, 3, 4, 5, 6].map(i => (
+        <rect key={i} x="18" y={26 + i * 8} width="84" height="4.5" fill="#334155" />
+      ))}
+      {posts}{ground}
+    </svg>
+  );
 }

@@ -11,6 +11,18 @@ const { findJobType } = require('../services/jobTypes');
 const publicInvoice = require('../controllers/publicInvoiceController');
 router.get('/public/:token', publicInvoice.publicGet);
 router.get('/public/:token/pdf', publicInvoice.publicPdf);
+// Pay by card (Kyle, 27/12/2026): a Stripe-hosted checkout for what's owing,
+// plus the card surcharge (services/stripePayments.js).
+router.post('/public/:token/pay', async (req, res) => {
+  const cards = require('../services/stripePayments');
+  try {
+    res.json(await cards.startCheckout(req.params.token));
+  } catch (err) {
+    if (err instanceof cards.CardError) return res.status(err.status).json({ error: err.message });
+    console.error('[stripe] checkout failed:', err.message);
+    res.status(500).json({ error: 'Could not start the card payment' });
+  }
+});
 
 router.use(authenticate);
 // Admin only. This was office plus a tick box, which let the section be opened

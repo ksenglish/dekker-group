@@ -1709,7 +1709,7 @@ export default function JobDetail() {
     if (status === 'complete' && job?.line_items?.length > 0 && job?.status !== 'invoiced') {
       if (confirm('Job marked complete. Would you like to create a quote from this job\'s line items?')) {
         try {
-          const { data: q } = await api.post('/quotes', { job_id: id, customer_id: job.customer_id });
+          const { data: q } = await api.post('/quotes', { job_id: id, customer_id: job.customer_id, from_job_lines: true });
           navigate(`/quotes/${q.id}`);
         } catch { /* user can create manually */ }
       }

@@ -1,10 +1,15 @@
 import { useState, useEffect } from 'react';
 import api from '../../lib/api';
-import { readSpec, DEFAULT_SPEC, newGate } from './palingFence';
+import { readSpec, DEFAULT_SPEC, newGate, STYLE_KEYS } from './palingFence';
 import ProductPick from '../../components/calc/ProductPick';
 import styles from './PalingFenceSetup.module.css';
 
-// How we build a paling fence, written down where it can be changed.
+// How we build a fence, written down where it can be changed. The Fence
+// Calculator (Kyle, 27/12/2026; it was the Timber Paling Fence Calculator):
+// timber paling below, then the other styles, taking an old fence out, skip
+// bins and painting.
+//
+// What follows is how the timber paling part came to be.
 //
 // The calculator does the arithmetic; this says what the arithmetic is about.
 // Post spacing, how deep they go, bags of concrete each, how many rails a
@@ -53,13 +58,14 @@ export default function PalingFenceSetup() {
     r.onerror = () => reject(new Error('Could not read that file'));
     r.readAsDataURL(file);
   });
-  async function upload(h, kind, file) {
+  // styleKey: one of the other styles' heights; left out, a timber height.
+  async function upload(h, kind, file, styleKey = null) {
     if (!file) return;
-    setUploading(`${h.mm}-${kind}`); setError('');
+    setUploading(`${styleKey || ''}${h.mm}-${kind}`); setError('');
     try {
       const data = await readFile(file);
       const fields = {
-        name: `Paling fence ${(h.mm / 1000).toFixed(1)}m: calculator pictures`,
+        name: `${styleKey ? spec.styles[styleKey].label : 'Paling'} fence ${(h.mm / 1000).toFixed(1)}m: calculator pictures`,
         category: 'Calculator pictures', unit: 'each', unit_price: 0, cost_price: 0, is_active: false,
         ...(kind === 'photo' ? { media_base64: data } : { brochure_base64: data }),
       };
@@ -71,7 +77,9 @@ export default function PalingFenceSetup() {
         // Off the Price List: it's only here for its pictures.
         await api.put(`/products/${id}`, { ...fields, media_base64: undefined, brochure_base64: undefined });
       }
-      height(h.mm, { mediaProductId: id, ...(kind === 'photo' ? { hasPhoto: true } : { hasDrawing: true }) });
+      const patch = { mediaProductId: id, ...(kind === 'photo' ? { hasPhoto: true } : { hasDrawing: true }) };
+      if (styleKey) styleHeight(styleKey, h.mm, patch);
+      else height(h.mm, patch);
       setMsg('Uploaded. Save to keep it with the calculator.');
     } catch (err) {
       setError(err.response?.data?.error || err.message || 'Could not upload that');
@@ -82,6 +90,16 @@ export default function PalingFenceSetup() {
   const gate = (id, patch) => setSpec(s => ({ ...s, gates: s.gates.map(g => (g.id === id ? { ...g, ...patch } : g)) }));
   const ranges = [...new Set(spec.gates.map(g => g.range).filter(Boolean))];
   const brands = [...new Set(spec.gates.map(g => g.brand).filter(Boolean))];
+
+  // ── The other styles, demolition, bins, painting (Kyle, 27/12/2026) ─────
+  const style = (key, patch) => setSpec(s => ({ ...s, styles: { ...s.styles, [key]: { ...s.styles[key], ...patch } } }));
+  const styleHeight = (key, mm, patch) => setSpec(s => ({
+    ...s,
+    styles: { ...s.styles, [key]: { ...s.styles[key], heights: s.styles[key].heights.map(h => (h.mm === mm ? { ...h, ...patch } : h)) } },
+  }));
+  const [newHeight, setNewHeight] = useState({});
+  const section = (key, patch) => setSpec(s => ({ ...s, [key]: { ...s[key], ...patch } }));
+  const bin = (id, patch) => setSpec(s => ({ ...s, disposal: { ...s.disposal, bins: s.disposal.bins.map(b => (b.id === id ? { ...b, ...patch } : b)) } }));
 
   async function save() {
     setSaving(true); setError(''); setMsg('');
@@ -101,12 +119,21 @@ export default function PalingFenceSetup() {
     </span>
   );
 
+  // Decimals: dollars and cents, cubic metres.
+  const dec = (value, onChange, suffix, step = '0.01') => (
+    <span className={styles.numField}>
+      <input type="number" min="0" step={step} value={value}
+        onChange={e => onChange(e.target.value === '' ? '' : Number(e.target.value))} />
+      {suffix && <em>{suffix}</em>}
+    </span>
+  );
+
   return (
     <div className={styles.card}>
       <button type="button" className={styles.head} onClick={() => setOpen(o => !o)}>
         <span>
-          <strong>Timber Paling Fence Calculator</strong>
-          <em>How we build them, and which Price List item each part is</em>
+          <strong>Fence Calculator</strong>
+          <em>Timber paling, aluminium, chain link and composite: how we build them, and which Price List item each part is</em>
         </span>
         <span className={styles.chev}>{open ? '▾' : '▸'}</span>
       </button>
@@ -125,12 +152,12 @@ export default function PalingFenceSetup() {
               nothing else on this page says so. */}
           <p className={styles.where}>
             <strong>To put it in front of a customer:</strong> add or edit a product in the
-            sections below and set its <em>Calculator Type</em> to “Timber Paling Fence (drawn
-            take-off)”. Opening that product in the Sales Presenter then opens this calculator.
+            sections below and set its <em>Calculator Type</em> to “Fence calculator (guided)”.
+            Opening that product in the Sales Presenter then opens this calculator.
           </p>
 
           {/* ── The rules ── */}
-          <h4 className={styles.sub}>How we build them</h4>
+          <h4 className={styles.sub}>Timber paling: how we build them</h4>
           <div className={styles.rules}>
             <label>
               Posts no more than
@@ -329,6 +356,153 @@ export default function PalingFenceSetup() {
               {num(spec.gateLabour.costPerHour,
                 v => setSpec(s => ({ ...s, gateLabour: { ...s.gateLabour, costPerHour: v } })), '$ per hour')}
               <em>Left empty, a gate shows no margin on labour rather than inventing some</em>
+            </label>
+          </div>
+
+          {/* ── The other styles ── */}
+          <h4 className={styles.sub}>Aluminium, chain link and composite</h4>
+          <p className={styles.note}>
+            Counted the way the Urban Group calculator counts them: posts at no more than the bay
+            width apart, one at each end, corner and gateway. Each part is so many of a Price List
+            product per bay, per post, per metre of fence or per gateway, for every height or just
+            one. Until a part is picked, the calculator says so rather than pricing it at nothing.
+          </p>
+          {STYLE_KEYS.map(k => {
+            const st = spec.styles[k];
+            return (
+              <div key={k} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 12, marginBottom: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+                  <label style={{ fontSize: 12 }}>Name in the calculator
+                    <input value={st.label} onChange={e => style(k, { label: e.target.value })} style={{ width: '100%' }} />
+                  </label>
+                  <label style={{ fontSize: 12 }}>Under the name
+                    <input value={st.sub} onChange={e => style(k, { sub: e.target.value })} style={{ width: '100%' }} />
+                  </label>
+                  <label style={{ fontSize: 12 }}>Posts no more than
+                    {num(st.bayWidthMm, v => style(k, { bayWidthMm: v }), 'mm apart')}
+                  </label>
+                </div>
+                <div style={{ marginTop: 10, fontSize: 12, fontWeight: 600 }}>Heights</div>
+                {st.heights.map(h => (
+                  <div key={h.mm} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, marginTop: 4 }}>
+                    <strong style={{ width: 70 }}>{h.mm}mm</strong>
+                    <label style={{ cursor: 'pointer' }}>
+                      📷 {uploading === `${k}${h.mm}-photo` ? 'Uploading…' : h.hasPhoto ? 'Install photo ✓' : 'Install photo'}
+                      <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0], k)} />
+                    </label>
+                    <label style={{ cursor: 'pointer' }}>
+                      📐 {uploading === `${k}${h.mm}-drawing` ? 'Uploading…' : h.hasDrawing ? 'Technical drawing ✓' : 'Technical drawing'}
+                      <input type="file" accept="application/pdf,image/*" hidden onChange={e => upload(h, 'drawing', e.target.files?.[0], k)} />
+                    </label>
+                    {st.heights.length > 1 && (
+                      <button type="button" className={styles.reset} aria-label={`Remove ${h.mm}mm`}
+                        onClick={() => style(k, { heights: st.heights.filter(x => x.mm !== h.mm) })}>✕</button>
+                    )}
+                  </div>
+                ))}
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+                  {num(newHeight[k] || '', v => setNewHeight(n => ({ ...n, [k]: v })), 'mm')}
+                  <button type="button" className={styles.reset}
+                    disabled={!(Number(newHeight[k]) > 0) || st.heights.some(h => h.mm === Number(newHeight[k]))}
+                    onClick={() => {
+                      style(k, { heights: [...st.heights, { mm: Number(newHeight[k]), mediaProductId: null }].sort((a, b) => a.mm - b.mm) });
+                      setNewHeight(n => ({ ...n, [k]: '' }));
+                    }}>+ A height</button>
+                </div>
+                <div style={{ marginTop: 10, fontSize: 12, fontWeight: 600 }}>Its parts</div>
+                {st.parts.map((pt, i) => {
+                  const setPart = patch => style(k, { parts: st.parts.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+                  return (
+                    <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+                      <div style={{ flex: '1 1 220px' }}>
+                        <ProductPick value={pt.productId} products={products} placeholder="Search for the part…"
+                          onChange={id => setPart({ productId: id })} />
+                      </div>
+                      <input type="number" min="0" step="0.1" value={pt.qty} aria-label="How many"
+                        onChange={e => setPart({ qty: Number(e.target.value) || 0 })} style={{ width: 64 }} />
+                      <select value={pt.per} aria-label="Per" onChange={e => setPart({ per: e.target.value })}>
+                        <option value="bay">per bay</option>
+                        <option value="post">per post</option>
+                        <option value="metre">per metre</option>
+                        <option value="gateway">per gateway</option>
+                      </select>
+                      <select value={pt.heightMm || ''} aria-label="Height" onChange={e => setPart({ heightMm: e.target.value ? Number(e.target.value) : null })}>
+                        <option value="">every height</option>
+                        {st.heights.map(h => <option key={h.mm} value={h.mm}>{h.mm}mm only</option>)}
+                      </select>
+                      <button type="button" className={styles.reset} aria-label="Remove this part"
+                        onClick={() => style(k, { parts: st.parts.filter((_, j) => j !== i) })}>✕</button>
+                    </div>
+                  );
+                })}
+                <button type="button" className={styles.reset} style={{ marginTop: 8 }}
+                  onClick={() => style(k, { parts: [...st.parts, { productId: null, qty: 1, per: 'bay', heightMm: null }] })}>+ A part</button>
+                <div className={styles.rules} style={{ marginTop: 10 }}>
+                  <label>Install
+                    {dec(st.labour.perMetre, v => style(k, { labour: { ...st.labour, perMetre: v } }), '$ per metre')}
+                  </label>
+                  <label>And
+                    {dec(st.labour.perPost, v => style(k, { labour: { ...st.labour, perPost: v } }), '$ per post')}
+                  </label>
+                  <label>Costs us
+                    {dec(st.labour.costPerMetre, v => style(k, { labour: { ...st.labour, costPerMetre: v } }), '$ per metre')}
+                  </label>
+                  <label>And
+                    {dec(st.labour.costPerPost, v => style(k, { labour: { ...st.labour, costPerPost: v } }), '$ per post')}
+                  </label>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* ── Demolition, disposal, painting ── */}
+          <h4 className={styles.sub}>Taking an old fence out</h4>
+          <p className={styles.note}>Its own line on the quote, by the linear metre. Left at nothing, the calculator leaves it off and says why.</p>
+          <div className={styles.rules}>
+            <label>Demolish and remove
+              {dec(spec.demolition.perMetre, v => section('demolition', { perMetre: v }), '$ per metre')}
+            </label>
+            <label>Costs us
+              {dec(spec.demolition.costPerMetre, v => section('demolition', { costPerMetre: v }), '$ per metre')}
+            </label>
+          </div>
+
+          <h4 className={styles.sub}>Skip bins</h4>
+          <p className={styles.note}>
+            The old fence&rsquo;s face in square metres, times the waste it makes, is the bin it needs:
+            the smallest that holds it, or as many of the biggest as it takes. A bin with a Price List
+            product goes on at that product&rsquo;s price; otherwise at the price here.
+          </p>
+          <div className={styles.rules}>
+            <label>Waste
+              {dec(spec.disposal.wastePerM2, v => section('disposal', { wastePerM2: v }), 'm³ per m² of fence')}
+              <em>0.1 means 10m² of old fence fills a cubic metre once it&rsquo;s broken up</em>
+            </label>
+          </div>
+          {spec.disposal.bins.map(b => (
+            <div key={b.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+              {dec(b.m3, v => bin(b.id, { m3: v }), 'm³', '0.5')}
+              {dec(b.price, v => bin(b.id, { price: v }), '$ charge')}
+              {dec(b.cost, v => bin(b.id, { cost: v }), '$ costs us')}
+              <div style={{ flex: '1 1 200px' }}>
+                <ProductPick value={b.productId} products={products} placeholder="Or a Price List product…"
+                  onChange={id => bin(b.id, { productId: id })} />
+              </div>
+              <button type="button" className={styles.reset} aria-label="Remove this bin"
+                onClick={() => setSpec(s => ({ ...s, disposal: { ...s.disposal, bins: s.disposal.bins.filter(x => x.id !== b.id) } }))}>✕</button>
+            </div>
+          ))}
+          <button type="button" className={styles.reset} style={{ marginTop: 8 }}
+            onClick={() => setSpec(s => ({ ...s, disposal: { ...s.disposal, bins: [...s.disposal.bins, { id: `bin-${Date.now().toString(36)}`, m3: 0, price: 0, cost: 0, productId: null }] } }))}>+ A bin size</button>
+
+          <h4 className={styles.sub}>Painting or staining (timber)</h4>
+          <div className={styles.rules}>
+            <label>Paint or stain
+              {dec(spec.painting.perM2, v => section('painting', { perM2: v }), '$ per m² of fence face')}
+              <em>One side or both is asked in the calculator</em>
+            </label>
+            <label>Costs us
+              {dec(spec.painting.costPerM2, v => section('painting', { costPerM2: v }), '$ per m²')}
             </label>
           </div>
 

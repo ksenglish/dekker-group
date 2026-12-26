@@ -27,8 +27,8 @@ const CALC_TYPES = [
   { value: 'bdvair_positive_pressure', label: 'BDVAir Positive Pressure (lookup table)' },
   { value: 'paling_fence', label: 'Paling Fence (per metre, scan plan)' },
   { value: 'urban_fence',  label: 'Urban Group Fence (panels, posts, corners)' },
-  { value: 'paling_fence_takeoff', label: 'Timber Paling Fence (drawn take-off)' },
-  { value: 'paling_fence_guided', label: 'Timber Paling Fence (guided, one question a screen)' },
+  { value: 'paling_fence_takeoff', label: 'Timber paling fence (drawn take-off)' },
+  { value: 'paling_fence_guided', label: 'Fence calculator (guided: timber paling, aluminium, chain link, composite)' },
   { value: 'heatpump_guided', label: 'Heat Pump Install (guided, one question a screen)' },
 ];
 
