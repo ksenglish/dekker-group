@@ -5,6 +5,7 @@ import { formatJobNumber } from '../../lib/formatJobNumber';
 import { toLocalDateStr } from '../../lib/date';
 import styles from '../quotes/Quotes.module.css';
 import { useMayDelete } from '../../lib/useMayDelete';
+import InvoiceEmailModal from './InvoiceEmailModal';
 
 const STATUSES = ['draft', 'sent', 'paid', 'overdue', 'cancelled'];
 const STATUS_COLOURS = { draft:'#6b7280', sent:'#0891b2', paid:'#16a34a', overdue:'#dc2626', cancelled:'#6b7280' };
@@ -120,14 +121,12 @@ export default function InvoiceDetail() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function handleEmail() {
-    setEmailing(true);
-    try {
-      await api.post(`/invoices/${id}/email`);
-      setInvoice(i => ({ ...i, status: 'sent' }));
-      flash('success', `Invoice emailed to ${invoice.customer_email}`);
-    } catch (err) { flash('error', err.response?.data?.error || 'Email failed'); }
-    finally { setEmailing(false); }
+  // Opens the email to read and edit first, like quotes (InvoiceEmailModal).
+  function handleEmail() { setEmailing(true); }
+  function emailSent() {
+    setEmailing(false);
+    setInvoice(i => ({ ...i, status: i.status === 'paid' ? i.status : 'sent' }));
+    flash('success', `Invoice emailed to ${invoice.customer_email}`);
   }
 
   async function handlePushToXero() {
@@ -148,6 +147,10 @@ export default function InvoiceDetail() {
   return (
     <div className={styles.page}>
       {msg && <div className={`${styles.flashMsg} ${styles[msg.type]}`}>{msg.text}</div>}
+      {emailing && (
+        <InvoiceEmailModal invoiceId={id} customerEmail={invoice.customer_email} isDeposit={!!invoice.is_deposit}
+          onClose={() => setEmailing(false)} onSent={emailSent} />
+      )}
 
       <div className={styles.pageHeader}>
         <div className={styles.breadcrumb}>
@@ -155,6 +158,9 @@ export default function InvoiceDetail() {
           <span>{invoice?.invoice_number ? `INV-${String(invoice.invoice_number).padStart(4,'0')}` : `INV-${id.slice(0,8).toUpperCase()}`}</span>
         </div>
         <div className={styles.headerActions}>
+          {invoice.job_id && (
+            <button className={styles.btnSecondary} onClick={() => navigate(`/jobs/${invoice.job_id}?tab=invoices`)}>← Back to Job</button>
+          )}
           <button className={styles.btnSecondary} onClick={handleDownload}>⬇ Download PDF</button>
           {/* What the customer will get, the email and the online copy, before it goes. */}
           <Link className={styles.btnSecondary} to={`/invoices/${id}/preview`}>👁 Preview</Link>
@@ -171,7 +177,7 @@ export default function InvoiceDetail() {
           )}
           {invoice.customer_email && (
             <button className={styles.btnSecondary} onClick={handleEmail} disabled={emailing}>
-              {emailing ? 'Sending…' : '✉ Email to Customer'}
+              ✉ Email to Customer
             </button>
           )}
           <button className={styles.btnSecondary} onClick={handlePushToXero} disabled={pushingXero}>

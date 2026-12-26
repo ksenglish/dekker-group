@@ -29,6 +29,7 @@ import JobServiceReport from './JobServiceReport';
 import JobMaterials from './JobMaterials';
 import JobTools from './JobTools';
 import BillingAutomation from './BillingAutomation';
+import JobScheduleChecks from './JobScheduleChecks';
 import styles from './Jobs.module.css';
 import { overlayClose } from '../../lib/overlayClose';
 
@@ -2439,6 +2440,9 @@ export default function JobDetail() {
                   {hasOpForm ? 'Forms Attached' : 'Forms Not Completed'}
                 </strong>
               </div>
+              {/* A date the customer pencilled in online, and the day-before
+                  reminder (Kyle, 26/12/2026). Office and admin. */}
+              {(isAdmin(user?.role) || user?.role === 'office') && <JobScheduleChecks jobId={job.id} styles={styles} />}
             </div>
             {job.customer_email && (
               <div className={styles.cardFooter}>

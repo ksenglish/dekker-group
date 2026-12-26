@@ -5,8 +5,13 @@
 // no longer suits. Sales appointments (site visits, quotes) are left out.
 //
 // - Off until an admin turns it on in Settings › Customer reminders.
-// - Sent between 3pm and 8pm New Zealand time; checked every 15 minutes, so a
-//   booking made at 4pm for tomorrow still gets one.
+// - Sent from 12 noon New Zealand time the day before (Kyle, 26/12/2026):
+//   jobs already booked go at 12; a job booked later that day for tomorrow
+//   goes straight away, even after 4pm. Checked every 5 minutes.
+// - Only before the FIRST day of a job (Kyle, 26/12/2026), not every night of
+//   a job that runs several days. For a return visit after a break, the
+//   office sends one by hand from the job (requestReminder): it goes the
+//   day before the day they pick, with the same email.
 // - One per job per visit day (job_reminders), claimed before it is sent. The
 //   time given is the earliest booking that day, when the first person arrives.
 // - Skipped: a customer ticked "No reminder emails", a customer with no email
@@ -23,9 +28,9 @@ const { getStatusConfig, normaliseLabel } = require('../utils/jobStatusFlow');
 
 const TZ = 'Pacific/Auckland';
 const SETTING_KEY = 'job_reminder_emails';
-const FROM_HOUR = 15;
-const UNTIL_HOUR = 20;
-const EVERY = 15 * 60 * 1000;
+const FROM_HOUR = 12;
+const UNTIL_HOUR = 24;
+const EVERY = 5 * 60 * 1000;
 // How the email is signed: chosen in Settings, the team unless Claudia.
 const SIGN_OFFS = { team: ['The Dekker Group team'], claudia: ['Claudia', 'on behalf of the Dekker Group team'] };
 
@@ -104,8 +109,10 @@ async function officePhone() {
   } catch { return ''; }
 }
 
-// Tomorrow's operations visits that are due a reminder.
-async function findDue(visitDate) {
+// Tomorrow's operations visits that are due a reminder: the first day of a
+// job, or a day the office asked for one. requestedOnly: just those asked for
+// (reminders switched off in Settings still send what the office asked for).
+async function findDue(visitDate, { requestedOnly = false } = {}) {
   const { rows } = await pool.query(
     `SELECT j.id, j.job_number, j.type, j.customer_id,
             j.description,
@@ -124,11 +131,64 @@ async function findDue(visitDate) {
         AND COALESCE(c.no_reminder_emails, false) = false
         AND COALESCE(TRIM(c.email), '') <> ''
         AND NOT EXISTS (SELECT 1 FROM job_reminders r WHERE r.job_id = j.id AND r.visit_date = $1)
+        AND (EXISTS (SELECT 1 FROM job_reminder_requests q WHERE q.job_id = j.id AND q.visit_date = $1)
+             OR (NOT $3::boolean AND NOT EXISTS (SELECT 1 FROM schedules e WHERE e.job_id = j.id
+                   AND e.appointment_type = 'operations' AND e.scheduled_date < $1)))
       GROUP BY j.id, c.id, s.address
       ORDER BY MIN(sc.start_time) NULLS LAST`,
-    [visitDate, await finishedStatusKeys()]
+    [visitDate, await finishedStatusKeys(), requestedOnly]
   );
   return rows;
+}
+
+class ReminderError extends Error { constructor(m, status = 400) { super(m); this.status = status; } }
+
+// The job's visit days from tomorrow on, and which get a reminder: for the
+// job's Reminder emails box.
+async function jobReminderDays(jobId, now = new Date()) {
+  const tomorrow = addDays(nzDate(now), 1);
+  const { rows: [job] } = await pool.query(
+    `SELECT j.id, COALESCE(c.no_reminder_emails, false) AS opted_out, TRIM(c.email) AS email
+       FROM jobs j LEFT JOIN customers c ON c.id = j.customer_id WHERE j.id = $1`, [jobId]);
+  if (!job) throw new ReminderError('Job not found', 404);
+  const { rows } = await pool.query(
+    `SELECT to_char(sc.scheduled_date, 'YYYY-MM-DD') AS day, MIN(sc.start_time) AS start_time,
+            (SELECT MIN(e.scheduled_date) FROM schedules e WHERE e.job_id = $1 AND e.appointment_type = 'operations') = sc.scheduled_date AS first_day,
+            (SELECT r.status FROM job_reminders r WHERE r.job_id = $1 AND r.visit_date = sc.scheduled_date) AS status,
+            EXISTS (SELECT 1 FROM job_reminder_requests q WHERE q.job_id = $1 AND q.visit_date = sc.scheduled_date) AS requested
+       FROM schedules sc
+      WHERE sc.job_id = $1 AND sc.appointment_type = 'operations' AND sc.scheduled_date >= $2
+      GROUP BY sc.scheduled_date ORDER BY sc.scheduled_date LIMIT 60`, [jobId, tomorrow]);
+  const settings = await getSettings();
+  return {
+    enabled: settings.enabled, opted_out: job.opted_out, has_email: !!job.email,
+    days: rows.map(r => ({
+      date: r.day, label: dayLabel(r.day), time: timeLabel(r.start_time),
+      automatic: r.first_day && settings.enabled, requested: r.requested, status: r.status || null,
+    })),
+  };
+}
+
+// The office asks for a reminder before a chosen visit day (Kyle, 26/12/2026),
+// e.g. the day they return after a break. It goes from 12 noon the day before
+// that day; straight away if that is tomorrow and it's past 12.
+async function requestReminder(jobId, visitDate, userId = null, now = new Date()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(visitDate || ''))) throw new ReminderError('Choose a day.');
+  const info = await jobReminderDays(jobId, now);
+  if (!info.has_email) throw new ReminderError('The customer has no email address.');
+  if (info.opted_out) throw new ReminderError('This customer has "No reminder emails" ticked on their record.');
+  const day = info.days.find(d => d.date === visitDate);
+  if (!day) throw new ReminderError('That day isn\'t a booked visit for this job from tomorrow on.');
+  if (day.status === 'sent') throw new ReminderError(`A reminder for ${day.label} has already been sent.`);
+  await pool.query(
+    `INSERT INTO job_reminder_requests (job_id, visit_date, requested_by) VALUES ($1, $2, $3)
+     ON CONFLICT (job_id, visit_date) DO NOTHING`, [jobId, visitDate, userId]);
+  let sentNow = false;
+  if (visitDate === addDays(nzDate(now), 1) && nzHour(now) >= FROM_HOUR) {
+    const r = await runReminders({ now, requestedOnly: true });
+    sentNow = r.sent.includes(jobId);
+  }
+  return { ...(await jobReminderDays(jobId, now)), sent_now: sentNow };
 }
 
 // ── What the visit is for ────────────────────────────────────────────────────
@@ -234,17 +294,18 @@ function reminderEmail({ job, visitDate, phone, phrase = fallbackPhrase(job), si
 }
 
 // One pass. `force` skips the on/off setting and the time window (tests only).
-async function runReminders({ now = new Date(), force = false } = {}) {
+// Switched off in Settings, only reminders the office asked for go.
+async function runReminders({ now = new Date(), force = false, requestedOnly = false } = {}) {
   const result = { sent: [], failed: [], skipped: null, visitDate: null };
   const settings = await getSettings();
   if (!force) {
-    if (!settings.enabled) { result.skipped = 'turned off'; return result; }
     const h = nzHour(now);
-    if (h < FROM_HOUR || h >= UNTIL_HOUR) { result.skipped = 'outside 3pm–8pm'; return result; }
+    if (h < FROM_HOUR || h >= UNTIL_HOUR) { result.skipped = 'before 12 noon'; return result; }
+    if (!settings.enabled) requestedOnly = true;
   }
   const visitDate = addDays(nzDate(now), 1);
   result.visitDate = visitDate;
-  const due = await findDue(visitDate);
+  const due = await findDue(visitDate, { requestedOnly });
   if (!due.length) return result;
   const phone = await officePhone();
 
@@ -291,6 +352,7 @@ function startJobReminders() {
 
 module.exports = {
   runReminders, startJobReminders, findDue, reminderEmail, getSettings, setEnabled, saveSettings, timeLabel, dayLabel,
+  jobReminderDays, requestReminder, ReminderError,
   fallbackPhrase, usablePhrase, visitPhrase,
   _setPhraseWriter: fn => { phraseWriter = fn; },
 };

@@ -3,7 +3,7 @@ const router = express.Router();
 const pool = require('../db/pool');
 const { authenticate, requireRole, requireDeleter } = require('../middleware/auth');
 
-const CATEGORIES = ['quote', 'invoice', 'job'];
+const CATEGORIES = ['quote', 'invoice', 'deposit_invoice', 'booking_confirmation', 'job'];
 
 router.use(authenticate);
 

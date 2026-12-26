@@ -36,8 +36,11 @@ export default function JobRemindersCard() {
           Email customers a reminder the day before a booked job
         </label>
         <p style={{ marginTop: 10, fontSize: 13, color: '#64748b', lineHeight: 1.5 }}>
-          Goes out between 3pm and 8pm the day before, for operations bookings in the diary (not
-          sales appointments), with the earliest start time that day. One per job per day. Not sent
+          Goes out from 12 noon the day before the first day of a job, for operations bookings in
+          the diary (not sales appointments), with the earliest start time that day. A job booked
+          later that day for tomorrow gets it straight away. Not sent before the later days of a job
+          that runs several days; for a return visit after a break, send one from the job&rsquo;s
+          Reminder emails box (that works even while this is off). Not sent
           when the job is complete, invoiced or cancelled, when the customer has no email address, or
           when the customer is ticked &ldquo;No reminder emails&rdquo;. Replies go to the office.
           Claudia words what the visit is for from the job&rsquo;s type and description
