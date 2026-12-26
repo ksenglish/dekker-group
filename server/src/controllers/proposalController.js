@@ -467,7 +467,7 @@ async function createQuote(req, res) {
       const notes = [into.notes || '', ...scopes].filter(Boolean).join('<div><br></div>') || null;
       const { rows: [quote] } = await client.query(
         `WITH t AS (SELECT COALESCE(SUM(ROUND(quantity * unit_price)), 0)::int AS sub FROM line_items WHERE quote_id = $1)
-         UPDATE quotes SET subtotal = t.sub, gst = ROUND(t.sub * $3)::int, total = t.sub + ROUND(t.sub * $3)::int,
+         UPDATE quotes SET subtotal = t.sub, gst = ROUND(t.sub * $3::numeric)::int, total = t.sub + ROUND(t.sub * $3::numeric)::int,
                 notes = $2, updated_at = NOW()
            FROM t WHERE quotes.id = $1 RETURNING quotes.*`,
         [into.id, notes, GST_RATE]
