@@ -94,11 +94,14 @@ export async function proposalFromBom(api, { jobId, name, lines, labour = [], qu
  *
  * Returns { quote } when it quoted, { proposal } when it did not.
  */
-export async function quoteFromBom(api, { asQuote = true, ...opts }) {
+// quoteId: add to that quote rather than raising a new one, e.g. the
+// presenter opened from a quote, or the second item priced for one.
+export async function quoteFromBom(api, { asQuote = true, quoteId = null, ...opts }) {
   const proposal = await proposalFromBom(api, opts);
   if (!asQuote) return { proposal };
   const { data } = await api.post(`/jobs/${opts.jobId}/proposals/to-quote`, {
     proposal_ids: [proposal.id],
+    ...(quoteId ? { quote_id: quoteId } : {}),
   });
   return { ...data, proposal };
 }

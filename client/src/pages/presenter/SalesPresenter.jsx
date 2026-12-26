@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { PresenterQuoteContext } from './presenterQuote';
 import { useNavigate } from 'react-router-dom';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
@@ -1680,7 +1681,11 @@ function SubcategoryGrid({ subcategories, section, onPick: onPickSubcat }) {
 }
 
 // ── Main Presenter ────────────────────────────────────────────────────────────
-export default function SalesPresenter({ onPick, jobId }) {
+// How many presenters are open, for the Back handling below.
+let presentersOpen = 0;
+
+export default function SalesPresenter({ onPick, jobId, quoteId = null, onQuoteUpdated = null }) {
+  const quoteCtx = useMemo(() => ({ quoteId, onQuoteUpdated }), [quoteId, onQuoteUpdated]);
   const navigate = useNavigate();
   const [sections, setSections] = useState([]);
   const [activeSection, setActiveSection] = useState(null);
@@ -1758,6 +1763,66 @@ export default function SalesPresenter({ onPick, jobId }) {
     });
   }, [currentNode]);
 
+  // The phone's or browser's Back steps back inside the presenter (Kyle,
+  // 26/12/2026): it closes the product that's open, then goes up a category,
+  // and only leaves the presenter from the top. One history entry is kept
+  // ahead of the presenter and put back after each step it catches.
+  const levelRef = useRef({});
+  levelRef.current = { selectedProduct, subcatStack, onPick };
+  useEffect(() => {
+    presentersOpen++;
+    if (!window.history.state?.presenter) window.history.pushState({ presenter: true }, '');
+    let leaving = false;
+    function onBack() {
+      if (leaving) return;
+      const { selectedProduct: open, subcatStack: stack, onPick: pick } = levelRef.current;
+      if (open) {
+        setSelectedProduct(null); setSelectedProductFull(null);
+      } else if (stack.length > 0) {
+        stepUp(stack);
+      } else {
+        leaving = true;
+        if (pick) pick(null); else window.history.back();
+        return;
+      }
+      window.history.pushState({ presenter: true }, '');
+    }
+    window.addEventListener('popstate', onBack);
+    return () => {
+      window.removeEventListener('popstate', onBack);
+      presentersOpen--;
+      // Closed some other way (Cancel, an added quote): take the entry back
+      // off, so the next Back isn't spent on nothing. A moment later, so a
+      // remount straight after (React's development double-run) keeps it.
+      if (!leaving) {
+        setTimeout(() => {
+          if (presentersOpen === 0 && window.history.state?.presenter) window.history.back();
+        }, 0);
+      }
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Up one category; from the first level, back to the section's own.
+  function stepUp(stack = subcatStack) {
+    setSelectedProduct(null); setSelectedProductFull(null);
+    if (stack.length > 1) {
+      setSubcatStack(stack.slice(0, -1));
+      setSubcategories([]); setProducts([]);
+    } else if (stack.length === 1 && activeSectionRef.current) {
+      const sec = activeSectionRef.current;
+      setSubcatStack([]); setSubcategories([]); setProducts([]);
+      api.get(`/presenter/sections/${sec.id}/subcategories`).then(r => {
+        setSubcategories(r.data);
+        if (r.data.length === 0) {
+          api.get(`/presenter/sections/${sec.id}/products`).then(rp => setProducts(rp.data.filter(p => !p.subcategory_id)));
+        }
+      });
+    }
+  }
+  const activeSectionRef = useRef(null);
+  activeSectionRef.current = activeSection;
+
   // View mode: show subcategory grid or product grid
   const viewMode = subcategories.length > 0 ? 'subcats' : 'products';
 
@@ -1768,6 +1833,7 @@ export default function SalesPresenter({ onPick, jobId }) {
   );
 
   return (
+    <PresenterQuoteContext.Provider value={quoteCtx}>
     <div className={styles.presenter}>
       {/* Top bar */}
       <header className={styles.header}>
@@ -1829,6 +1895,12 @@ export default function SalesPresenter({ onPick, jobId }) {
                 </span>
               ))}
             </div>
+            {subcatStack.length > 0 && (
+              <button type="button" onClick={() => stepUp()}
+                style={{ margin: '6px 0 2px', padding: '6px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer', fontSize: 14 }}>
+                ← Back{subcatStack.length > 1 ? ` to ${subcatStack[subcatStack.length - 2].name}` : ` to ${activeSection.name}`}
+              </button>
+            )}
             <p className={styles.heroSub}>
               {viewMode === 'subcats'
                 ? 'Select a category below'
@@ -1893,5 +1965,6 @@ export default function SalesPresenter({ onPick, jobId }) {
 
       {toast && <div className={styles.toast}>{toast}</div>}
     </div>
+    </PresenterQuoteContext.Provider>
   );
 }
