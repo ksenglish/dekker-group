@@ -66,3 +66,13 @@
 /* ── What it comes to ────────────────────────────────────────────────────── */
 /* The result card lives in components/calc/CalcResult.module.css now, shared
    with the other guided calculators. What is left here is this one's own. */
+
+/* The live technical drawing, under the questions. */
+.techDrawing {
+  margin: 24px auto 0;
+  max-width: 980px;
+  padding: 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}

@@ -9,7 +9,9 @@ import {
   takeOff, priceUp, readSpec, quoteWording, gatesFor, priceGate, gateWording, gateName,
   STYLE_KEYS, styleTakeOff, priceStyle, styleWording,
   oldFence, demolitionLine, pickBins, disposalLine, paintingLine,
+  urbanModels, modelTakeOff, priceModel, modelFinishes,
 } from './palingFence';
+import { fenceDrawingSvg, drawingNumber, svgToPng } from './fenceDrawing';
 import { FenceGlyph, MeasureGlyph, StyleGlyph } from './palingArt';
 import { segmentsOf as planSegments } from '../../components/plan/planGeometry';
 import { shapesOf, activeIdOf } from '../../components/plan/planShapes';
@@ -24,6 +26,13 @@ import styles from './PalingFenceWizard.module.css';
 // or composite, each counted the Urban Group way and priced off its own parts
 // in Presenter Setup. Taking an old fence out, a skip bin for it, and painting
 // or staining a timber fence are each their own line on the quote, like gates.
+//
+// Timber paling (Kyle, 28/12/2026): the top cap is asked first (none, the
+// 65 x 35 grooved cap or a 100 x 50), then standard or alternating panels,
+// then the gap between palings. The other styles offer every Urban Group
+// model on the Price List. The technical drawing is drawn on the spot from
+// the picks (fenceDrawing.js), shown under the questions as they're answered,
+// and goes on the quote as the line's technical drawing.
 //
 // What follows is how the timber paling questions came to be.
 //
@@ -51,6 +60,8 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
   const [spec, setSpec] = useState(() => readSpec(null));
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  // The logo for the drawing's title block: the default document theme's.
+  const [logo, setLogo] = useState(null);
 
   const [answers, setAnswers] = useState({});
   const [drawing, setDrawing] = useState(false);
@@ -73,7 +84,14 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
       setSpec(readSpec(stored));
       setProducts(list);
     }).finally(() => setLoading(false));
+    api.get('/settings/themes').then(r => {
+      const list = (r.data || []).filter(t => !t.archived);
+      const t = list.find(x => x.isDefault) || list[0];
+      if (t?.logoBase64) setLogo(t.logoBase64);
+    }).catch(() => {});
   }, []);
+  // Every Urban Group model on the Price List.
+  const catalogue = useMemo(() => urbanModels(products), [products]);
 
   const setAnswer = useCallback((id, value) => {
     setMade(null);
@@ -87,7 +105,16 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
       // it's timber.
       if (id === 'style' && a.style !== value) {
         delete next.height; delete next.cap; delete next.gatePicks; delete next.paint;
+        delete next.layout; delete next.gap; delete next.model; delete next.finish;
       }
+      // Alternating panels always have the 100 x 50 cap; another cap is a
+      // standard fence. Overlapping palings can't go under a cap.
+      if (id === 'layout' && value === 'alternating') { next.cap = 'flat'; if (a.gap === 'overlap') delete next.gap; }
+      if (id === 'cap' && value !== 'flat' && a.layout === 'alternating') next.layout = 'standard';
+      if (id === 'cap' && value !== 'none' && a.gap === 'overlap') delete next.gap;
+      // A different model has its own heights and colours.
+      if (id === 'model' && a.model !== value) { delete next.height; delete next.finish; delete next.gatePicks; }
+      if (id === 'height' && a.height !== value) delete next.finish;
       // No old fence: nothing to size or get rid of.
       if (id === 'demolish' && !value) { delete next.oldFence; delete next.dispose; }
       if (id === 'oldFence') delete next.dispose;
@@ -106,7 +133,12 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
   const steps = useMemo(() => {
     const timber = answers.style === 'timber';
     const styleSpec = !timber && answers.style ? spec.styles[answers.style] : null;
-    const heights = styleSpec ? styleSpec.heights : spec.heights;
+    const model = !timber && answers.model && answers.model !== 'parts'
+      ? catalogue.models.find(m => m.range === answers.model) : null;
+    const heights = model ? model.heights.map(mm => ({ mm }))
+      : styleSpec ? styleSpec.heights : spec.heights;
+    const finishes = model && answers.height ? modelFinishes(model, answers.height) : [];
+    const glyphH = answers.height || 1800;
     const tallest = Math.max(2000, ...heights.map(h => h.mm));
     const old = answers.oldFence ? oldFence(answers.oldFence) : null;
     const bins = old ? pickBins({ old, spec }) : null;
@@ -159,6 +191,63 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
         ],
       },
       {
+        id: 'cap',
+        // The top cap first (Kyle, 28/12/2026).
+        when: a => a.style === 'timber',
+        question: 'Which top cap?',
+        hint: 'A cap along the top finishes the line and keeps the weather off the end grain.',
+        kind: 'choice',
+        options: [
+          { value: 'none', label: 'No cap', sub: 'Palings run to the top',
+            node: <FenceGlyph heightMm={glyphH} rails={3} tallestMm={2050} /> },
+          { value: 'grooved', label: '65 x 35 grooved cap', sub: 'Palings 10mm into the groove',
+            node: <FenceGlyph heightMm={glyphH} rails={3} cap tallestMm={2050} /> },
+          { value: 'flat', label: '100 x 50 cap', sub: 'On top of the posts and palings',
+            node: <FenceGlyph heightMm={glyphH} rails={3} cap tallestMm={2050} /> },
+        ],
+      },
+      {
+        id: 'layout',
+        // The good-neighbour fence (Kyle, 28/12/2026).
+        when: a => a.style === 'timber',
+        question: 'Standard or alternating panels?',
+        hint: 'Alternating: the palings swap sides every bay and cover the posts, so it looks finished from both sides. Built on 100 x 75 posts with a 100 x 50 cap.',
+        kind: 'choice',
+        options: [
+          { value: 'standard', label: 'Standard', sub: 'Palings on the street side',
+            node: <FenceGlyph heightMm={glyphH} rails={3} cap={answers.cap && answers.cap !== 'none'} tallestMm={2050} /> },
+          { value: 'alternating', label: 'Alternating', sub: 'Good-neighbour, 100 x 50 cap',
+            node: <AltGlyph /> },
+        ],
+      },
+      {
+        id: 'gap',
+        when: a => a.style === 'timber',
+        question: 'The gap between palings?',
+        hint: answers.cap && answers.cap !== 'none'
+          ? 'Under a cap the palings are butted or gapped; overlapping isn\'t offered.'
+          : 'Overlapping is 50mm over each 150mm paling, so no gaps at all.',
+        kind: 'choice',
+        options: [
+          { value: 'butted', label: 'Butted', sub: 'Palings touching', node: <GapGlyph gap="butted" /> },
+          { value: 'gap25', label: '25mm gap', sub: 'Lets the wind through', node: <GapGlyph gap="gap25" /> },
+          ...(answers.cap && answers.cap !== 'none' ? [] : [
+            { value: 'overlap', label: 'Overlapping', sub: '50mm overlap', node: <GapGlyph gap="overlap" /> }]),
+        ],
+      },
+      {
+        id: 'model',
+        // Every Urban Group model under each style (Kyle, 28/12/2026).
+        when: a => a.style && a.style !== 'timber' && catalogue.models.length > 0,
+        question: 'Which model?',
+        hint: 'Every Urban Group model on the Price List. Its panels, posts and prices come from there.',
+        kind: 'custom',
+        render: ({ value, set }) => (
+          <ModelPick models={catalogue.models} value={value} set={set}
+            partsLabel={`${styleSpec?.label || 'This style'}, priced off the parts in Presenter Setup`} />
+        ),
+      },
+      {
         id: 'height',
         question: 'How high?',
         hint: timber ? 'Ground to the top of the palings. The rails come with the height.' : 'Ground to the top of the fence.',
@@ -166,24 +255,19 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
         options: heights.map(h => ({
           value: h.mm,
           label: `${(h.mm / 1000).toFixed(1)}m`,
-          sub: timber ? `${h.rails} ${h.rails === 1 ? 'rail' : 'rails'}` : styleSpec?.label,
+          sub: timber ? `${h.rails} ${h.rails === 1 ? 'rail' : 'rails'}` : (model ? model.range : styleSpec?.label),
           node: timber
             ? <FenceGlyph heightMm={h.mm} rails={h.rails} tallestMm={tallest} />
             : <StyleGlyph kind={answers.style} />,
         })),
       },
       {
-        id: 'cap',
-        when: a => a.style === 'timber',
-        question: 'A cap along the top?',
-        hint: 'A rail laid flat over the palings. It finishes the line off and keeps the weather off the end grain.',
+        id: 'finish',
+        when: () => finishes.length > 1,
+        question: 'Which colour?',
+        hint: `The colours the ${model?.range || 'model'} comes in at this height.`,
         kind: 'choice',
-        options: [
-          { value: true, label: 'Yes, cap it', sub: 'A rail over the top',
-            node: <FenceGlyph heightMm={answers.height || 1800} rails={3} cap tallestMm={tallest} /> },
-          { value: false, label: 'No cap', sub: 'Palings run to the top',
-            node: <FenceGlyph heightMm={answers.height || 1800} rails={3} tallestMm={tallest} /> },
-        ],
+        options: finishes.map(f => ({ value: f, label: f, sub: model?.range, node: <StyleGlyph kind={answers.style} /> })),
       },
       {
         id: 'gates',
@@ -286,7 +370,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
         ],
       },
     ];
-  }, [spec, products, jobId, fromDrawing, answers.measure, answers.style, answers.height, answers.gates, answers.runs, answers.oldFence]);
+  }, [spec, products, catalogue, jobId, fromDrawing, answers.measure, answers.style, answers.height, answers.gates, answers.runs, answers.oldFence, answers.cap, answers.model]);
 
   // Every question that applies, answered. Until then there is no take-off:
   // a half-answered form has no price, and showing one for the height it
@@ -299,6 +383,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
   // ── The take-off ──────────────────────────────────────────────────────────
   const runs = useMemo(() => (answers.runs || []).filter(m => m > 0), [answers.runs]);
   const isTimber = answers.style === 'timber';
+  const usingModel = !isTimber && !!answers.model && answers.model !== 'parts';
   const plan = useMemo(() => {
     if (!done) return null;
     const common = {
@@ -306,13 +391,40 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
       openings: Number(answers.gates) || 0,
       openingWidthMm: Math.round((Number(answers.gateWidth) || 0) * 1000),
     };
-    return isTimber
-      ? takeOff({ ...common, topCap: answers.cap === true })
-      : styleTakeOff({ ...common, styleKey: answers.style });
-  }, [done, isTimber, runs, answers.height, answers.cap, answers.gates, answers.gateWidth, answers.style, spec]);
+    if (isTimber) return takeOff({ ...common, cap: answers.cap, layout: answers.layout, gap: answers.gap });
+    if (usingModel) {
+      return modelTakeOff({ ...common, catalogue, range: answers.model, finish: answers.finish || null, styleKey: answers.style });
+    }
+    return styleTakeOff({ ...common, styleKey: answers.style });
+  }, [done, isTimber, usingModel, catalogue, runs, answers.height, answers.cap, answers.layout, answers.gap,
+    answers.model, answers.finish, answers.gates, answers.gateWidth, answers.style, spec]);
 
-  const total = useMemo(() => (isTimber ? priceUp({ plan, spec, products }) : priceStyle({ plan, spec, products })),
-    [isTimber, plan, spec, products]);
+  const total = useMemo(() => (isTimber ? priceUp({ plan, spec, products })
+    : usingModel ? priceModel({ plan, spec, products }) : priceStyle({ plan, spec, products })),
+  [isTimber, usingModel, plan, spec, products]);
+
+  // The technical drawing, from whatever has been picked so far (Kyle,
+  // 28/12/2026): shown once there's a style, and redrawn as answers come in.
+  const drawPicks = useMemo(() => {
+    if (!answers.style) return null;
+    if (isTimber) {
+      return { kind: 'timber', spec, heightMm: answers.height || 1800, cap: answers.cap || 'none',
+        layout: answers.layout || 'standard', gap: answers.gap || 'butted' };
+    }
+    const model = usingModel ? catalogue.models.find(m => m.range === answers.model) : null;
+    const panel = plan?.panel;
+    return {
+      kind: answers.style, spec, heightMm: answers.height || model?.heights?.[0] || 1800,
+      panelWidthMm: panel?.widthMm || (model ? Math.max(...model.panels.map(p => p.widthMm)) : null),
+      postMm: plan?.post?.sectionMm || null,
+      model: model?.range || null, finish: answers.finish || panel?.finish || null,
+      title: plan?.title || null,
+    };
+  }, [answers.style, answers.height, answers.cap, answers.layout, answers.gap, answers.model, answers.finish,
+    isTimber, usingModel, catalogue, plan, spec]);
+  const drawingSvg = useMemo(() => (drawPicks
+    ? fenceDrawingSvg(drawPicks, { dwgNo: drawingNumber(drawPicks), logo, company: 'Dekker Group' }) : null),
+  [drawPicks, logo]);
 
   // Demolition, a skip bin and painting: each its own line (Kyle, 27/12/2026).
   const extras = useMemo(() => {
@@ -369,8 +481,10 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
 
   // ── Onto the job ──────────────────────────────────────────────────────────
   const styleName = isTimber ? 'Paling fence' : `${spec.styles[answers.style]?.label || 'Fence'} fence`;
+  // The fence's own name where it has one (Kyle, 28/12/2026): "Alternating
+  // timber paling fence - 1800 high - 100x50 top cap — 20m".
   const name = plan
-    ? `${styleName} — ${plan.fenceMetres}m at ${(plan.heightMm / 1000).toFixed(1)}m`
+    ? (plan.title ? `${plan.title} — ${plan.fenceMetres}m` : `${styleName} — ${plan.fenceMetres}m at ${(plan.heightMm / 1000).toFixed(1)}m`)
     : styleName;
   // An extra with no rate set in Presenter Setup is left off rather than put
   // on the quote at nothing; the result says so.
@@ -389,7 +503,11 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
   async function raiseQuote(asQuote, another = false) {
     if (!total || !jobId) return;
     setBusy(another ? 'another' : asQuote ? 'quote' : 'proposal'); setErr('');
+    // The drawing as the quote line's technical drawing. A browser that can't
+    // draw it still gets the quote, just without the drawing.
+    const drawing = drawingSvg ? await svgToPng(drawingSvg).catch(() => null) : null;
     const opts = {
+      drawing,
       jobId, name, lines: total.lines, labour,
       quoteWording: isTimber
         ? quoteWording({ plan, lines: total.lines, gatesPicked: gates.length })
@@ -446,9 +564,15 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
   const readBack = plan ? [
     { label: 'Fence', value: `${plan.fenceMetres}m over ${plan.runCount} run${plan.runCount === 1 ? '' : 's'}` },
     ...(isTimber ? [
-      { label: 'Posts', value: `${plan.posts} at ${plan.postLengthMm}mm, ${plan.concreteBags} bags` },
+      { label: 'Build', value: plan.title },
+      { label: 'Posts', value: `${plan.posts} ${plan.layout === 'alternating' ? '100x75' : '100x100'} at ${plan.postLengthMm}mm, ${plan.concreteBags} bags` },
       { label: 'Bays', value: `${plan.bays}, widest ${(plan.widestBayMm / 1000).toFixed(2)}m` },
-      { label: 'Palings', value: `${plan.palings} at ${plan.palingCoverMm}mm cover` },
+      { label: 'Palings', value: `${plan.palings}, ${{ butted: 'butted', gap25: '25mm gaps', overlap: 'overlapped 50mm' }[plan.gap]}` },
+      ...(plan.screws > 0 ? [{ label: 'Skew screws', value: `${plan.screws} (2 each rail end)` }] : []),
+    ] : usingModel ? [
+      { label: 'Model', value: `${plan.model}${plan.finish && plan.finish !== 'Standard' ? `, ${plan.finish}` : ''}` },
+      { label: 'Panels', value: `${plan.panels} at ${plan.panel.widthMm}mm` },
+      { label: 'Posts', value: plan.postsIncluded ? `${plan.postsInFence}, in the box with the panels` : `${plan.posts}${plan.post ? `, ${plan.post.name}` : ', none on the Price List'}` },
     ] : [
       { label: 'Style', value: plan.styleLabel },
       { label: 'Posts', value: String(plan.posts) },
@@ -496,6 +620,18 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange }) {
           })}
         />
       </StepFlow>
+
+      {drawingSvg && (
+        <section className={styles.techDrawing} aria-label="Technical drawing">
+          <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>Technical drawing</h3>
+          <p style={{ margin: '0 0 10px', color: '#64748b', fontSize: 13 }}>
+            Drawn from what&rsquo;s picked so far. It goes on the quote with the fence.
+          </p>
+          <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawingSvg)}`}
+            alt={drawPicks?.title || 'Fence technical drawing'}
+            style={{ width: '100%', height: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff' }} />
+        </section>
+      )}
 
       {drawing && (
         <div className={styles.drawPane} role="dialog" aria-label="Draw the fence line">
@@ -872,5 +1008,71 @@ function ExistingDrawing({ jobId, value, picked, onUse }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The Urban Group model (Kyle, 28/12/2026): every range on the Price List, in
+ * a dropdown, or the style's own parts from Presenter Setup.
+ */
+function ModelPick({ models, value, set, partsLabel }) {
+  const picked = models.find(m => m.range === value);
+  return (
+    <div className={styles.runsBlock}>
+      <select value={value || ''} onChange={e => set(e.target.value || null)} aria-label="Model"
+        style={{ width: '100%', maxWidth: 460, padding: '12px 14px', fontSize: 16, borderRadius: 10, border: '1px solid #cbd5e1' }}>
+        <option value="">Pick a model…</option>
+        <optgroup label="Urban Group">
+          {models.map(m => (
+            <option key={m.range} value={m.range}>{m.range} ({m.sub}, {m.heights.join(' / ')} high)</option>
+          ))}
+        </optgroup>
+        <option value="parts">{partsLabel}</option>
+      </select>
+      {picked && (
+        <p style={{ margin: '10px 0 0', color: '#475569', fontSize: 14 }}>
+          {picked.panels.length} panel{picked.panels.length === 1 ? '' : 's'} on the Price List
+          {picked.finishes.length > 1 ? `, in ${picked.finishes.join(', ')}` : ''}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Palings from above: butted, gapped or overlapped. */
+function GapGlyph({ gap }) {
+  const W = 120;
+  const pw = 16;
+  const step = gap === 'gap25' ? 19 : gap === 'overlap' ? 11 : 16;
+  const rects = [];
+  for (let i = 0, x = 6; x + pw <= W - 4; i++, x += step) {
+    const y = gap === 'overlap' && i % 2 ? 40 : 46;
+    rects.push(<rect key={i} x={x} y={y} width={pw} height={6} fill="#f5e6cc" stroke="#78350f" strokeWidth="1" />);
+  }
+  return (
+    <svg viewBox={`0 0 ${W} 96`} width="100%" height="100%" aria-hidden="true">
+      <rect x="4" y="54" width={W - 8} height="8" fill="#e7d3ae" stroke="#78350f" strokeWidth="1" />
+      {rects}
+      <text x={W / 2} y="84" textAnchor="middle" fontSize="9" fill="#64748b">from above</text>
+    </svg>
+  );
+}
+
+/** An alternating fence: bays swapping sides, under a cap. */
+function AltGlyph() {
+  const bays = [0, 1, 2];
+  return (
+    <svg viewBox="0 0 120 96" width="100%" height="100%" aria-hidden="true">
+      <rect x="4" y="16" width="112" height="6" fill="#e7d3ae" stroke="#78350f" strokeWidth="1" />
+      {bays.map(b => (
+        <g key={b}>
+          {Array.from({ length: 6 }, (_, i) => (
+            <rect key={i} x={6 + b * 36 + i * 6} y="22" width="6" height="64"
+              fill={b % 2 ? '#fbf5ea' : '#f5e6cc'} stroke={b % 2 ? '#a8a29e' : '#78350f'} strokeWidth="0.8" />
+          ))}
+        </g>
+      ))}
+      <line x1="2" y1="86" x2="118" y2="86" stroke="#334155" strokeWidth="1.5" />
+    </svg>
   );
 }

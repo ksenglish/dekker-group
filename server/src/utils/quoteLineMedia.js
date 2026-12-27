@@ -17,8 +17,13 @@
 //     Kyle 26/12/2026): a fence style's real install photo as the thumbnail
 //     and its technical drawing as the first brochure. They win over the
 //     parts'.
+//   - A proposal can carry a drawing of its own (job_proposals.drawing_base64,
+//     Kyle 28/12/2026): the Fence calculator draws the fence from what was
+//     picked. It is the line's technical drawing, ahead of every brochure,
+//     and it replaces the style's uploaded one.
 //
-// Returns, per line, { picture: productId|null, brochures: [productId] }.
+// Returns, per line, { picture: productId|null, brochures: [productId],
+// drawing: proposalId|null }.
 const pool = require('../db/pool');
 
 const HAS_MEDIA = `(p.media_key IS NOT NULL OR p.media_base64 IS NOT NULL)`;
@@ -57,6 +62,12 @@ async function resolveLineMedia(items, db = pool) {
         WHERE jp.id = ANY($1)`, [proposalIds]);
     m.forEach(r => media.set(r.owner, r));
   }
+  const drawn = new Set();
+  if (proposalIds.length) {
+    const { rows: d } = await db.query(
+      'SELECT id FROM job_proposals WHERE id = ANY($1) AND drawing_base64 IS NOT NULL', [proposalIds]);
+    d.forEach(r => drawn.add(r.id));
+  }
   if (proposalIds.length) {
     const { rows } = await db.query(
       `SELECT pp.proposal_id AS owner, p.id, ${HAS_MEDIA} AS has_media, ${HAS_BROCHURE} AS has_brochure
@@ -76,9 +87,11 @@ async function resolveLineMedia(items, db = pool) {
       : (inside.find(r => r.has_media)?.id || null);
     const brochures = [];
     if (self?.has_brochure) brochures.push(self.id);
-    if (style?.has_brochure) brochures.push(style.id);
+    const drawing = !i.product_id && i.proposal_id && drawn.has(i.proposal_id) ? i.proposal_id : null;
+    // The drawing drawn for the line replaces the style's uploaded one.
+    if (style?.has_brochure && !drawing) brochures.push(style.id);
     for (const r of inside) if (r.has_brochure && !brochures.includes(r.id)) brochures.push(r.id);
-    return { picture, brochures };
+    return { picture, brochures, drawing };
   });
 }
 
