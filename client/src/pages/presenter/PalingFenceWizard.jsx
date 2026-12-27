@@ -751,7 +751,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
             <div>
               <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>Technical drawing</h3>
               <p style={{ margin: '0 0 10px', color: '#64748b', fontSize: 13 }}>
-                Drawn from what&rsquo;s picked so far. It goes on the quote with the fence.
+                Drawn from what&rsquo;s picked so far. {publicConfig ? 'It comes with the estimate when you email it or book.' : 'It goes on the quote with the fence.'}
               </p>
             </div>
             <button type="button" className={styles.ghost} onClick={() => setPhoto(true)}>Fence on a photo</button>

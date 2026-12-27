@@ -63,6 +63,12 @@ export default function MapsIntegration() {
             Customers build their fence on the website, see the drawing and price, email it to themselves, and book a
             pre-inspection, which comes in as a New Lead with the drawing. Link to it or embed it from the website: <a href={link} target="_blank" rel="noreferrer">{link}</a>
           </p>
+          <p style={{ fontSize: 13, margin: '0 0 10px' }}>
+            <strong>Try it first, as staff:</strong>{' '}
+            <a href={`${link}/trial`} target="_blank" rel="noreferrer">{link}/trial</a> works for anyone signed in,
+            even while it&rsquo;s switched off. It&rsquo;s also in the Sales Presenter: add a product with the
+            Calculator Type &ldquo;Online fence builder: the customer view (staff trial)&rdquo; in Presenter Setup.
+            Trial emails and bookings are marked [Trial].</p>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, marginBottom: 8 }}>
             <input type="checkbox" checked={online.enabled} onChange={e => saveOnline({ enabled: e.target.checked })} />
             Switched on

@@ -67,6 +67,9 @@ export default function App() {
           {/* The Fence calculator for customers on the website (Kyle,
               28/12/2026): no login, switched on in Settings › Integrations */}
           <Route path="/build-your-fence" element={<PublicFenceBuilder />} />
+          {/* The same page for signed-in staff to try before customers see it,
+              whether or not it is switched on for the public */}
+          <Route path="/build-your-fence/trial" element={<PrivateRoute><PublicFenceBuilder trial /></PrivateRoute>} />
           <Route path="/*" element={
             <PrivateRoute>
               <AppShell />

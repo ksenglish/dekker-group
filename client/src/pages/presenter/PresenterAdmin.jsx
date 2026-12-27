@@ -29,6 +29,7 @@ const CALC_TYPES = [
   { value: 'urban_fence',  label: 'Urban Group Fence (panels, posts, corners)' },
   { value: 'paling_fence_takeoff', label: 'Timber paling fence (drawn take-off)' },
   { value: 'paling_fence_guided', label: 'Fence calculator (guided: timber paling, aluminium, chain link, composite)' },
+  { value: 'fence_online_trial', label: 'Online fence builder: the customer view (staff trial)' },
   { value: 'heatpump_guided', label: 'Heat Pump Install (guided, one question a screen)' },
 ];
 
