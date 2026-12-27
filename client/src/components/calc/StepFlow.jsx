@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useCallback, useState } from 'react';
 import styles from './StepFlow.module.css';
 
 /**
@@ -28,6 +28,11 @@ import styles from './StepFlow.module.css';
  *   render    ({ value, set, answers, next }) => node, for a custom step
  *   summary   (value, answers) => string, for the strip at the top
  *   optional  true if it can be passed without an answer
+ *
+ * Try before choosing (Kyle, 28/12/2026), for a calculator that draws what is
+ * picked: `preview(stepId)` true for a step makes tapping an option show it
+ * (onPreview(id, value)) without answering; its Next button answers. `aside`
+ * is kept in view beside the questions (above them on a phone): the drawing.
  */
 
 /** The steps that apply, given what has been answered so far. */
@@ -56,8 +61,18 @@ const smooth = () =>
   (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
 export default function StepFlow({
-  steps, answers, onAnswer, children, className = '',
+  steps, answers, onAnswer, children, className = '', preview = null, onPreview = null, aside = null,
 }) {
+  // The option being tried on a step, not yet its answer.
+  const [trying, setTrying] = useState(null);
+  const tryOn = (id, value) => { setTrying(id == null ? null : { id, value }); onPreview?.(id, value); };
+  // The Next for an option being tried, brought into view once it's drawn.
+  const tryBar = useRef(null);
+  useEffect(() => {
+    if (!trying) return undefined;
+    const t = setTimeout(() => tryBar.current?.scrollIntoView({ block: 'nearest', behavior: smooth() }), 120);
+    return () => clearTimeout(t);
+  }, [trying]);
   const shown = useMemo(() => visibleSteps(steps, answers), [steps, answers]);
   const reached = reachedThrough(shown, answers);
   // The one being asked, plus everything behind it, plus the result once the
@@ -66,6 +81,7 @@ export default function StepFlow({
   const upto = Math.min(reached, shown.length - 1);
   const live = shown.slice(0, upto + 1);
   const done = reached >= shown.length;
+  const inlineAt = trying?.id || (done ? null : live[upto]?.id);
 
   const panels = useRef({});
   const lastDown = useRef(null);
@@ -97,14 +113,23 @@ export default function StepFlow({
   }, [reached, done, shown, goTo]);
 
   function answer(step, value) {
+    if (trying) tryOn(null);
     onAnswer(step.id, value);
   }
+  function tap(step, value) {
+    if (!preview?.(step.id)) return answer(step, value);
+    // Tapping the answer already given puts it back; anything else is tried on.
+    if (value === answers[step.id]) return tryOn(null);
+    tryOn(step.id, value);
+  }
 
-  return (
-    <div className={`${styles.flow} ${className}`}>
+  const flow = (
+    <div className={`${styles.flow} ${aside ? styles.flowSide : ''} ${className}`}>
       {live.map((step, i) => {
         const value = answers[step.id];
         const answered = value !== undefined && value !== null && value !== '';
+        const tried = trying?.id === step.id ? trying.value : undefined;
+        const shownValue = tried !== undefined ? tried : value;
         return (
           <section
             key={step.id}
@@ -126,9 +151,9 @@ export default function StepFlow({
                       key={String(o.value)}
                       type="button"
                       role="radio"
-                      aria-checked={value === o.value}
-                      className={`${styles.option} ${value === o.value ? styles.optionOn : ''}`}
-                      onClick={() => answer(step, o.value)}
+                      aria-checked={shownValue === o.value}
+                      className={`${styles.option} ${shownValue === o.value ? styles.optionOn : ''}`}
+                      onClick={() => tap(step, o.value)}
                     >
                       {/* Taller where the picture is the point of the card —
                           a brand logo or a photograph of the unit — rather
@@ -142,6 +167,17 @@ export default function StepFlow({
                       {o.sub && <span className={styles.optionSub}>{o.sub}</span>}
                     </button>
                   ))}
+                </div>
+              )}
+              {/* On a phone the drawing comes under the options it shows,
+                  with Next under it, rather than beside them. */}
+              {aside && inlineAt === step.id && <div className={styles.asideInline}>{aside}</div>}
+              {step.kind === 'choice' && tried !== undefined && (
+                <div className={styles.tryBar} ref={tryBar}>
+                  <button type="button" className={styles.nextBtn} onClick={() => answer(step, tried)}>
+                    {answered ? 'Use this' : 'Next'} ›
+                  </button>
+                  <span className={styles.tryNote}>Shown on the drawing. {answered ? 'Use this to change it, or tap the one picked to put it back.' : 'Tap another to compare.'}</span>
                 </div>
               )}
 
@@ -183,6 +219,13 @@ export default function StepFlow({
       >
         <div className={styles.inner}>{children}</div>
       </section>
+    </div>
+  );
+  if (!aside) return flow;
+  return (
+    <div className={styles.withAside}>
+      {flow}
+      <aside className={styles.aside}>{aside}</aside>
     </div>
   );
 }

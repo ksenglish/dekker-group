@@ -7,7 +7,7 @@ import CalcResult from '../../components/calc/CalcResult';
 import { quoteFromBom, kitFromBom, describeBom } from '../../components/calc/bomToQuote';
 import {
   takeOff, priceUp, readSpec, quoteWording, gatesFor, priceGate, gateWording, gateName,
-  STYLE_KEYS, styleTakeOff, priceStyle, styleWording,
+  STYLE_KEYS, styleTakeOff, priceStyle, styleWording, combineWording,
   oldFence, demolitionLine, pickBins, disposalLine, paintingLine,
   urbanModels, modelTakeOff, priceModel, modelFinishes,
 } from './palingFence';
@@ -64,7 +64,13 @@ const NEW_RUN_M = 0;
 // given its price list by the server ({ spec, products, logo, googleMapsKey,
 // showPrices }) instead of loading the signed-in app's; it ends with "email it
 // to me" and "book a pre-inspection" (PublicFinish) instead of the quote.
-export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, publicConfig = null, PublicFinish = null }) {
+// The questions whose options are tried on the drawing before being picked.
+const DRAWN_STEPS = new Set(['style', 'cap', 'layout', 'gap', 'height', 'finish', 'colour']);
+
+// inHouse: Build Your Fence in the Sales Presenter (Kyle, 28/12/2026), the
+// customer's page used on a job: the Price List's own products and costs, and
+// the quote buttons under the customer's finish.
+export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, publicConfig = null, PublicFinish = null, inHouse = false }) {
   const [spec, setSpec] = useState(() => readSpec(null));
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -97,7 +103,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
   }, [publicConfig]);
 
   useEffect(() => {
-    if (publicConfig) {
+    if (publicConfig && !inHouse) {
       setSpec(readSpec(publicConfig.spec || {}));
       setProducts(publicConfig.products || []);
       if (publicConfig.logo) setLogo(publicConfig.logo);
@@ -116,7 +122,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       const t = list.find(x => x.isDefault) || list[0];
       if (t?.logoBase64) setLogo(t.logoBase64);
     }).catch(() => {});
-  }, [publicConfig]);
+  }, [publicConfig, inHouse]);
   // Every Urban Group model on the Price List.
   const catalogue = useMemo(() => urbanModels(products), [products]);
 
@@ -452,42 +458,50 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
     : usingModel ? priceModel({ plan, spec, products }) : priceStyle({ plan, spec, products })),
   [isTimber, usingModel, plan, spec, products]);
 
+  // An option tried on before it's picked (Kyle, 28/12/2026): drawn, and
+  // priced, as if it were the answer, until Next makes it one.
+  const [trying, setTrying] = useState(null);
+  const view = useMemo(() => (trying ? { ...answers, [trying.id]: trying.value } : answers), [answers, trying]);
+  const vTimber = view.style === 'timber';
+  const vModel = !vTimber && !!view.model && view.model !== 'parts';
+  const vPlan = trying ? null : plan;
+
   // The technical drawing, from whatever has been picked so far (Kyle,
   // 28/12/2026): shown once there's a style, and redrawn as answers come in.
   // The colour picked, as something to draw with.
   const colour = useMemo(() => {
-    if (!answers.style) return null;
-    if (usingModel) return finishColour(answers.finish || plan?.finish);
-    const c = coloursFor(isTimber ? 'timber' : 'metal', spec).find(x => x.name === answers.colour);
+    if (!view.style) return null;
+    if (vModel) return finishColour(view.finish || vPlan?.finish);
+    const c = coloursFor(vTimber ? 'timber' : 'metal', spec).find(x => x.name === view.colour);
     return c && c.hex ? c : null;
-  }, [answers.style, answers.finish, answers.colour, usingModel, isTimber, plan, spec]);
+  }, [view.style, view.finish, view.colour, vModel, vTimber, vPlan, spec]);
   // A gate in the drawing once there's a gateway (Kyle, 28/12/2026).
-  const drawGate = useMemo(() => (Number(answers.gates) > 0 && Number(answers.gateWidth) > 0
-    ? { widthMm: Math.round(Number(answers.gateWidth) * 1000) } : null), [answers.gates, answers.gateWidth]);
+  const drawGate = useMemo(() => (Number(view.gates) > 0 && Number(view.gateWidth) > 0
+    ? { widthMm: Math.round(Number(view.gateWidth) * 1000) } : null), [view.gates, view.gateWidth]);
 
   const drawPicks = useMemo(() => {
-    if (!answers.style) return null;
-    if (isTimber) {
-      return { kind: 'timber', spec, heightMm: answers.height || 1800, cap: answers.cap || 'none',
-        layout: answers.layout || 'standard', gap: answers.gap || 'butted', gate: drawGate, colour };
+    if (!view.style) return null;
+    if (vTimber) {
+      return { kind: 'timber', spec, heightMm: view.height || 1800, cap: view.cap || 'none',
+        layout: view.layout || 'standard', gap: view.gap || 'butted', gate: drawGate, colour };
     }
-    const model = usingModel ? catalogue.models.find(m => m.range === answers.model) : null;
-    const panel = plan?.panel;
+    const model = vModel ? catalogue.models.find(m => m.range === view.model) : null;
+    const panel = vPlan?.panel;
     return {
-      kind: answers.style, spec, heightMm: answers.height || model?.heights?.[0] || 1800,
+      kind: view.style, spec, heightMm: view.height || model?.heights?.[0] || 1800,
       panelWidthMm: panel?.widthMm || (model ? Math.max(...model.panels.map(p => p.widthMm)) : null),
-      postMm: plan?.post?.sectionMm || null,
-      model: model?.range || null, finish: answers.finish || panel?.finish || null,
-      title: plan?.title || null,
+      postMm: vPlan?.post?.sectionMm || null,
+      model: model?.range || null, finish: view.finish || panel?.finish || null,
+      title: vPlan?.title || null,
       gate: drawGate, colour,
     };
-  }, [answers.style, answers.height, answers.cap, answers.layout, answers.gap, answers.model, answers.finish,
-    isTimber, usingModel, catalogue, plan, spec, colour, drawGate]);
+  }, [view.style, view.height, view.cap, view.layout, view.gap, view.model, view.finish,
+    vTimber, vModel, catalogue, vPlan, spec, colour, drawGate]);
 
   // The price as it stands, while the questions are still being answered
   // (Kyle, 28/12/2026): what hasn't been picked yet is the plainest choice.
-  const live = useMemo(() => planFor(answers, { spec, products, catalogue }),
-    [answers, spec, products, catalogue]);
+  const live = useMemo(() => planFor(view, { spec, products, catalogue }),
+    [view, spec, products, catalogue]);
   const [comparing, setComparing] = useState(false);
   const [photo, setPhoto] = useState(false);
   const compared = useMemo(() => (comparing && runs.length
@@ -590,13 +604,15 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
 
   async function raiseQuote(asQuote, another = false) {
     if (!total || !jobId) return;
+    // An option still being tried would put the wrong drawing on the quote.
+    if (trying) { setErr('An option above is being tried on: press Use this, or tap the one picked to put it back.'); return; }
     setBusy(another ? 'another' : asQuote ? 'quote' : 'proposal'); setErr('');
     // The drawing as the quote line's technical drawing. A browser that can't
     // draw it still gets the quote, just without the drawing.
     const drawing = drawingSvg ? await svgToPng(drawingSvg).catch(() => null) : null;
     const wording = isTimber
-      ? quoteWording({ plan, lines: total.lines, gatesPicked: gates.length })
-      : styleWording({ plan, lines: total.lines, gatesPicked: gates.length });
+      ? quoteWording({ plan, lines: total.lines, gatesPicked: gates.length, spec })
+      : styleWording({ plan, lines: total.lines, gatesPicked: gates.length, spec });
     // The powder coat picked for a fence built off its parts.
     // Where each gateway goes, as dropped on the run (Kyle, 28/12/2026).
     const at = gatePositions(answers.gateAt, Number(answers.gates) || 0, runs, Number(answers.gateWidth) || 0);
@@ -607,18 +623,28 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
     if (!isTimber && !usingModel && colour) {
       wording.inclusions = [...(wording.inclusions || []), `Colour: ${colour.name} powder coat`];
     }
+    // One list of inclusions and one of exclusions after the last line,
+    // rather than both under every line (Kyle, 28/12/2026).
+    const worded = combineWording([
+      { wording },
+      ...gates.map(g => ({
+        label: gates.length > 1 ? `Gate ${g.i + 1}` : 'Gate',
+        wording: gateWording({ gate: g.gate, pick: g.pick, widthMm: g.widthMm, heightMm: plan.heightMm, lines: g.priced.lines }),
+      })),
+      ...pricedExtras.map(x => ({ wording: x.wording })),
+    ]);
     const opts = {
       drawing,
       jobId, name, lines: total.lines, labour,
-      quoteWording: wording,
+      quoteWording: worded[0],
       mediaProductId: fenceMedia,
     };
     // Each gate is its own line on the same quote, after the fence.
-    const gateOpts = gates.map(g => ({
+    const gateOpts = gates.map((g, n) => ({
       jobId, name: g.name, lines: g.priced.lines, labour: g.priced.labour,
-      quoteWording: gateWording({ gate: g.gate, pick: g.pick, widthMm: g.widthMm, heightMm: plan.heightMm, lines: g.priced.lines }),
-    })).concat(pricedExtras.map(x => ({
-      jobId, name: x.name, lines: x.lines || [], labour: x.labour || [], quoteWording: x.wording,
+      quoteWording: worded[1 + n],
+    })).concat(pricedExtras.map((x, n) => ({
+      jobId, name: x.name, lines: x.lines || [], labour: x.labour || [], quoteWording: worded[1 + gates.length + n],
     })));
     try {
       if (!asQuote) {
@@ -717,11 +743,33 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
           </span>
         </div>
       )}
-      <StepFlow steps={steps} answers={answers} onAnswer={setAnswer}>
-        {publicConfig && PublicFinish ? (total && (
+      <div style={{ '--aside-top': live && !hidePrices ? '56px' : '0px', height: '100%' }}>
+      <StepFlow steps={steps} answers={answers} onAnswer={setAnswer}
+        preview={id => DRAWN_STEPS.has(id)}
+        onPreview={(id, value) => setTrying(id == null ? null : { id, value })}
+        aside={drawingSvg && (
+          <section aria-label="Technical drawing">
+            <div className={styles.asideHead}>
+              <div>
+                <h3 style={{ margin: '0 0 2px', fontSize: 15 }}>{trying ? 'Trying this option' : 'Your fence'}</h3>
+                <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 12 }}>
+                  Drawn from what&rsquo;s picked. Tap an option to see it here first.
+                </p>
+              </div>
+              <button type="button" className={styles.ghost} onClick={() => setPhoto(true)}>Fence on a photo</button>
+            </div>
+            <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawingSvg)}`}
+              alt={drawPicks?.title || 'Fence technical drawing'} data-testid="side-drawing" className={styles.sideImg} />
+            <p className={styles.asideFoot}>
+              {publicConfig ? 'It comes with the estimate when you email it or book.' : 'It goes on the quote with the fence.'}
+            </p>
+          </section>
+        )}>
+        {publicConfig && PublicFinish && total && (
           <PublicFinish title={name} totalIncGst={hidePrices ? null : grand} rows={readBack}
             drawingSvg={drawingSvg} picks={{ ...answers, gatePicks: undefined }} siteAddress={siteAddress} />
-        )) : (
+        )}
+        {(!publicConfig || (inHouse && jobId)) && (
         <CalcResult
           total={total} labour={labour} readBack={readBack} name={name}
           note={total && <>
@@ -744,21 +792,10 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
         />
         )}
       </StepFlow>
+      </div>
 
-      {drawingSvg && (
-        <section className={styles.techDrawing} aria-label="Technical drawing">
-          <div className={styles.compareHead}>
-            <div>
-              <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>Technical drawing</h3>
-              <p style={{ margin: '0 0 10px', color: '#64748b', fontSize: 13 }}>
-                Drawn from what&rsquo;s picked so far. {publicConfig ? 'It comes with the estimate when you email it or book.' : 'It goes on the quote with the fence.'}
-              </p>
-            </div>
-            <button type="button" className={styles.ghost} onClick={() => setPhoto(true)}>Fence on a photo</button>
-          </div>
-          <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawingSvg)}`}
-            alt={drawPicks?.title || 'Fence technical drawing'}
-            style={{ width: '100%', height: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff' }} />
+      {drawingSvg && ((Number(answers.gates) > 0 && runs.length > 0 && Number(answers.gateWidth) > 0) || (done && total && !publicConfig)) && (
+        <section className={styles.techDrawing} aria-label="Gates and sending">
           {Number(answers.gates) > 0 && runs.length > 0 && Number(answers.gateWidth) > 0 && (
             <GateRunView runs={runs} count={Number(answers.gates)} gateWidthM={Number(answers.gateWidth)}
               spacingMm={live?.plan?.panelWidthMm || spec.rules.maxSpacingMm}

@@ -67,7 +67,7 @@ export default function MapsIntegration() {
             <strong>Try it first, as staff:</strong>{' '}
             <a href={`${link}/trial`} target="_blank" rel="noreferrer">{link}/trial</a> works for anyone signed in,
             even while it&rsquo;s switched off. It&rsquo;s also in the Sales Presenter: add a product with the
-            Calculator Type &ldquo;Online fence builder: the customer view (staff trial)&rdquo; in Presenter Setup.
+            Calculator Type &ldquo;Build Your Fence&rdquo; in Presenter Setup, where it can also go on a job&rsquo;s quote.
             Trial emails and bookings are marked [Trial].</p>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, marginBottom: 8 }}>
             <input type="checkbox" checked={online.enabled} onChange={e => saveOnline({ enabled: e.target.checked })} />
