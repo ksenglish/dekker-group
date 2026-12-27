@@ -126,7 +126,8 @@ export default function MapPage() {
       jobsWithLocation.forEach(job => {
         const position = { lat: parseFloat(job.site_lat), lng: parseFloat(job.site_lng) };
         const marker = new gm.Marker({
-          position, map: mapInstance.current, title: job.customer_name || '',
+          position, map: mapInstance.current,
+          title: [formatJobNumber(job), job.customer_name, job.site_address].filter(Boolean).join(' · '),
           icon: { path: gm.SymbolPath.CIRCLE, scale: 9, fillColor: STATUS_COLOURS[job.status] || '#6b7280',
             fillOpacity: 0.9, strokeColor: '#fff', strokeWeight: 2 },
         });
@@ -161,12 +162,27 @@ export default function MapPage() {
     }
   }, [visibleJobs, mapReady, mapsKey]);
 
-  async function geocodeJobs() {
+  // With Google, every job with an address and no pin yet is found and
+  // pinned when the map opens (Kyle, 28/12/2026), so the whole team's work
+  // is on the map without anyone pressing Geocode. Once found it's kept on
+  // the site, so each address is only looked up once. At most this many a
+  // visit, to stay well inside Google's free allowance.
+  const AUTO_PLOT_MAX = 200;
+  const autoPlotted = useRef(false);
+  useEffect(() => {
+    if (!mapsKey || !mapReady || !googleRef.current || autoPlotted.current || geocoding) return;
+    autoPlotted.current = true;
+    const missing = jobs.filter(j => (!j.site_lat || !j.site_lng) && j.site_address).slice(0, AUTO_PLOT_MAX);
+    if (missing.length) geocodeJobs(missing);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapsKey, mapReady, jobs]);
+
+  async function geocodeJobs(list = jobsWithoutLocation) {
     setGeocoding(true);
     setGeocodeMsg('');
     let updated = 0;
     let failed  = 0;
-    for (const job of jobsWithoutLocation) {
+    for (const job of list) {
       if (!job.site_address) continue;
       try {
         // With Google, found in the browser and the point sent to be kept.
@@ -215,7 +231,7 @@ export default function MapPage() {
         <div className={styles.headerActions}>
           {geocodeMsg && <span className={styles.geocodeMsg}>{geocodeMsg}</span>}
           {jobsWithoutLocation.filter(j => j.site_address).length > 0 && (
-            <button className={styles.btnSecondary} onClick={geocodeJobs} disabled={geocoding}>
+            <button className={styles.btnSecondary} onClick={() => geocodeJobs()} disabled={geocoding}>
               {geocoding
                 ? `Geocoding… (${jobsWithoutLocation.filter(j=>j.site_address).length} remaining)`
                 : `📍 Geocode ${jobsWithoutLocation.filter(j=>j.site_address).length} missing`}
