@@ -646,6 +646,37 @@ router.put('/paling-fence', authenticate, requireRole('admin', 'office'), async 
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// ── Google Maps (Kyle, 28/12/2026) ──────────────────────────────────────────
+//
+// In place of OpenStreetMap for address search, the map and the online fence
+// calculator's satellite view, once a key is pasted in Settings › Integrations.
+// It is a browser key (restricted in Google to the app's and website's
+// addresses), so it is handed to the signed-in app as it is; with none set,
+// everything carries on with OpenStreetMap.
+router.get('/maps', authenticate, async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT value FROM settings WHERE key = 'google_maps'`);
+    const key = rows[0]?.value?.apiKey || null;
+    res.json({ provider: key ? 'google' : 'openstreetmap', apiKey: key });
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/maps', authenticate, requireRole('admin'), async (req, res) => {
+  const key = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : '';
+  // Google's browser keys are 39 characters starting AIza; anything else is
+  // a paste of the wrong thing.
+  if (key && !/^AIza[0-9A-Za-z_-]{35}$/.test(key)) {
+    return res.status(400).json({ error: 'That does not look like a Google Maps API key (they start with AIza)' });
+  }
+  try {
+    await pool.query(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('google_maps', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+      [JSON.stringify({ apiKey: key || null })]);
+    res.json({ provider: key ? 'google' : 'openstreetmap', apiKey: key || null });
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
 // ── What goes on a heat pump install ────────────────────────────────────────
 //
 // Same arrangement as the fence: the parts, how many of each, which Price List

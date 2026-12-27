@@ -21,6 +21,11 @@ const TIMBER = '#f5e6cc';
 const POST = '#e7d3ae';
 const CONCRETE = '#e2e8f0';
 const MUTED = '#64748b';
+// Metal and board styles; recoloured with the colour picked.
+const PANEL = '#f1f5f9';
+const PANEL_BOARD = '#e7e5e4';
+const POST_METAL = '#cbd5e1';
+const HARDWARE = '#94a3b8';   // hinges and latch: seen on any colour
 const FONT = 'Arial, Helvetica, sans-serif';
 
 const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -79,9 +84,14 @@ const viewTitle = (x, y, t, scaleNote = '') =>
  *   timber: cap ('none'|'grooved'|'flat'), layout ('standard'|'alternating'),
  *           gap ('butted'|'gap25'|'overlap'), rails, spec
  *   others: styleLabel, model, panelWidthMm, postMm, finish
+ *   either: gate { widthMm } to draw a gate in the second bay;
+ *           colour { name, hex } for the stain or powder coat
  */
 export function drawingInfo(p) {
   const s = readSpec(p.spec);
+  const gw = Number(p.gate?.widthMm);
+  const gate = gw >= 500 && gw <= 5000 ? { widthMm: Math.round(gw) } : null;
+  const colour = p.colour && /^#[0-9a-f]{6}$/i.test(p.colour.hex || '') ? { name: String(p.colour.name || ''), hex: p.colour.hex } : null;
   if (p.kind === 'timber') {
     const h = s.heights.find(x => x.mm === Number(p.heightMm)) || s.heights[0];
     const layout = p.layout === 'alternating' ? 'alternating' : 'standard';
@@ -94,6 +104,7 @@ export function drawingInfo(p) {
       levels: fenceLevels({ heightMm: h.mm, cap, layout, rules: s.rules }),
       post: layout === 'alternating' ? ALT_POST : STD_POST,
       title: fenceTitle({ layout, heightMm: h.mm, cap }),
+      gate, colour,
     };
   }
   const st = s.styles[p.kind] || { label: 'Fence', bayWidthMm: 2400 };
@@ -104,6 +115,7 @@ export function drawingInfo(p) {
     postMm: Number(p.postMm) || 65,
     title: p.title || `${p.model ? `${p.model} ` : ''}${st.label.toLowerCase()} fence - ${Number(p.heightMm) || 1800} high`,
     styleLabel: st.label, model: p.model || null, finish: p.finish || null,
+    gate, colour,
   };
 }
 
@@ -119,11 +131,19 @@ function railHeights(d) {
   return Array.from({ length: n }, (_, i) => Math.round(bottom + (top - bottom) * i / (n - 1)));
 }
 
+// A gate drawn into the second bay (Kyle, 28/12/2026): the leaf, 10 clear
+// of each post, hinged on the left, with its brace showing as hidden lines.
+function gateBay(d, from, pf) {
+  return { from, to: from + d.gate.widthMm + 20 + pf, leafFrom: from + pf / 2 + 10, leafTo: from + pf / 2 + 10 + d.gate.widthMm };
+}
+
 function timberElevation(d, ox, oy, k) {
   // Two bays and three posts, from the street side; posts dashed in the ground.
+  // With a gate, the second bay is the gate.
   const out = [];
   const pf = d.post.faceMm;
-  const span = d.spacingMm * 2;
+  const g = d.gate ? gateBay(d, d.spacingMm, pf) : null;
+  const span = g ? g.to : d.spacingMm * 2;
   const x0 = ox + 70;
   const gy = oy + (d.levels.topMm + 40) * k;
   const X = mm => x0 + mm * k;
@@ -136,6 +156,7 @@ function timberElevation(d, ox, oy, k) {
   }
   const rails = railHeights(d);
   const alt = d.layout === 'alternating';
+  const fenceTo = g ? d.spacingMm : span;
   // Posts and rails are behind the palings: drawn after them, as hidden
   // (dashed) lines.
   const hidden = [];
@@ -143,19 +164,31 @@ function timberElevation(d, ox, oy, k) {
     hidden.push(rect(X(px - pf / 2), Y(d.levels.postTopMm), pf * k, d.levels.postTopMm * k, 'none', `stroke="${MUTED}" stroke-dasharray="5 3"`));
   }
   for (const rh of rails) {
-    hidden.push(rect(X(0), Y(rh + (alt ? 50 : 100)), span * k, (alt ? 50 : 100) * k, 'none', `stroke="${MUTED}" stroke-dasharray="5 3"`));
+    hidden.push(rect(X(0), Y(rh + (alt ? 50 : 100)), fenceTo * k, (alt ? 50 : 100) * k, 'none', `stroke="${MUTED}" stroke-dasharray="5 3"`));
   }
   // Palings.
-  const drawPalings = (from, to, front) => {
+  const drawPalings = (from, to, front, top = d.heightMm, bottom = 0) => {
     const n = Math.ceil((to - from) / d.coverMm - 1e-9);
     for (let i = 0; i < n; i++) {
       const x = from + i * d.coverMm;
       const w = Math.min(d.palingWidthMm, to - x + (d.gap === 'overlap' ? 50 : 0));
       if (w <= 0) continue;
-      out.push(rect(X(x), Y(d.heightMm), w * k, d.heightMm * k, front ? TIMBER : '#fbf5ea', front ? '' : `stroke="${MUTED}"`));
+      out.push(rect(X(x), Y(top), w * k, (top - bottom) * k, front ? TIMBER : '#fbf5ea', front ? '' : `stroke="${MUTED}"`));
     }
   };
-  if (alt) {
+  if (g) {
+    drawPalings(-pf / 2, d.spacingMm + pf / 2, true);
+    // The leaf: palings over a frame, 50 off the ground; rails and brace behind.
+    drawPalings(g.leafFrom, g.leafTo, true, d.heightMm, 50);
+    const lw = g.leafTo - g.leafFrom;
+    for (const yy of [250, d.heightMm - 250]) {
+      hidden.push(rect(X(g.leafFrom), Y(yy + 100), lw * k, 100 * k, 'none', `stroke="${MUTED}" stroke-dasharray="5 3"`));
+    }
+    hidden.push(line(X(g.leafFrom), Y(300), X(g.leafTo), Y(d.heightMm - 300), `stroke="${MUTED}" stroke-dasharray="5 3"`));
+    // Hinges on the left, latch on the right.
+    for (const yy of [300, d.heightMm - 300]) out.push(rect(X(g.leafFrom) - 3, Y(yy + 20), 14, 40 * k + 2, HARDWARE));
+    out.push(rect(X(g.leafTo) - 12, Y(d.heightMm / 2 + 40), 9, 80 * k, HARDWARE));
+  } else if (alt) {
     // Bay one faces the street; bay two is on the far side, seen through.
     drawPalings(-pf / 2, d.spacingMm + pf / 2, true);
     out.push(text(X(d.spacingMm * 1.5), Y(d.heightMm * 0.62), 'Palings on the far side', { size: 11, anchor: 'middle', fill: MUTED }));
@@ -163,12 +196,18 @@ function timberElevation(d, ox, oy, k) {
     drawPalings(-pf / 2, span + pf / 2, true);
   }
   out.push(...hidden);
-  // Cap.
-  if (d.cap === 'grooved') out.push(rect(X(-pf / 2), Y(d.levels.topMm), (span + pf) * k, GROOVED_CAP.depthMm * k, POST));
-  if (d.cap === 'flat') out.push(rect(X(-pf / 2), Y(d.levels.topMm), (span + pf) * k, FLAT_CAP.depthMm * k, POST));
+  // Cap, over the fence but not the gate.
+  const capTo = g ? d.spacingMm + pf / 2 : span + pf / 2;
+  if (d.cap === 'grooved') out.push(rect(X(-pf / 2), Y(d.levels.topMm), (capTo + pf / 2) * k, GROOVED_CAP.depthMm * k, POST));
+  if (d.cap === 'flat') out.push(rect(X(-pf / 2), Y(d.levels.topMm), (capTo + pf / 2) * k, FLAT_CAP.depthMm * k, POST));
+  if (g) {
+    // The gate posts stand to the cap's height.
+    out.push(rect(X(span - pf / 2), Y(d.levels.topMm), pf * k, (d.levels.topMm - d.heightMm) * k, POST));
+  }
   out.push(ground(X(-600), X(span + 600), gy));
   // Big dimensions only.
   out.push(dimH(X(0), X(d.spacingMm), Y(d.levels.topMm) - 22, `${d.spacingMm} CRS MAX`));
+  if (g) out.push(dimH(X(g.leafFrom), X(g.leafTo), Y(d.levels.topMm) - 22, `GATE ${d.gate.widthMm}`));
   out.push(dimV(X(-pf / 2) - 30, gy, Y(d.heightMm), `${d.heightMm}`));
   if (d.levels.topMm !== d.heightMm) out.push(dimV(X(span + pf / 2) + 30, gy, Y(d.levels.topMm), `${d.levels.topMm}`, 'right'));
   out.push(dimV(X(span + pf / 2) + 30, gy, Y(-d.embedmentMm), `${d.embedmentMm} MIN`, 'right'));
@@ -295,7 +334,7 @@ function timberPlan(d, ox, oy, k) {
   }
   out.push(text(X(span / 2), Y(-depth / 2 - 180), 'STREET SIDE', { size: 11, anchor: 'middle', fill: MUTED }));
   out.push(dimH(X(0), X(d.spacingMm), Y(depth / 2 + 120), `${d.spacingMm} CRS MAX`));
-  const gapNote = { butted: 'Palings butted', gap25: 'Palings at 25 gaps', overlap: 'Palings overlapped 50' }[d.gap];
+  const gapNote = { butted: 'Palings butted', gap25: 'Palings at 25 gaps', overlap: 'Palings in two layers, lapped 50' }[d.gap];
   out.push(text(X(span + pf / 2) + 16, Y(0) + 4, gapNote, { size: 11 }));
   if (alt) out.push(text(X(span + pf / 2) + 16, Y(0) + 20, 'Palings swap sides each bay', { size: 11 }));
   return out.join('');
@@ -308,7 +347,7 @@ function timberNotes(d) {
     alt
       ? `${d.rails} rails 100x50, cut and fixed between posts laid flat (100 horizontal), 2x 100mm galv skew screws each rail end.`
       : `${d.rails} rails 100x50 face-fixed to posts.`,
-    `Palings 150x25, ${d.gap === 'gap25' ? '25 gaps' : d.gap === 'overlap' ? 'overlapped 50' : 'butted'}, 2x 65mm galv nails per paling per rail.`,
+    `Palings 150x25, ${d.gap === 'gap25' ? '25 gaps' : d.gap === 'overlap' ? 'in two layers (back row at 50 gaps, front row over the gaps, lapped 50 each side)' : 'butted'}, 2x 65mm galv nails per paling per rail.`,
     alt ? 'Palings nailed to the rails\u2019 50 edge, swapping sides each bay, covering the posts: no posts show from either side.'
       : `Post tops cut ${d.levels.palingTopMm - d.levels.postTopMm} below the palings.`,
     d.cap === 'grooved' ? `65x35 grooved cap, palings 10 into the groove: top at ${d.levels.topMm}.`
@@ -339,20 +378,31 @@ function panelPattern(d, x, y, w, h) {
 function styleElevation(d, ox, oy, k) {
   const out = [];
   const pf = d.postMm;
-  const span = d.spacingMm * 2;
+  const g = d.gate ? gateBay(d, d.spacingMm, pf) : null;
+  const span = g ? g.to : d.spacingMm * 2;
   const x0 = ox + 70;
   const gy = oy + (d.heightMm + 60) * k;
   const X = mm => x0 + mm * k;
   const Y = mm => gy - mm * k;
   for (const px of [0, d.spacingMm, span]) {
     out.push(rect(X(px - 150), Y(0), 300 * k, d.embedmentMm * k, CONCRETE, 'stroke-dasharray="4 3"'));
-    out.push(rect(X(px - pf / 2), Y(d.heightMm + 20), pf * k, (d.heightMm + 20 + d.embedmentMm) * k, '#cbd5e1'));
+    out.push(rect(X(px - pf / 2), Y(d.heightMm + 20), pf * k, (d.heightMm + 20 + d.embedmentMm) * k, POST_METAL));
   }
-  for (let b = 0; b < 2; b++) {
+  const fill = d.kind === 'composite' ? PANEL_BOARD : PANEL;
+  const bays = g ? 1 : 2;
+  for (let b = 0; b < bays; b++) {
     const px = X(b * d.spacingMm + pf / 2);
     const pw = (d.spacingMm - pf) * k;
-    out.push(rect(px, Y(d.heightMm - 50), pw, (d.heightMm - 100) * k, d.kind === 'composite' ? '#e7e5e4' : '#f1f5f9'));
+    out.push(rect(px, Y(d.heightMm - 50), pw, (d.heightMm - 100) * k, fill));
     out.push(panelPattern({ ...d, k }, px, Y(d.heightMm - 50), pw, (d.heightMm - 100) * k));
+  }
+  if (g) {
+    const lx = X(g.leafFrom); const lw = (g.leafTo - g.leafFrom) * k;
+    out.push(rect(lx, Y(d.heightMm - 50), lw, (d.heightMm - 100) * k, fill, 'stroke-width="2"'));
+    out.push(panelPattern({ ...d, k }, lx, Y(d.heightMm - 50), lw, (d.heightMm - 100) * k));
+    for (const yy of [250, d.heightMm - 300]) out.push(rect(lx - 3, Y(yy + 20), 12, 40 * k + 2, HARDWARE));
+    out.push(rect(lx + lw - 11, Y(d.heightMm / 2 + 40), 8, 80 * k, HARDWARE));
+    out.push(dimH(X(g.leafFrom), X(g.leafTo), Y(d.heightMm) - 30, `GATE ${d.gate.widthMm}`));
   }
   out.push(ground(X(-600), X(span + 600), gy));
   out.push(dimH(X(0), X(d.spacingMm), Y(d.heightMm) - 30, `${d.spacingMm} CRS`));
@@ -370,8 +420,8 @@ function styleSection(d, ox, oy) {
   const vr = (x, w, bottom, top, fill, extra = '') => rect(X(x), Y(top), w * k, Y(bottom) - Y(top), fill, extra);
   const pf = d.postMm;
   out.push(vr(-150, 300, -d.embedmentMm, 0, CONCRETE, 'stroke-dasharray="4 3"'));
-  out.push(vr(-pf / 2, pf, -d.embedmentMm, d.heightMm + 20, '#cbd5e1', 'stroke-dasharray="5 3"'));
-  out.push(vr(-12, 24, 50, d.heightMm - 50, '#f1f5f9'));
+  out.push(vr(-pf / 2, pf, -d.embedmentMm, d.heightMm + 20, POST_METAL, 'stroke-dasharray="5 3"'));
+  out.push(vr(-12, 24, 50, d.heightMm - 50, d.kind === 'composite' ? PANEL_BOARD : PANEL));
   out.push(ground(X(-260), X(260), gy));
   out.push(brk(X(-260), X(260)));
   const lx = X(240);
@@ -390,8 +440,8 @@ function stylePlan(d, ox, oy, k) {
   const cy = oy + 70;
   const X = mm => x0 + mm * k;
   const Y = mm => cy - mm * k;
-  for (const px of [0, d.spacingMm, span]) out.push(rect(X(px - pf / 2), Y(pf / 2), pf * k, pf * k, '#cbd5e1'));
-  for (let b = 0; b < 2; b++) out.push(rect(X(b * d.spacingMm + pf / 2), Y(12), (d.spacingMm - pf) * k, 24 * k, '#f1f5f9'));
+  for (const px of [0, d.spacingMm, span]) out.push(rect(X(px - pf / 2), Y(pf / 2), pf * k, pf * k, POST_METAL));
+  for (let b = 0; b < 2; b++) out.push(rect(X(b * d.spacingMm + pf / 2), Y(12), (d.spacingMm - pf) * k, 24 * k, d.kind === 'composite' ? PANEL_BOARD : PANEL));
   out.push(text(X(span / 2), Y(-200), 'STREET SIDE', { size: 11, anchor: 'middle', fill: MUTED }));
   out.push(dimH(X(0), X(d.spacingMm), Y(150), `${d.spacingMm} CRS`));
   return out.join('');
@@ -406,11 +456,34 @@ function styleNotes(d) {
   ];
 }
 
+// ── Colour ──────────────────────────────────────────────────────────────────
+
+function shade(hex, f) {
+  // f < 0 darker, f > 0 lighter.
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [n >> 16, (n >> 8) & 255, n & 255].map(c => Math.round(f < 0 ? c * (1 + f) : c + (255 - c) * f));
+  return `#${ch.map(c => Math.max(0, Math.min(255, c)).toString(16).padStart(2, '0')).join('')}`;
+}
+
+// The views' timber or panel fills swapped for the colour picked (Kyle,
+// 28/12/2026): the stain on a timber fence, the powder coat on metal.
+function recolour(svg, d) {
+  if (!d.colour) return svg;
+  const c = d.colour.hex;
+  const map = d.kind === 'timber'
+    ? { [TIMBER]: c, [POST]: shade(c, -0.12), '#fbf5ea': shade(c, 0.6) }
+    : { [PANEL]: c, [PANEL_BOARD]: c, [POST_METAL]: shade(c, -0.15) };
+  let out = svg;
+  for (const [from, to] of Object.entries(map)) out = out.split(`fill="${from}"`).join(`fill="${to}"`);
+  return out;
+}
+
 // ── The sheet ───────────────────────────────────────────────────────────────
 
 /**
  * The whole sheet as an SVG string.
- * opts: { dwgNo, date, logo (data URL), company }
+ * opts: { dwgNo, date, logo (data URL), company, elevationOnly }
+ * elevationOnly crops to the elevation, for a small picture of the fence.
  */
 export function fenceDrawingSvg(picks, opts = {}) {
   const d = drawingInfo(picks);
@@ -420,7 +493,11 @@ export function fenceDrawingSvg(picks, opts = {}) {
   const k = Math.min(430 / tall, 760 / (d.spacingMm * 2 + 1400));
   const kPlan = Math.min(0.17, 700 / (d.spacingMm * 2 + 600));
   const date = opts.date || new Date().toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' });
-  const notes = timber ? timberNotes(d) : styleNotes(d);
+  const notes = (timber ? timberNotes(d) : styleNotes(d)).slice();
+  const extra = [];
+  if (d.gate) extra.push(`Gate ${d.gate.widthMm} wide, hung on the fence posts, 10 clear each side; hinges and latch to suit.`);
+  if (d.colour) extra.push(`Colour: ${d.colour.name || d.colour.hex}${timber ? ' stain' : ' powder coat'}. Shown as a guide only.`);
+  notes.splice(notes.length - 1, 0, ...extra);
 
   const parts = [];
   parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`);
@@ -434,10 +511,12 @@ export function fenceDrawingSvg(picks, opts = {}) {
   parts.push(line(30, 600, W - 30, 600, `stroke="${MUTED}" stroke-dasharray="2 4"`));
   parts.push(viewTitle(40, 628, 'PLAN', 'From above'));
   parts.push(timber ? timberPlan(d, 40, 655, kPlan) : stylePlan(d, 40, 655, kPlan));
+  const views = recolour(parts.splice(0).join(''), d);
+  parts.push(views);
 
   // Notes.
   const nx = 40;
-  let ny = 812;
+  let ny = notes.length > 6 ? 790 : 812;
   parts.push(text(nx, ny, 'NOTES', { size: 13, weight: 'bold' }));
   notes.forEach((n, i) => { ny += 20; parts.push(text(nx, ny, `${i + 1}. ${n}`, { size: 11.5 })); });
 
@@ -472,16 +551,20 @@ export function fenceDrawingSvg(picks, opts = {}) {
     parts.push(text(lx + lw / 2, ly + lh / 2 + 8, opts.company || 'DEKKER', { size: 22, weight: 'bold', anchor: 'middle' }));
   }
 
+  if (opts.elevationOnly) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="30 70 860 470" width="860" height="470"><rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>${views}</svg>`;
+  }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${parts.join('')}</svg>`;
 }
 
 /** A drawing number from the picks, so the same fence gets the same number. */
 export function drawingNumber(picks) {
   const d = drawingInfo(picks);
+  const g = d.gate ? `-G${d.gate.widthMm}` : '';
   if (d.kind === 'timber') {
-    return `FC-${d.layout === 'alternating' ? 'ALT' : 'TP'}-${d.heightMm}-${{ none: 'NC', grooved: 'GC', flat: 'FC' }[d.cap]}-${{ butted: 'B', gap25: 'G', overlap: 'O' }[d.gap]}`;
+    return `FC-${d.layout === 'alternating' ? 'ALT' : 'TP'}-${d.heightMm}-${{ none: 'NC', grooved: 'GC', flat: 'FC' }[d.cap]}-${{ butted: 'B', gap25: 'G', overlap: 'O' }[d.gap]}${g}`;
   }
-  return `FC-${{ aluminium: 'AL', chain_link: 'CL', composite: 'CP' }[d.kind] || 'X'}-${d.heightMm}-${d.spacingMm}`;
+  return `FC-${{ aluminium: 'AL', chain_link: 'CL', composite: 'CP' }[d.kind] || 'X'}-${d.heightMm}-${d.spacingMm}${g}`;
 }
 
 /** The sheet as a PNG data URL, for the quote. Browser only. */

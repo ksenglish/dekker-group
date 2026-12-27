@@ -159,6 +159,17 @@ router.use(authenticate);
 router.post('/geocode', requireRole('admin', 'office'), async (req, res) => {
   const { address, site_id } = req.body;
   if (!address) return res.status(400).json({ error: 'address required' });
+  // Found already, by Google in the browser once a Maps key is set (Kyle,
+  // 28/12/2026): just kept. Only a point in or around New Zealand is taken.
+  const given = { lat: Number(req.body.lat), lng: Number(req.body.lng) };
+  if (req.body.lat != null && req.body.lng != null && Number.isFinite(given.lat) && Number.isFinite(given.lng)
+    && given.lat > -53 && given.lat < -28 && given.lng > 160 && given.lng < 180) {
+    try {
+      const pool = require('../db/pool');
+      if (site_id) await pool.query('UPDATE customer_sites SET lat=$1, lng=$2 WHERE id=$3', [given.lat, given.lng, site_id]);
+      return res.json({ lat: given.lat, lng: given.lng, formatted: address });
+    } catch (err) { console.error(err); return res.status(500).json({ error: 'Geocode failed' }); }
+  }
   try {
     const pool = require('../db/pool');
     const https = require('https');

@@ -7,6 +7,7 @@ import api from '../../lib/api';
 import { formatJobNumber } from '../../lib/formatJobNumber';
 import styles from './Map.module.css';
 import { overlayClose } from '../../lib/overlayClose';
+import { getMapsKey, loadMapsScript } from '../../lib/googleMaps';
 
 // Fix Leaflet's broken default icon paths when bundled with Vite
 delete L.Icon.Default.prototype._getIconUrl;
@@ -46,6 +47,11 @@ export default function MapPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [geocoding, setGeocoding]     = useState(false);
   const [geocodeMsg, setGeocodeMsg]   = useState('');
+  // Google once a Maps key is set in Settings › Integrations (Kyle,
+  // 28/12/2026), OpenStreetMap until then. undefined while finding out.
+  const [mapsKey, setMapsKey]         = useState(undefined);
+  const googleRef = useRef(null);     // window.google.maps once loaded
+  useEffect(() => { getMapsKey().then(setMapsKey); }, []);
 
   useEffect(() => {
     api.get('/jobs', { params: { limit: 1000 } })
@@ -58,18 +64,33 @@ export default function MapPage() {
   // flips to false — with an empty dep array it fired only after the very
   // first render (while still showing the loading state), found mapRef.current
   // still null, and silently gave up for good, leaving the map blank forever.
+  const [mapReady, setMapReady] = useState(0);
   useEffect(() => {
-    if (!mapRef.current || mapInstance.current) return;
+    if (!mapRef.current || mapInstance.current || mapsKey === undefined) return;
+    if (mapsKey) {
+      let dead = false;
+      loadMapsScript(mapsKey).then(gm => {
+        if (dead || !mapRef.current) return;
+        googleRef.current = gm;
+        mapInstance.current = new gm.Map(mapRef.current, {
+          center: { lat: DEFAULT_CENTER[0], lng: DEFAULT_CENTER[1] }, zoom: 10,
+          mapTypeControl: true, streetViewControl: false, fullscreenControl: false,
+        });
+        setMapReady(n => n + 1);
+      }).catch(() => setMapsKey(null));   // Google wouldn't load: OpenStreetMap
+      return () => { dead = true; mapInstance.current = null; };
+    }
     mapInstance.current = L.map(mapRef.current, { zoomControl: true }).setView(DEFAULT_CENTER, 10);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19,
     }).addTo(mapInstance.current);
+    setMapReady(n => n + 1);
     return () => {
       mapInstance.current?.remove();
       mapInstance.current = null;
     };
-  }, [loading]);
+  }, [loading, mapsKey]);
 
   // Memoised so this only changes when the underlying job set or filters
   // actually change — not on every render (e.g. selecting a job on the map).
@@ -96,8 +117,29 @@ export default function MapPage() {
   // Re-draw markers whenever visible jobs change
   useEffect(() => {
     if (!mapInstance.current) return;
-    markersRef.current.forEach(m => m.remove());
+    markersRef.current.forEach(m => (m.remove ? m.remove() : m.setMap(null)));
     markersRef.current = [];
+
+    const gm = mapsKey ? googleRef.current : null;
+    if (gm) {
+      const bounds = new gm.LatLngBounds();
+      jobsWithLocation.forEach(job => {
+        const position = { lat: parseFloat(job.site_lat), lng: parseFloat(job.site_lng) };
+        const marker = new gm.Marker({
+          position, map: mapInstance.current, title: job.customer_name || '',
+          icon: { path: gm.SymbolPath.CIRCLE, scale: 9, fillColor: STATUS_COLOURS[job.status] || '#6b7280',
+            fillOpacity: 0.9, strokeColor: '#fff', strokeWeight: 2 },
+        });
+        marker.addListener('click', () => setSelectedJob(job));
+        markersRef.current.push(marker);
+        bounds.extend(position);
+      });
+      if (jobsWithLocation.length) {
+        mapInstance.current.fitBounds(bounds, 40);
+        if (jobsWithLocation.length === 1) mapInstance.current.setZoom(15);
+      }
+      return;
+    }
 
     const bounds = [];
     jobsWithLocation.forEach(job => {
@@ -117,7 +159,7 @@ export default function MapPage() {
     if (bounds.length) {
       mapInstance.current.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
     }
-  }, [visibleJobs]);
+  }, [visibleJobs, mapReady, mapsKey]);
 
   async function geocodeJobs() {
     setGeocoding(true);
@@ -127,9 +169,18 @@ export default function MapPage() {
     for (const job of jobsWithoutLocation) {
       if (!job.site_address) continue;
       try {
+        // With Google, found in the browser and the point sent to be kept.
+        let found = null;
+        if (mapsKey && googleRef.current) {
+          const { results } = await new googleRef.current.Geocoder()
+            .geocode({ address: job.site_address, region: 'nz' }).catch(() => ({ results: [] }));
+          const loc = results?.[0]?.geometry?.location;
+          if (loc) found = { lat: loc.lat(), lng: loc.lng() };
+        }
         const { data } = await api.post('/jobs/geocode', {
           address: job.site_address,
           site_id: job.site_id,
+          ...(found || {}),
         });
         if (data.lat) {
           setJobs(prev => prev.map(j =>
@@ -138,8 +189,8 @@ export default function MapPage() {
           updated++;
         } else { failed++; }
       } catch { failed++; }
-      // Nominatim requires 1 req/sec
-      await new Promise(r => setTimeout(r, 1100));
+      // Nominatim requires 1 req/sec; Google asks less of us.
+      await new Promise(r => setTimeout(r, mapsKey ? 150 : 1100));
     }
     setGeocoding(false);
     setGeocodeMsg(

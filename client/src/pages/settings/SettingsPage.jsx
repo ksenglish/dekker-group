@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
+import MapsIntegration from './MapsIntegration';
 import { useSearchParams } from 'react-router-dom';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable';
@@ -1351,13 +1352,7 @@ function IntegrationsTab() {
           <h2 style={{ fontSize: 15, fontWeight: 600 }}>Other Integrations</h2>
         </div>
         <div style={{ padding: 24 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8 }}>
-            <span style={{ fontSize: 20 }}>🗺</span>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 600, color: '#15803d' }}>Map — OpenStreetMap (Free)</div>
-              <div style={{ fontSize: 13, color: '#16a34a' }}>No API key required. Powered by Leaflet + OpenStreetMap.</div>
-            </div>
-          </div>
+          <MapsIntegration />
         </div>
       </div>
     </div>
