@@ -5,27 +5,47 @@
 //
 // No sign-in. Switched on, and its prices shown or not, in Settings ›
 // Integrations. A booking comes in as a New Lead with the drawing.
-import { useEffect, useState } from 'react';
+//
+// trial (Kyle, 28/12/2026): the same page for staff, signed in, from the
+// Sales Presenter, whether or not it is switched on for the public, so it can
+// be tried first. What it sends is marked as a trial.
+import { createContext, useContext, useEffect, useState } from 'react';
 import axios from 'axios';
+import api from '../../lib/api';
 import PalingFenceWizard from '../presenter/PalingFenceWizard';
 import { svgToPng } from '../presenter/fenceDrawing';
 
 const API = '/api/public/fence';
+const Send = createContext(null);
 const money = cents => (cents / 100).toLocaleString('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function PublicFenceBuilder() {
+export default function PublicFenceBuilder({ trial = false, embedded = false }) {
   const [config, setConfig] = useState(null);
   const [err, setErr] = useState('');
+  const get = path => (trial ? api.get(`/fence-calculator/trial/${path}`) : axios.get(`${API}/${path}`));
+  const post = (path, body) => (trial ? api.post(`/fence-calculator/trial/${path}`, body) : axios.post(`${API}/${path}`, body));
   useEffect(() => {
-    document.title = 'Build your fence · Dekker Group';
-    axios.get(`${API}/config`).then(r => setConfig(r.data))
+    if (!embedded) document.title = 'Build your fence · Dekker Group';
+    get('config').then(r => setConfig(r.data))
       .catch(e => setErr(e.response?.status === 404
         ? 'The online fence builder isn\u2019t available right now. Please get in touch and we\u2019ll quote it for you.'
         : 'Something went wrong loading the fence builder. Please try again shortly.'));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f8fafc' }}>
+    <Send.Provider value={post}>
+    <div style={{ minHeight: embedded ? 0 : '100vh', background: '#f8fafc' }}>
+      {trial && (
+        <div role="note" style={{ padding: '10px 18px', background: '#fef3c7', borderBottom: '1px solid #fcd34d', color: '#78350f', fontSize: 14 }}>
+          <strong>Trial, staff only.</strong> This is what customers will see online.{' '}
+          {config && (config.publicOn
+            ? 'It is switched ON for the public at /build-your-fence.'
+            : 'It is switched off for the public, so only signed-in staff can open it.')}{' '}
+          Emails and bookings really go out, marked [Trial], and a booking makes a New Lead marked as a trial.
+          Use your own email address.
+        </div>
+      )}
       <header style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 18px', background: '#fff', borderBottom: '1px solid #e2e8f0' }}>
         {config?.logo ? <img src={config.logo} alt="Dekker Group" style={{ height: 38 }} /> : <strong style={{ fontSize: 18 }}>Dekker Group</strong>}
         <span style={{ fontSize: 16, fontWeight: 600, color: '#0f172a' }}>Build your fence</span>
@@ -34,6 +54,7 @@ export default function PublicFenceBuilder() {
       {!err && !config && <p style={{ textAlign: 'center', marginTop: 60, color: '#64748b' }}>Loading…</p>}
       {config && <PalingFenceWizard publicConfig={config} PublicFinish={Finish} />}
     </div>
+    </Send.Provider>
   );
 }
 
@@ -46,6 +67,7 @@ function Finish({ title, totalIncGst, rows, drawingSvg, picks, siteAddress }) {
   const [mode, setMode] = useState('');
   const [f, setF] = useState({ name: '', email: '', phone: '', address: siteAddress || '', preferredTime: '', website: '' });
   const [state, setState] = useState('');
+  const post = useContext(Send);
   const set = k => e => { setF(x => ({ ...x, [k]: e.target.value })); setState(''); };
   useEffect(() => { if (siteAddress) setF(x => (x.address ? x : { ...x, address: siteAddress })); }, [siteAddress]);
 
@@ -54,7 +76,7 @@ function Finish({ title, totalIncGst, rows, drawingSvg, picks, siteAddress }) {
     try {
       const drawing = drawingSvg ? await svgToPng(drawingSvg, 1600).catch(() => null) : null;
       const estimate = { title, totalIncGst, rows: rows.map(r => ({ label: r.label, value: String(r.value) })), picks };
-      await axios.post(`${API}/${kind === 'book' ? 'book' : 'email'}`, { ...f, estimate, drawing });
+      await post(kind === 'book' ? 'book' : 'email', { ...f, estimate, drawing });
       setState(kind === 'book' ? 'booked' : 'emailed');
     } catch (e) {
       setState(e.response?.data?.error || 'That didn\u2019t go through. Please try again.');

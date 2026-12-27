@@ -170,7 +170,22 @@ async function requireOnline(req, res, next) {
   } catch { res.status(500).json({ error: 'Server error' }); }
 }
 
-open.get('/config', requireOnline, async (req, res) => {
+// The staff trial (Kyle, 28/12/2026): the same page, opened from the Sales
+// Presenter by someone signed in, whether or not it is switched on for the
+// public, so it can be tried before customers see it. Bookings and emails go
+// through as they would for a customer, marked as a trial: the lead's source,
+// the email subjects and the saved estimate all say so.
+async function trialMode(req, res, next) {
+  try {
+    req.fenceOnline = await onlineSettings();
+    req.fenceTrial = true;
+    next();
+  } catch { res.status(500).json({ error: 'Server error' }); }
+}
+const trialTag = (req, s) => (req.fenceTrial ? `[Trial] ${s}` : s);
+const sourceOf = req => (req.fenceTrial ? 'trial' : 'online');
+
+async function config(req, res) {
   try {
     const spec = await getSetting('paling_fence_spec') || {};
     const ids = [...productIdsIn(spec)];
@@ -187,17 +202,18 @@ open.get('/config', requireOnline, async (req, res) => {
       showPrices: req.fenceOnline.showPrices,
       googleMapsKey: typeof maps.apiKey === 'string' && maps.apiKey ? maps.apiKey : null,
       logo: themes.rows[0]?.logo_base64 || null,
+      ...(req.fenceTrial ? { trial: true, publicOn: !!req.fenceOnline.enabled } : {}),
     });
   } catch (e) {
     console.error('fence config', e.message);
     res.status(500).json({ error: 'Server error' });
   }
-});
+}
 
 // A field no person fills in: only a form-filling robot does.
 const robot = b => typeof b?.website === 'string' && b.website.trim() !== '';
 
-open.post('/email', requireOnline, async (req, res) => {
+async function emailMe(req, res) {
   if (robot(req.body)) return res.json({ ok: true });
   const to = clip(req.body?.email, 255);
   if (!to || !EMAIL_RE.test(to)) return res.status(400).json({ error: 'Enter your email address' });
@@ -207,7 +223,7 @@ open.post('/email', requireOnline, async (req, res) => {
   try {
     await sendMail({
       to,
-      subject: `Your fence estimate: ${est.title}`,
+      subject: trialTag(req, `Your fence estimate: ${est.title}`),
       html: estimateHtml({
         greeting: name ? `Hi ${name.split(' ')[0]},` : 'Hi,',
         intro: 'Thanks for building your fence with us. Here it is, with the technical drawing attached.',
@@ -216,15 +232,15 @@ open.post('/email', requireOnline, async (req, res) => {
       }),
       attachments: pngAttachment(drawing),
     });
-    await saveEstimate({ source: 'online', kind: 'email', name, email: to, est, drawing });
+    await saveEstimate({ source: sourceOf(req), kind: 'email', name, email: to, est, drawing, userId: req.user?.id });
     res.json({ ok: true });
   } catch (e) {
     console.error('fence email', e.message);
     res.status(502).json({ error: 'The email could not be sent. Please try again later.' });
   }
-});
+}
 
-open.post('/book', requireOnline, async (req, res) => {
+async function book(req, res) {
   if (robot(req.body)) return res.status(201).json({ ok: true });
   const b = req.body || {};
   const name = clip(b.name, 255);
@@ -239,7 +255,7 @@ open.post('/book', requireOnline, async (req, res) => {
   const drawing = readDrawing(b);
   const when = clip(b.preferredTime, 200);
   const message = [
-    `Pre-inspection booked from the online fence calculator.`,
+    req.fenceTrial ? `TRIAL: booked by ${req.user?.name || 'staff'} trying the online fence calculator, not a customer.` : `Pre-inspection booked from the online fence calculator.`,
     `${est.title}${est.totalIncGst != null ? `: $${money(est.totalIncGst)} incl. GST (the customer's estimate)` : ''}`,
     ...est.rows.map(r => `${r.label}: ${r.value}`),
     when ? `Best time: ${when}` : null,
@@ -247,15 +263,16 @@ open.post('/book', requireOnline, async (req, res) => {
   try {
     const { rows: [lead] } = await pool.query(
       `INSERT INTO leads (name, email, phone, address, service_required, message, source, entry_method)
-       VALUES ($1,$2,$3,$4,$5,$6,'Online fence calculator','website') RETURNING id`,
-      [name, email, phone, address, clip(`Fence pre-inspection: ${est.title}`, 255), message.slice(0, 5000)]);
-    const estimateId = await saveEstimate({ source: 'online', kind: 'booking', leadId: lead.id, name, email, phone, address, est, drawing });
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'website') RETURNING id`,
+      [name, email, phone, address, clip(trialTag(req, `Fence pre-inspection: ${est.title}`), 255), message.slice(0, 5000),
+        req.fenceTrial ? 'Online fence calculator (trial)' : 'Online fence calculator']);
+    const estimateId = await saveEstimate({ source: sourceOf(req), kind: 'booking', userId: req.user?.id, leadId: lead.id, name, email, phone, address, est, drawing });
     const office = req.fenceOnline.notifyEmail;
     const officeRows = { ...est, rows: [{ label: 'Name', value: name }, { label: 'Phone', value: phone || '-' },
       { label: 'Email', value: email || '-' }, { label: 'Address', value: address }, ...(when ? [{ label: 'Best time', value: when }] : []), ...est.rows] };
     sendMail({
       to: office,
-      subject: `Fence pre-inspection booked — ${name}`,
+      subject: trialTag(req, `Fence pre-inspection booked — ${name}`),
       html: estimateHtml({ greeting: 'New pre-inspection booking from the online fence calculator.',
         intro: 'It is in New Leads in the app. What the customer built:', est: officeRows }),
       attachments: pngAttachment(drawing),
@@ -264,7 +281,7 @@ open.post('/book', requireOnline, async (req, res) => {
     if (email) {
       sendMail({
         to: email,
-        subject: 'Your fence pre-inspection request',
+        subject: trialTag(req, 'Your fence pre-inspection request'),
         html: estimateHtml({ greeting: `Hi ${name.split(' ')[0]},`,
           intro: 'Thanks, we have your pre-inspection request and will be in touch to confirm a time. Here is the fence you built:',
           est, showPrice: req.fenceOnline.showPrices }),
@@ -276,6 +293,13 @@ open.post('/book', requireOnline, async (req, res) => {
     console.error('fence booking', e.message);
     res.status(500).json({ error: 'The booking could not be made. Please call us instead.' });
   }
-});
+}
+
+open.get('/config', requireOnline, config);
+open.post('/email', requireOnline, emailMe);
+open.post('/book', requireOnline, book);
+staff.get('/trial/config', trialMode, config);
+staff.post('/trial/email', trialMode, emailMe);
+staff.post('/trial/book', trialMode, book);
 
 module.exports = { staff, open };

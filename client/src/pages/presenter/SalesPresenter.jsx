@@ -11,6 +11,7 @@ import { overlayClose } from '../../lib/overlayClose';
 import CompositeDeckCalculator from './CompositeDeckCalculator';
 import UrbanFenceCalculator from './UrbanFenceCalculator';
 import PalingFenceTakeoff from './PalingFenceTakeoff';
+import PublicFenceBuilder from '../public/PublicFenceBuilder';
 import PalingFenceWizard from './PalingFenceWizard';
 import HeatpumpWizard from './HeatpumpWizard';
 import ProductImage from '../../components/products/ProductImage';
@@ -1189,6 +1190,7 @@ const SELF_PICK_CALCULATORS = new Set([
   'paling_fence_takeoff',
   'paling_fence_guided',
   'heatpump_guided',
+  'fence_online_trial',
 ]);
 
 // Calculators that are drawn on. These get the whole screen rather than the
@@ -1196,7 +1198,7 @@ const SELF_PICK_CALCULATORS = new Set([
 // lay a boundary out in.
 const FULL_PAGE_CALCULATORS = new Set([
   'urban_fence', 'paling_fence_takeoff', 'composite_deck', 'paling_fence_guided',
-  'heatpump_guided',
+  'heatpump_guided', 'fence_online_trial',
 ]);
 
 function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange, onRecommend, fullPage }) {
@@ -1217,6 +1219,8 @@ function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange,
   if (type === 'paling_fence_guided') return <PalingFenceWizard jobId={jobId} onPick={onPick} onQuantityChange={onQuantityChange} />;
   // The same sizing asked one question at a time, and a bill of materials for
   // the install at the end of it rather than only a model number.
+  // What customers see online, tried by staff first (Kyle, 28/12/2026).
+  if (type === 'fence_online_trial') return <PublicFenceBuilder trial embedded />;
   if (type === 'heatpump_guided') return <HeatpumpWizard jobId={jobId} product={product} onPick={onPick} onQuantityChange={onQuantityChange} />;
   return <UnitCalculator product={product} />;
 }
