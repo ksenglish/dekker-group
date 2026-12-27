@@ -66,3 +66,57 @@
 /* ── What it comes to ────────────────────────────────────────────────────── */
 /* The result card lives in components/calc/CalcResult.module.css now, shared
    with the other guided calculators. What is left here is this one's own. */
+
+/* The live technical drawing, under the questions. */
+.techDrawing {
+  margin: 24px auto 0;
+  max-width: 980px;
+  padding: 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+/* The price as it stands (Kyle, 28/12/2026): stays in view while answering. */
+.livePrice {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px;
+  margin: 0 auto; max-width: 980px;
+  padding: 10px 16px;
+  background: #0f172a; color: #fff;
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
+}
+.livePrice strong { font-size: 22px; font-weight: 700; }
+.liveLabel { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; }
+.liveSub { font-size: 13px; color: #cbd5e1; }
+
+/* Good, better, best. */
+.compare {
+  margin: 24px auto 0; max-width: 980px; padding: 16px;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
+}
+.compareHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.compareGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 14px; }
+.compareCard, .compareCardOn {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 14px; border: 1.5px solid #e2e8f0; border-radius: 12px; background: #f8fafc;
+}
+.compareCardOn { border-color: #2563eb; background: #eff6ff; }
+.compareTier { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #2563eb; }
+.compareName { font-size: 15px; color: #0f172a; }
+.compareImg { width: 100%; aspect-ratio: 860 / 470; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; }
+.comparePrice { font-size: 22px; font-weight: 700; color: #0f172a; }
+.compareSub { font-size: 12.5px; color: #64748b; }
+
+/* The gate builder. */
+.gateRuns { margin-top: 14px; padding: 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; }
+.gateRunsHead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; color: #475569; margin-bottom: 6px; }
+.gateRunsHead strong { color: #0f172a; font-size: 14px; }
+.gatePickRow { display: flex; gap: 6px; }
+.gateChip, .gateChipOn {
+  padding: 5px 10px; font-size: 13px; border-radius: 999px; cursor: pointer;
+  border: 1.5px solid #cbd5e1; background: #fff; color: #334155;
+}
+.gateChipOn { border-color: #b45309; background: #fef3c7; color: #78350f; font-weight: 600; }
+.gateRunSvg { display: block; width: 100%; height: auto; cursor: crosshair; }

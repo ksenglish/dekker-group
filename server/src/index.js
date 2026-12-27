@@ -136,6 +136,11 @@ app.use('/api/todos', todoRoutes);
 app.use('/api/stock', stockRoutes);
 app.use('/api/costs', costRoutes);
 app.use('/api/fuel', require('./routes/fuel'));
+// The Fence calculator online and its emails (Kyle, 28/12/2026). Its public
+// half sits under /api/public, so it has the open CORS and the rate limit.
+const fenceCalc = require('./routes/fenceCalc');
+app.use('/api/public/fence', fenceCalc.open);
+app.use('/api/fence-calculator', fenceCalc.staff);
 app.use('/api/public', publicRoutes);
 app.use('/api/website', websiteRoutes);
 app.use('/api/app-console', appConsoleRoutes);

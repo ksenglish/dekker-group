@@ -1,4 +1,4 @@
-import { takeOff as urbanTakeOff } from './urbanFence.js';
+import { takeOff as urbanTakeOff, buildCatalogue, suggestPost } from './urbanFence.js';
 
 // Taking off a timber paling fence.
 //
@@ -36,20 +36,37 @@ export const DEFAULT_SPEC = {
     // a fence one rail short stops a crew for a day.
     railLengthMm: 4800,
     capLengthMm: 4800,
+    // The paling itself (Kyle, 28/12/2026): 150 wide. What one covers comes
+    // from the gap asked for: butted, a 25mm gap, or overlapped 50mm.
+    palingWidthMm: 150,
+    // Galvanised 65mm nails: two per paling at every rail.
+    nailsPerPalingPerRail: 2,
+    // Alternating panels: each rail end fixed with two 100mm galvanised skew
+    // screws.
+    screwsPerRailEnd: 2,
+    // Standard fence: the post top stops this far below the palings.
+    postCutBelowMm: 35,
   },
   // mediaProductId: the style's pictures (Kyle, 26/12/2026), a product kept
   // for them alone whose image is a real install photo (the quote line's
   // thumbnail) and whose brochure is the technical drawing.
   heights: [
-    { mm: 1200, rails: 2, postProductId: null, palingProductId: null, mediaProductId: null },
-    { mm: 1500, rails: 3, postProductId: null, palingProductId: null, mediaProductId: null },
-    { mm: 1800, rails: 3, postProductId: null, palingProductId: null, mediaProductId: null },
-    { mm: 2000, rails: 3, postProductId: null, palingProductId: null, mediaProductId: null },
+    // altPostProductId: the 100 x 75 post an alternating fence is built on.
+    { mm: 1200, rails: 2, postProductId: null, altPostProductId: null, palingProductId: null, mediaProductId: null },
+    { mm: 1500, rails: 2, postProductId: null, altPostProductId: null, palingProductId: null, mediaProductId: null },
+    { mm: 1800, rails: 3, postProductId: null, altPostProductId: null, palingProductId: null, mediaProductId: null },
+    { mm: 2000, rails: 3, postProductId: null, altPostProductId: null, palingProductId: null, mediaProductId: null },
   ],
+  // cap is the 65 x 35 grooved cap; capFlat the 100 x 50 one (left unpicked,
+  // the rail's 100 x 50 is used). Nails and screws can be bought in packs:
+  // perPack is how many come in one of the product picked.
   components: {
     rail: { productId: null },
     cap: { productId: null },
+    capFlat: { productId: null },
     concrete: { productId: null },
+    nail: { productId: null, perPack: 1 },
+    screw: { productId: null, perPack: 1 },
   },
   // Put up at whatever the business charges. Left at nothing rather than a
   // made-up rate, because a made-up rate is a quote nobody checked.
@@ -185,11 +202,8 @@ export function readSpec(stored) {
       .map(h => ({ ...DEFAULT_SPEC.heights.find(d => d.mm === h.mm), ...h }))
       .filter(h => h.mm > 0)
       .sort((a, b) => a.mm - b.mm),
-    components: {
-      rail: { ...DEFAULT_SPEC.components.rail, ...(s.components?.rail || {}) },
-      cap: { ...DEFAULT_SPEC.components.cap, ...(s.components?.cap || {}) },
-      concrete: { ...DEFAULT_SPEC.components.concrete, ...(s.components?.concrete || {}) },
-    },
+    components: Object.fromEntries(Object.keys(DEFAULT_SPEC.components)
+      .map(k => [k, { ...DEFAULT_SPEC.components[k], ...(s.components?.[k] || {}) }])),
     labour: { ...DEFAULT_SPEC.labour, ...(s.labour || {}) },
     gates: (Array.isArray(s.gates) ? s.gates : DEFAULT_SPEC.gates).map(readGate),
     gateLabour: { ...DEFAULT_SPEC.gateLabour, ...(s.gateLabour || {}) },
@@ -265,6 +279,50 @@ export function gateWording({ gate, pick, widthMm, heightMm, lines = [] }) {
   };
 }
 
+// ── Caps, gaps and the alternating fence (Kyle, 28/12/2026) ────────────────
+
+export const CAP_KINDS = ['none', 'grooved', 'flat'];
+export const GAP_KINDS = ['butted', 'gap25', 'overlap'];
+// The 65 x 35 grooved cap, with the palings 10mm into its groove.
+export const GROOVED_CAP = { widthMm: 65, depthMm: 35, grooveMm: 10 };
+export const FLAT_CAP = { widthMm: 100, depthMm: 50 };
+// Posts: 100 x 100 for the standard fence; 100 x 75 for alternating panels,
+// 75 along the fence, 100 across it so the rails sit flush with its faces.
+export const STD_POST = { faceMm: 100, depthMm: 100 };
+export const ALT_POST = { faceMm: 75, depthMm: 100 };
+export const RAIL = { mm: [100, 50] };
+
+/** What one paling covers for the gap asked for. No gap given: the rule as set. */
+export function coverFor(gap, rules) {
+  const w = Number(rules.palingWidthMm) > 0 ? Number(rules.palingWidthMm) : 150;
+  if (gap === 'butted') return w;
+  if (gap === 'gap25') return w + 25;
+  if (gap === 'overlap') return w - 50;
+  return rules.palingCoverMm;
+}
+
+/**
+ * Where the top of everything sits. Standard: the post stops 35 below the
+ * palings; with the grooved cap the palings go 10 into its groove, so an
+ * 1800 fence tops out at 1825. With the 100 x 50 cap the posts (and, on an
+ * alternating fence, the top rail) come up flush with the palings and the
+ * cap sits on all of them: 1850.
+ */
+export function fenceLevels({ heightMm, cap = 'none', layout = 'standard', rules = DEFAULT_SPEC.rules }) {
+  const h = Number(heightMm) || 0;
+  const below = Number(rules.postCutBelowMm) >= 0 ? Number(rules.postCutBelowMm) : 35;
+  if (layout === 'alternating' || cap === 'flat') return { topMm: h + FLAT_CAP.depthMm, postTopMm: h, palingTopMm: h };
+  if (cap === 'grooved') return { topMm: h + GROOVED_CAP.depthMm - GROOVED_CAP.grooveMm, postTopMm: h - below, palingTopMm: h };
+  return { topMm: h, postTopMm: h - below, palingTopMm: h };
+}
+
+const CAP_WORDS = { none: 'no top cap', grooved: '65x35 grooved cap', flat: '100x50 top cap' };
+/** "Alternating timber paling fence - 1800 high - 100x50 top cap". */
+export function fenceTitle({ layout = 'standard', heightMm, cap = 'none' }) {
+  const alt = layout === 'alternating';
+  return `${alt ? 'Alternating timber' : 'Timber'} paling fence - ${heightMm} high - ${CAP_WORDS[alt ? 'flat' : cap] || CAP_WORDS.none}`;
+}
+
 /**
  * The take-off.
  *
@@ -279,14 +337,22 @@ export function gateWording({ gate, pick, widthMm, heightMm, lines = [] }) {
  */
 export function takeOff({
   runs, heightMm, spec, topCap = false, openings = 0, openingWidthMm = 0,
+  cap = null, layout = 'standard', gap = null,
 }) {
   const s = readSpec(spec);
   const height = s.heights.find(h => h.mm === Number(heightMm)) || s.heights[0];
   const lengths = (runs || []).map(Number).filter(n => Number.isFinite(n) && n > 0);
   if (!lengths.length || !height) return null;
 
-  const { maxSpacingMm, embedmentMm, bagsPerPost, palingCoverMm,
-    railLengthMm, capLengthMm } = s.rules;
+  const alternating = layout === 'alternating';
+  // The cap (Kyle, 28/12/2026): none, the 65 x 35 grooved cap, or a 100 x 50
+  // on top. topCap true is the grooved one, as it was. Alternating panels
+  // always have the 100 x 50.
+  const capKind = alternating ? 'flat' : (CAP_KINDS.includes(cap) ? cap : (topCap ? 'grooved' : 'none'));
+  // Overlapping can't go under a cap: butted or a gap only.
+  const gapKind = GAP_KINDS.includes(gap) ? (gap === 'overlap' && capKind !== 'none' ? 'butted' : gap) : null;
+  const { maxSpacingMm, embedmentMm, bagsPerPost, railLengthMm, capLengthMm } = s.rules;
+  const palingCoverMm = coverFor(gapKind, s.rules);
   if (!(maxSpacingMm > 0) || !(palingCoverMm > 0)) return null;
 
   const totalMm = lengths.reduce((t, m) => t + m * 1000, 0);
@@ -327,18 +393,31 @@ export function takeOff({
   // Which post to buy: long enough to stand the fence up and go in the
   // ground. The product itself is picked in Presenter Setup, because a 2.4m
   // post is a line on the Price List and not a length typed into a quote.
-  const postLengthMm = height.mm + embedmentMm;
+  const levels = fenceLevels({ heightMm: height.mm, cap: capKind, layout, rules: s.rules });
+  const postLengthMm = Math.max(height.mm, levels.postTopMm) + embedmentMm;
 
   // Palings cover the fence face, run by run, because a run starts and ends
-  // on a post and a part paling is still a paling bought whole.
-  const palingsPerRun = runMm.map(mm => Math.ceil(Math.max(0, mm) / palingCoverMm));
+  // on a post and a part paling is still a paling bought whole. Alternating
+  // panels go bay by bay, each bay's palings running on over the posts at
+  // both ends (Kyle, 28/12/2026), so no post shows from either side.
+  const postFace = alternating ? ALT_POST.faceMm : 0;
+  const palingsPerRun = runMm.map((mm, i) => {
+    if (!(mm > 0)) return 0;
+    if (!alternating) return Math.ceil(mm / palingCoverMm);
+    const n = baysPerRun[i];
+    return n * Math.ceil((mm / n + postFace) / palingCoverMm - 1e-9);
+  });
   const palings = palingsPerRun.reduce((t, n) => t + n, 0);
 
   // Rails and cap are linear metres, cut from stock lengths.
   const railLm = (fenceMm / 1000) * height.rails;
   const rails = railLengthMm > 0 ? Math.ceil(railLm / (railLengthMm / 1000)) : 0;
-  const capLm = topCap ? fenceMm / 1000 : 0;
-  const caps = topCap && capLengthMm > 0 ? Math.ceil(capLm / (capLengthMm / 1000)) : 0;
+  const capped = capKind !== 'none';
+  const capLm = capped ? fenceMm / 1000 : 0;
+  const caps = capped && capLengthMm > 0 ? Math.ceil(capLm / (capLengthMm / 1000)) : 0;
+  const nails = palings * height.rails * Math.max(0, s.rules.nailsPerPalingPerRail || 0);
+  // Two ends to every rail in every bay.
+  const screws = alternating ? bays * height.rails * 2 * Math.max(0, s.rules.screwsPerRailEnd || 0) : 0;
 
   return {
     runs: lengths,
@@ -371,9 +450,17 @@ export function takeOff({
     palingsPerRun,
     palingCoverMm,
 
-    topCap,
+    topCap: capped,
+    cap: capKind,
+    layout: alternating ? 'alternating' : 'standard',
+    gap: gapKind || 'butted',
     caps,
     capLm: Math.round(capLm * 10) / 10,
+    nails,
+    screws,
+    topMm: levels.topMm,
+    postTopMm: levels.postTopMm,
+    title: fenceTitle({ layout, heightMm: height.mm, cap: capKind }),
 
     openings: Math.max(0, openings),
     openingRuns,
@@ -394,14 +481,27 @@ export function priceUp({ plan, spec, products }) {
   const height = s.heights.find(h => h.mm === plan.heightMm) || {};
   const find = id => (id ? products.find(p => p.id === id) : null);
 
+  const alt = plan.layout === 'alternating';
+  const packs = (n, c) => Math.ceil(n / (Number(c?.perPack) > 0 ? Number(c.perPack) : 1));
   const lines = [
-    { key: 'post', label: `Posts ${plan.postLengthMm}mm or longer`, qty: plan.posts, product: find(height.postProductId) },
+    alt
+      ? { key: 'post', label: `Posts 100 x 75, ${plan.postLengthMm}mm or longer`, qty: plan.posts, product: find(height.altPostProductId) }
+      : { key: 'post', label: `Posts ${plan.postLengthMm}mm or longer`, qty: plan.posts, product: find(height.postProductId) },
     { key: 'concrete', label: 'Concrete', qty: plan.concreteBags, product: find(s.components.concrete.productId) },
     { key: 'rail', label: `Rails (${plan.railsHigh} high)`, qty: plan.rails, product: find(s.components.rail.productId) },
     { key: 'paling', label: 'Palings', qty: plan.palings, product: find(height.palingProductId) },
   ];
+  if (plan.nails > 0) {
+    lines.push({ key: 'nail', label: `65mm galv nails (${plan.nails})`, qty: packs(plan.nails, s.components.nail), product: find(s.components.nail.productId) });
+  }
+  if (plan.screws > 0) {
+    lines.push({ key: 'screw', label: `100mm galv skew screws (${plan.screws})`, qty: packs(plan.screws, s.components.screw), product: find(s.components.screw.productId) });
+  }
   if (plan.topCap) {
-    lines.push({ key: 'cap', label: 'Top cap', qty: plan.caps, product: find(s.components.cap.productId) });
+    lines.push(plan.cap === 'flat'
+      ? { key: 'cap', label: '100 x 50 top cap', qty: plan.caps,
+        product: find(s.components.capFlat.productId) || find(s.components.rail.productId) }
+      : { key: 'cap', label: '65 x 35 grooved top cap', qty: plan.caps, product: find(s.components.cap.productId) });
   }
 
   const priced = lines.map(l => ({
@@ -443,8 +543,14 @@ export function quoteWording({ plan, lines = [], gatesPicked = 0 }) {
   };
   const inclusions = [];
   const exclusions = [];
-  if (plan.topCap) inclusions.push(wordOf('cap') || 'Timber top cap');
+  const alt = plan.layout === 'alternating';
+  if (plan.topCap) inclusions.push(wordOf('cap') || (plan.cap === 'flat' ? '100 x 50 timber top cap' : '65 x 35 grooved timber top cap'));
   else exclusions.push('No top cap included');
+  if (alt) {
+    inclusions.push('Palings swap sides every bay (good-neighbour style) and cover the posts, so no posts show from either side');
+    inclusions.push('100 x 75 posts, with the rails fitted between them and fixed with galvanised skew screws');
+  }
+  inclusions.push({ butted: 'Palings butted together', gap25: '25mm gap between palings', overlap: 'Palings overlapped 50mm' }[plan.gap] || 'Palings butted together');
   if (plan.openings > 0) {
     const width = plan.openingWidthMm > 0 ? `, ${(plan.openingWidthMm / 1000).toFixed(1)}m wide` : '';
     inclusions.push(`${plan.openings} gateway opening${plan.openings === 1 ? '' : 's'} left in the fence${width}`);
@@ -459,7 +565,7 @@ export function quoteWording({ plan, lines = [], gatesPicked = 0 }) {
     }
   }
   return {
-    main: `Supply and install ${metres}m of ${high}m high timber paling fence, with posts set in concrete.`,
+    main: `Supply and install ${metres}m of ${high}m high ${alt ? 'alternating ' : ''}timber paling fence, with posts set in concrete.`,
     inclusions,
     exclusions,
   };
@@ -620,5 +726,91 @@ export function paintingLine({ plan, sides = 1, spec }) {
       exclusions: ['The colour is the customer\'s choice, confirmed before we start'],
     },
     unpriced: !(p.perM2 > 0),
+  };
+}
+
+// ── Urban Group models under each style (Kyle, 28/12/2026) ─────────────────
+//
+// Every Urban Group range on the Price List, offered under aluminium, chain
+// link and composite. A model brings its own panel sizes (read from the panel
+// names, "Fresno Fence Panel 1800 x 2400mm Black"), its posts and its prices,
+// all off the Price List (urbanFence.js buildCatalogue), so the materials list
+// follows the model. Nothing about a model is written down in here.
+
+/** The Urban Group models on the Price List: range, heights, colours, panels. */
+export function urbanModels(products) {
+  const cat = buildCatalogue(products || []);
+  const by = new Map();
+  for (const p of cat.panels) {
+    if (!(p.widthMm > 0) || !(p.heightMm > 0)) continue;
+    if (!by.has(p.range)) by.set(p.range, { range: p.range, panels: [] });
+    by.get(p.range).panels.push(p);
+  }
+  const models = [...by.values()].map(m => {
+    const widths = [...new Set(m.panels.map(p => p.widthMm))].sort((a, b) => a - b);
+    return {
+      ...m,
+      heights: [...new Set(m.panels.map(p => p.heightMm))].sort((a, b) => a - b),
+      finishes: [...new Set(m.panels.map(p => p.finish))],
+      sub: `${widths.join(' / ')}mm panels`,
+    };
+  }).sort((a, b) => a.range.localeCompare(b.range));
+  return { models, posts: cat.posts };
+}
+
+/** The colours a model comes in at this height. */
+export function modelFinishes(model, heightMm) {
+  return [...new Set((model?.panels || []).filter(p => p.heightMm === Number(heightMm)).map(p => p.finish))];
+}
+
+/** The panel for this height and colour: the widest, which is the fewest panels. */
+export function modelPanel(model, heightMm, finish) {
+  const at = (model?.panels || []).filter(p => p.heightMm === Number(heightMm));
+  const coloured = at.filter(p => !finish || p.finish === finish);
+  const list = coloured.length ? coloured : at;
+  return [...list].sort((a, b) => b.widthMm - a.widthMm)[0] || null;
+}
+
+export function modelTakeOff({ catalogue, range, heightMm, finish = null, runs, openings = 0, openingWidthMm = 0, styleKey, spec }) {
+  const model = (catalogue?.models || []).find(m => m.range === range);
+  const panel = modelPanel(model, heightMm, finish);
+  if (!panel) return null;
+  const plan = urbanTakeOff({
+    runs, panelWidthMm: panel.widthMm, gates: openings, gateWidthMm: openingWidthMm, postsIncluded: panel.includesPosts,
+  });
+  if (!plan) return null;
+  const style = readSpec(spec).styles[styleKey];
+  const post = panel.includesPosts ? null
+    : suggestPost(catalogue.posts, { heightMm: Number(heightMm), range, finish: panel.finish });
+  return {
+    ...plan,
+    style: styleKey, model: range, finish: panel.finish, panel, post,
+    styleLabel: `${range} ${style?.label || ''}`.trim(),
+    heightMm: Number(heightMm), bays: plan.panels, posts: plan.postsInFence,
+    openings: Math.max(0, openings), openingWidthMm,
+    title: `${range} ${(style?.label || 'fence').toLowerCase()} fence - ${Number(heightMm)} high - ${panel.widthMm} panels${panel.finish && panel.finish !== 'Standard' ? ` - ${panel.finish}` : ''}`,
+  };
+}
+
+/** A model's materials off the Price List: its panels, its posts, concrete; labour at the style's rates. */
+export function priceModel({ plan, spec, products = [] }) {
+  if (!plan?.panel) return null;
+  const s = readSpec(spec);
+  const style = s.styles[plan.style] || {};
+  const concrete = s.components.concrete.productId ? products.find(p => p.id === s.components.concrete.productId) : null;
+  const lines = [
+    { key: 'panel', label: plan.panel.name, qty: plan.panels, product: plan.panel.product },
+    ...(plan.postsIncluded ? [] : [{ key: 'post', label: `Posts for the ${plan.model}`, qty: plan.posts, product: plan.post?.product || null }]),
+    ...(plan.postsIncluded || !(s.rules.bagsPerPost > 0) ? [] : [{ key: 'concrete', label: 'Concrete', qty: plan.postsInFence * s.rules.bagsPerPost, product: concrete }]),
+  ].filter(l => l.qty > 0).map(l => ({
+    ...l, unitPrice: l.product?.unit_price || 0, total: (l.product?.unit_price || 0) * l.qty,
+  }));
+  const materials = lines.reduce((t, l) => t + l.total, 0);
+  const labour = Math.round((style.labour?.perMetre || 0) * 100) * plan.fenceMetres
+    + Math.round((style.labour?.perPost || 0) * 100) * plan.postsInFence;
+  return {
+    lines, missing: lines.filter(l => !l.product).map(l => l.label),
+    materials, labour: Math.round(labour),
+    exGst: Math.round(materials + labour), incGst: Math.round((materials + labour) * 1.15),
   };
 }

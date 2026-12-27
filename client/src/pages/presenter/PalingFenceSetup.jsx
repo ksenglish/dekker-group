@@ -174,9 +174,22 @@ export default function PalingFenceSetup() {
               {num(spec.rules.bagsPerPost, v => rule('bagsPerPost', v), 'bags per post')}
             </label>
             <label>
-              Each paling covers
-              {num(spec.rules.palingCoverMm, v => rule('palingCoverMm', v), 'mm')}
-              <em>150 is butted up; less overlaps them, more leaves a gap</em>
+              Palings are
+              {num(spec.rules.palingWidthMm, v => rule('palingWidthMm', v), 'mm wide')}
+              <em>The calculator asks the gap: butted, 25mm, or overlapped 50mm</em>
+            </label>
+            <label>
+              Nails
+              {num(spec.rules.nailsPerPalingPerRail, v => rule('nailsPerPalingPerRail', v), 'per paling per rail')}
+            </label>
+            <label>
+              Post tops cut
+              {num(spec.rules.postCutBelowMm, v => rule('postCutBelowMm', v), 'mm below the palings')}
+              <em>Standard fence. Under a 100 x 50 cap the posts come up flush</em>
+            </label>
+            <label>
+              Alternating panels
+              {num(spec.rules.screwsPerRailEnd, v => rule('screwsPerRailEnd', v), 'skew screws per rail end')}
             </label>
             <label>
               Rails come in
@@ -199,8 +212,8 @@ export default function PalingFenceSetup() {
             <div>Height</div><div>Rails</div><div>Post</div><div>Paling</div>
           </div>
           <p className={styles.note}>
-            Each height&rsquo;s pictures: a real install photo is the thumbnail on the quote line, and
-            the technical drawing goes with it as its brochure.
+            Each height&rsquo;s install photo is the thumbnail on the quote line. The technical drawing
+            is drawn by the calculator from what&rsquo;s picked, so there&rsquo;s none to upload.
           </p>
           {spec.heights.map(h => (
             <div key={h.mm} className={styles.heightRow}>
@@ -211,8 +224,13 @@ export default function PalingFenceSetup() {
               <div>{num(h.rails, v => height(h.mm, { rails: v }))}</div>
               <div>
                 <ProductPick value={h.postProductId} products={products}
-                  placeholder="Search for the post…"
+                  placeholder="Search for the 100 x 100 post…"
                   onChange={id => height(h.mm, { postProductId: id })} />
+                <div style={{ marginTop: 6 }}>
+                  <ProductPick value={h.altPostProductId} products={products}
+                    placeholder="Alternating: the 100 x 75 post…"
+                    onChange={id => height(h.mm, { altPostProductId: id })} />
+                </div>
               </div>
               <div>
                 <ProductPick value={h.palingProductId} products={products}
@@ -223,10 +241,6 @@ export default function PalingFenceSetup() {
                 <label style={{ cursor: 'pointer' }}>
                   📷 {uploading === `${h.mm}-photo` ? 'Uploading…' : h.hasPhoto ? 'Install photo ✓ (replace)' : 'Add the install photo'}
                   <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0])} />
-                </label>
-                <label style={{ cursor: 'pointer' }}>
-                  📐 {uploading === `${h.mm}-drawing` ? 'Uploading…' : h.hasDrawing ? 'Technical drawing ✓ (replace)' : 'Add the technical drawing'}
-                  <input type="file" accept="application/pdf,image/*" hidden onChange={e => upload(h, 'drawing', e.target.files?.[0])} />
                 </label>
               </div>
             </div>
@@ -241,9 +255,26 @@ export default function PalingFenceSetup() {
                 placeholder="Search for the rail…" onChange={id => part('rail', id)} />
             </label>
             <label>
-              Top cap
+              65 x 35 grooved cap
               <ProductPick value={spec.components.cap.productId} products={products}
-                placeholder="Search for the cap…" onChange={id => part('cap', id)} />
+                placeholder="Search for the grooved cap…" onChange={id => part('cap', id)} />
+            </label>
+            <label>
+              100 x 50 cap
+              <ProductPick value={spec.components.capFlat.productId} products={products}
+                placeholder="Left empty, the rail is used" onChange={id => part('capFlat', id)} />
+            </label>
+            <label>
+              65mm galv nails
+              <ProductPick value={spec.components.nail.productId} products={products}
+                placeholder="Search for the nails…" onChange={id => part('nail', id)} />
+              {num(spec.components.nail.perPack, v => setSpec(s => ({ ...s, components: { ...s.components, nail: { ...s.components.nail, perPack: v } } })), 'nails in one')}
+            </label>
+            <label>
+              100mm galv skew screws (alternating)
+              <ProductPick value={spec.components.screw.productId} products={products}
+                placeholder="Search for the screws…" onChange={id => part('screw', id)} />
+              {num(spec.components.screw.perPack, v => setSpec(s => ({ ...s, components: { ...s.components, screw: { ...s.components.screw, perPack: v } } })), 'screws in one')}
             </label>
             <label>
               Concrete
@@ -367,6 +398,12 @@ export default function PalingFenceSetup() {
             product per bay, per post, per metre of fence or per gateway, for every height or just
             one. Until a part is picked, the calculator says so rather than pricing it at nothing.
           </p>
+          <p className={styles.note}>
+            Every Urban Group model on the Price List is also offered under each of these styles, in a
+            Model dropdown. A model brings its own panel sizes, posts and prices from the Price List, so
+            nothing needs setting up here for it; the parts below are for a fence that isn&rsquo;t an Urban
+            Group model, and the labour rates apply either way.
+          </p>
           {STYLE_KEYS.map(k => {
             const st = spec.styles[k];
             return (
@@ -389,10 +426,6 @@ export default function PalingFenceSetup() {
                     <label style={{ cursor: 'pointer' }}>
                       📷 {uploading === `${k}${h.mm}-photo` ? 'Uploading…' : h.hasPhoto ? 'Install photo ✓' : 'Install photo'}
                       <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0], k)} />
-                    </label>
-                    <label style={{ cursor: 'pointer' }}>
-                      📐 {uploading === `${k}${h.mm}-drawing` ? 'Uploading…' : h.hasDrawing ? 'Technical drawing ✓' : 'Technical drawing'}
-                      <input type="file" accept="application/pdf,image/*" hidden onChange={e => upload(h, 'drawing', e.target.files?.[0], k)} />
                     </label>
                     {st.heights.length > 1 && (
                       <button type="button" className={styles.reset} aria-label={`Remove ${h.mm}mm`}

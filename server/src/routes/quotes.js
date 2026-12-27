@@ -10,6 +10,7 @@ router.post('/public/:token/decline', c.publicDecline);
 router.get('/public/:token/pixel.gif', c.trackOpen);
 router.get('/public/:token/drawings/:attachmentId', c.publicDrawing);
 router.get('/public/:token/brochures/:productId', c.publicBrochure);
+router.get('/public/:token/drawings/proposal/:proposalId', c.publicProposalDrawing);
 
 // The customer's installation booking page (services/quoteAcceptance.js).
 // Its own token, sent once the quote is accepted.

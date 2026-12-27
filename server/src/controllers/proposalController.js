@@ -231,6 +231,18 @@ async function update(req, res) {
       await client.query('UPDATE job_proposals SET media_product_id = $1 WHERE id = $2', [mid, id]);
     }
 
+    // A technical drawing drawn for this line (Kyle, 28/12/2026): the Fence
+    // calculator's, as a PNG. On the quote it comes before any brochure
+    // (utils/quoteLineMedia.js). null takes it off.
+    if ('drawing' in b) {
+      const d = b.drawing || null;
+      if (d && !(typeof d === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(d) && d.length < 4 * 1024 * 1024)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'The drawing has to be a PNG under 3MB.' });
+      }
+      await client.query('UPDATE job_proposals SET drawing_base64 = $1 WHERE id = $2', [d, id]);
+    }
+
     // How many people the job needs (1 to 6; empty: the default of 2). It sets
     // how many days the customer's installation booking takes
     // (services/quoteAcceptance.js).

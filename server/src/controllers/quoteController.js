@@ -952,7 +952,16 @@ async function enrichItemsWithImages(items) {
   const resolved = await resolveLineMedia(items);
   const pictureIds = [...new Set(resolved.map(r => r.picture).filter(Boolean))];
   const brochureIds = [...new Set(resolved.flatMap(r => r.brochures))];
-  if (!pictureIds.length && !brochureIds.length) return items;
+  const drawingIds = [...new Set(resolved.map(r => r.drawing).filter(Boolean))];
+  if (!pictureIds.length && !brochureIds.length && !drawingIds.length) return items;
+  // The drawings drawn for a line (the Fence calculator's): first, ahead of
+  // the brochures.
+  const drawings = {};
+  if (drawingIds.length) {
+    const { rows: d } = await pool.query(
+      'SELECT id, drawing_base64 FROM job_proposals WHERE id = ANY($1)', [drawingIds]);
+    d.forEach(r => { drawings[r.id] = r.drawing_base64; });
+  }
 
   // The PDF builder wants data URLs, so bucket-stored media is fetched back
   // here — one product at a time, and only for products actually on the quote.
@@ -975,13 +984,17 @@ async function enrichItemsWithImages(items) {
 
   return items.map((i, k) => {
     const r = resolved[k];
-    const [first, ...rest] = r.brochures.filter(id => brochure[id]);
+    const urls = [
+      ...(r.drawing && drawings[r.drawing] ? [drawings[r.drawing]] : []),
+      ...r.brochures.filter(id => brochure[id]).map(id => brochure[id]),
+    ];
+    const [first, ...rest] = urls;
     return {
       ...i,
       media_base64:    r.picture ? (media[r.picture] || null) : null,
-      brochure_base64: first ? brochure[first] : null,
+      brochure_base64: first || null,
       // The rest of a bundle's brochures: the PDF appends them all.
-      more_brochures:  rest.map(id => ({ brochure_base64: brochure[id] })),
+      more_brochures:  rest.map(url => ({ brochure_base64: url })),
     };
   });
 }
@@ -1005,7 +1018,7 @@ async function enrichItemsForPublic(rawItems, token) {
   const items = withoutCost(rawItems);
   const resolved = await resolveLineMedia(items);
   const ids = [...new Set(resolved.flatMap(r => [r.picture, ...r.brochures]).filter(Boolean))];
-  if (!ids.length) return items;
+  if (!ids.length && !resolved.some(r => r.drawing)) return items;
 
   const { rows } = await pool.query(
     `SELECT id, name, media_base64, media_key, brochure_key, brochure_hash,
@@ -1064,15 +1077,25 @@ async function enrichItemsForPublic(rawItems, token) {
     brochure_title: id === line.product_id ? null : (map[id]?.name || null),
   });
 
+  // The line's own drawing (the Fence calculator's), served as a PNG.
+  const drawingOf = proposalId => ({
+    brochure_url: `/api/quotes/public/${token}/drawings/proposal/${proposalId}`,
+    brochure_hash: `drawing-${proposalId}`,
+    brochure_mime: 'image/png',
+    brochure_title: 'Technical drawing',
+  });
   return items.map((i, k) => {
     const r = resolved[k];
-    const [first, ...rest] = r.brochures.filter(id => map[id]?.brochure_url);
+    const all = [
+      ...(r.drawing ? [drawingOf(r.drawing)] : []),
+      ...r.brochures.filter(id => map[id]?.brochure_url).map(id => brochureOf(id, i)),
+    ];
+    const [first, ...rest] = all;
     return {
       ...i,
       media_base64: r.picture ? (map[r.picture]?.media_base64 || null) : null,
-      ...(first ? brochureOf(first, i)
-        : { brochure_url: null, brochure_hash: null, brochure_mime: null, brochure_title: null }),
-      more_brochures: rest.map(id => brochureOf(id, i)),
+      ...(first || { brochure_url: null, brochure_hash: null, brochure_mime: null, brochure_title: null }),
+      more_brochures: rest,
     };
   });
 }
@@ -1112,6 +1135,31 @@ async function brochureHash(row) {
 // quote the token belongs to and its line items — so a product id on its own
 // gets nothing, and a token only reaches brochures for products actually on
 // that quote.
+// The technical drawing drawn for a line on this quote (the Fence
+// calculator's), for the customer's page. Only a proposal that is on the
+// quote, and only its drawing.
+async function publicProposalDrawing(req, res) {
+  try {
+    if (!UUID.test(String(req.params.token)) || !UUID.test(String(req.params.proposalId))) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+    const { rows: [row] } = await pool.query(
+      `SELECT jp.drawing_base64 FROM quotes q
+         JOIN line_items li ON li.quote_id = q.id AND li.proposal_id = $2
+         JOIN job_proposals jp ON jp.id = li.proposal_id
+        WHERE q.public_token = $1 AND jp.drawing_base64 IS NOT NULL LIMIT 1`,
+      [req.params.token, req.params.proposalId]);
+    if (!row) return res.status(404).json({ error: 'Not found' });
+    res.set('Content-Type', 'image/png');
+    res.set('Content-Disposition', 'inline; filename="technical-drawing.png"');
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.send(Buffer.from(fileStore.stripDataUrl(row.drawing_base64), 'base64'));
+  } catch (err) {
+    console.error('Public drawing fetch failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+}
+
 async function publicBrochure(req, res) {
   try {
     // A brochure that comes with a bundle on the quote (utils/quoteLineMedia)
@@ -1718,4 +1766,4 @@ async function getActivity(req, res) {
   } catch (err) { res.status(500).json({ error: 'Server error' }); }
 }
 
-module.exports = { list, get, create, update, resetToDraft, detachJob, copyQuote, updateLineItems, remove, approve, attachJob, convertToInvoice, downloadPdf, sendEmail, emailPreview, publicGet, publicAccept, publicDecline, trackOpen, publicDrawing, publicBrochure, getActivity };
+module.exports = { list, get, create, update, resetToDraft, detachJob, copyQuote, updateLineItems, remove, approve, attachJob, convertToInvoice, downloadPdf, sendEmail, emailPreview, publicGet, publicAccept, publicDecline, trackOpen, publicDrawing, publicBrochure, publicProposalDrawing, getActivity };

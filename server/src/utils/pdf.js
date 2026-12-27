@@ -795,10 +795,12 @@ async function buildPDF({ type, title, number, customer, jobNumber, jobAddress, 
       } else {
         const raw = dataUrl.replace(/^data:image\/\w+;base64,/, '');
         const imgBuf = Buffer.from(raw, 'base64');
-        const page = merged.addPage([595, 842]); // A4
         const img = dataUrl.startsWith('data:image/png') ? await merged.embedPng(imgBuf) : await merged.embedJpg(imgBuf);
-        const { width, height } = img.scaleToFit(595, 842);
-        page.drawImage(img, { x: (595 - width) / 2, y: (842 - height) / 2, width, height });
+        // A4, turned landscape for a wide image such as a technical drawing.
+        const [pw, ph] = img.width > img.height ? [842, 595] : [595, 842];
+        const page = merged.addPage([pw, ph]);
+        const { width, height } = img.scaleToFit(pw - 24, ph - 24);
+        page.drawImage(img, { x: (pw - width) / 2, y: (ph - height) / 2, width, height });
       }
     } catch { /* skip bad brochure */ }
   }
