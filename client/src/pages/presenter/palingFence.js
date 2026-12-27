@@ -533,31 +533,19 @@ export function priceUp({ plan, spec, products }) {
  */
 // gatesPicked: how many of the gateways have a gate picked for them, each on
 // its own line of the quote, so only the rest say the gate isn't included.
-export function quoteWording({ plan, lines = [], gatesPicked = 0 }) {
+export function quoteWording({ plan, lines = [], gatesPicked = 0, spec = null }) {
   if (!plan) return null;
   const metres = Number(plan.fenceMetres) || 0;
   const high = (plan.heightMm / 1000).toFixed(1);
-  const wordOf = key => {
-    const p = lines.find(l => l.key === key)?.product;
-    return String(p?.quote_description || p?.name || '').trim();
-  };
   const inclusions = [];
   const exclusions = [];
   const alt = plan.layout === 'alternating';
-  if (plan.topCap) inclusions.push(wordOf('cap') || (plan.cap === 'flat' ? '100 x 50 timber top cap' : '65 x 35 grooved timber top cap'));
-  else exclusions.push('No top cap included');
-  if (alt) {
-    inclusions.push('Palings swap sides every bay (good-neighbour style) and cover the posts, so no posts show from either side');
-    inclusions.push('100 x 75 posts, with the rails fitted between them and fixed with galvanised skew screws');
-  }
-  inclusions.push({ butted: 'Palings butted together', gap25: '25mm gap between palings', overlap: 'Palings overlapped 50mm' }[plan.gap] || 'Palings butted together');
+  if (!plan.topCap) exclusions.push('No top cap included');
+  if (alt) inclusions.push('Palings swap sides every bay (good-neighbour style) and cover the posts, so no posts show from either side');
   if (plan.openings > 0) {
     const width = plan.openingWidthMm > 0 ? `, ${(plan.openingWidthMm / 1000).toFixed(1)}m wide` : '';
     inclusions.push(`${plan.openings} gateway opening${plan.openings === 1 ? '' : 's'} left in the fence${width}`);
     const without = Math.max(0, plan.openings - gatesPicked);
-    if (gatesPicked > 0) {
-      inclusions.push(gatesPicked === 1 ? 'The gate is its own line below' : `The ${words(gatesPicked)} gates are their own lines below`);
-    }
     if (without > 0) {
       exclusions.push(without === plan.openings
         ? (without === 1 ? 'The gate itself' : 'The gates themselves')
@@ -565,10 +553,93 @@ export function quoteWording({ plan, lines = [], gatesPicked = 0 }) {
     }
   }
   return {
-    main: `Supply and install ${metres}m of ${high}m high ${alt ? 'alternating ' : ''}timber paling fence, with posts set in concrete.`,
+    main: `Supply and install ${metres}m, ${high}m high ${alt ? 'alternating ' : ''}timber paling fence using the following materials:`,
+    materials: timberMaterials({ plan, lines, spec }),
     inclusions,
     exclusions,
   };
+}
+
+// ── What a fence is built from, for the quote (Kyle, 28/12/2026) ───────────
+// "100 x 100 H4 timber posts", "100 x 50 H3.2 fence rails": the sizes and
+// treatment off the products picked where their names give them, else the
+// fence's own sizes.
+const sizeOf = name => {
+  const m = String(name || '').match(/(\d{2,3})\s*[x×]\s*(\d{2,3})(?:\s*[x×]\s*(\d{3,4}))?/i);
+  return m ? { a: Number(m[1]), b: Number(m[2]), len: m[3] ? Number(m[3]) : null } : null;
+};
+const treatmentOf = name => {
+  const m = String(name || '').match(/\bH\s?(\d(?:\.\d)?)\b/i);
+  return m ? `H${m[1]}` : '';
+};
+const join = (...parts) => parts.filter(Boolean).join(' ');
+
+export function timberMaterials({ plan, lines = [], spec = null }) {
+  if (!plan) return [];
+  const prod = key => lines.find(l => l.key === key && Number(l.qty) > 0)?.product || null;
+  const has = key => lines.some(l => l.key === key && Number(l.qty) > 0);
+  const out = [];
+  const alt = plan.layout === 'alternating';
+  const post = prod('post');
+  const ps = sizeOf(post?.name) || (alt ? { a: 100, b: 75 } : { a: 100, b: 100 });
+  out.push(`${join(`${ps.a} x ${ps.b}`, treatmentOf(post?.name))} timber posts`);
+  const rail = prod('rail');
+  const rs = sizeOf(rail?.name) || { a: 100, b: 50 };
+  out.push(`${join(`${rs.a} x ${rs.b}`, treatmentOf(rail?.name))} fence rails${plan.railsHigh ? `, ${plan.railsHigh} per bay` : ''}${alt ? ', fitted between the posts' : ''}`);
+  const paling = prod('paling');
+  const pl = sizeOf(paling?.name);
+  const pw = pl ? `${pl.a} x ${pl.b}${pl.len ? ` x ${pl.len}mm` : ''}` : `${readSpec(spec || {}).rules.palingWidthMm || 150}mm wide`;
+  const gap = { butted: 'butted together', gap25: 'with a 25mm gap between them', overlap: 'overlapped 50mm, in two layers' }[plan.gap] || 'butted together';
+  out.push(`${join(pw, treatmentOf(paling?.name))} palings, ${gap}`);
+  if (plan.topCap) {
+    const cap = prod('cap');
+    const name = plan.cap === 'flat' ? '100 x 50' : '65 x 35 grooved';
+    out.push(`${join(name, treatmentOf(cap?.name))} timber top cap`);
+  }
+  if (has('nail')) out.push('65mm galvanised nails');
+  if (has('screw')) out.push('100mm galvanised skew screws');
+  const embed = readSpec(spec || {}).rules.embedmentMm || 600;
+  out.push(`Posts concreted in, minimum ${embed}mm deep`);
+  return out;
+}
+
+/** Aluminium, chain link, composite and the Urban Group models: the parts picked. */
+export function styleMaterials({ plan, lines = [], spec = null }) {
+  if (!plan) return [];
+  const out = [];
+  for (const l of lines) {
+    if (!(Number(l.qty) > 0) || l.key === 'concrete') continue;
+    const text = String(l.product?.quote_description || l.product?.name || l.label || '').replace(/\s+/g, ' ').trim();
+    if (text && !out.includes(text)) out.push(text);
+  }
+  if (lines.some(l => l.key === 'concrete' && Number(l.qty) > 0) || (!plan.postsIncluded && plan.posts > 0)) {
+    out.push(`Posts concreted in, minimum ${readSpec(spec || {}).rules.embedmentMm || 600}mm deep`);
+  }
+  return out;
+}
+
+/**
+ * One list of inclusions and one of exclusions for everything priced together
+ * (Kyle, 28/12/2026): each line's own description stays with it, and the
+ * lists all go after the last one rather than repeating under every line.
+ * items: [{ wording, label }]; a label puts its name before its inclusions,
+ * e.g. "Gate: hinged on the left-hand side".
+ */
+export function combineWording(items) {
+  const list = items.filter(x => x && x.wording);
+  if (!list.length) return [];
+  const inclusions = [];
+  const exclusions = [];
+  const add = (to, v) => { const t = String(v || '').trim(); if (t && !to.includes(t)) to.push(t); };
+  for (const x of list) {
+    for (const v of x.wording.inclusions || []) add(inclusions, x.label ? `${x.label}: ${v.charAt(0).toLowerCase()}${v.slice(1)}` : v);
+    for (const v of x.wording.exclusions || []) add(exclusions, v);
+  }
+  return list.map((x, i) => ({
+    ...x.wording,
+    inclusions: i === list.length - 1 ? inclusions : [],
+    exclusions: i === list.length - 1 ? exclusions : [],
+  }));
 }
 
 // ── The other styles ────────────────────────────────────────────────────────
@@ -619,18 +690,13 @@ export function priceStyle({ plan, spec, products }) {
   };
 }
 
-export function styleWording({ plan, lines = [], gatesPicked = 0 }) {
+export function styleWording({ plan, lines = [], gatesPicked = 0, spec = null }) {
   if (!plan) return null;
   const inclusions = [];
   const exclusions = [];
-  for (const l of lines) {
-    const text = String(l.product?.quote_description || '').trim();
-    if (text && !inclusions.includes(text)) inclusions.push(text);
-  }
   if (plan.openings > 0) {
     const width = plan.openingWidthMm > 0 ? `, ${(plan.openingWidthMm / 1000).toFixed(1)}m wide` : '';
     inclusions.push(`${plan.openings} gateway opening${plan.openings === 1 ? '' : 's'} left in the fence${width}`);
-    if (gatesPicked > 0) inclusions.push(gatesPicked === 1 ? 'The gate is its own line below' : `The ${words(gatesPicked)} gates are their own lines below`);
     const without = Math.max(0, plan.openings - gatesPicked);
     if (without > 0) {
       exclusions.push(without === plan.openings
@@ -639,7 +705,8 @@ export function styleWording({ plan, lines = [], gatesPicked = 0 }) {
     }
   }
   return {
-    main: `Supply and install ${plan.fenceMetres}m of ${(plan.heightMm / 1000).toFixed(1)}m high ${plan.styleLabel.toLowerCase()} fence.`,
+    main: `Supply and install ${plan.fenceMetres}m, ${(plan.heightMm / 1000).toFixed(1)}m high ${plan.styleLabel.toLowerCase()} fence using the following materials:`,
+    materials: styleMaterials({ plan, lines, spec }),
     inclusions, exclusions,
   };
 }
@@ -668,7 +735,7 @@ export function demolitionLine({ old, spec }) {
     exGst: Math.round((d.perMetre || 0) * 100 * old.metres),
     wording: {
       main: `Demolish and remove ${old.metres}m of existing fence (about ${old.m2}m² of fence face).`,
-      inclusions: ['Posts pulled or cut below ground level'],
+      inclusions: ['Old fence posts pulled or cut below ground level'],
       exclusions: [],
     },
     unpriced: !(d.perMetre > 0),
@@ -702,7 +769,7 @@ export function disposalLine({ old, spec, products = [], choice = null }) {
     lines, labour, exGst, name, count, volume, bin,
     wording: {
       main: `Supply ${count === 1 ? 'a' : count} ${name}${count === 1 ? '' : 's'} and dispose of the old fence (about ${volume}m³ of waste).`,
-      inclusions: ['Delivery and collection of the bin', 'Disposal fees'],
+      inclusions: ['Skip bin delivery and collection', 'Disposal fees for the old fence'],
       exclusions: [],
     },
     unpriced: exGst <= 0,
@@ -722,8 +789,8 @@ export function paintingLine({ plan, sides = 1, spec }) {
     exGst: Math.round((p.perM2 || 0) * 100 * m2),
     wording: {
       main: `Paint or stain the new fence, ${sides === 2 ? 'both sides' : 'one side'} (${m2}m²).`,
-      inclusions: ['Two coats'],
-      exclusions: ['The colour is the customer\'s choice, confirmed before we start'],
+      inclusions: ['Two coats of paint or stain'],
+      exclusions: ['Paint or stain colour is the customer\'s choice, confirmed before we start'],
     },
     unpriced: !(p.perM2 > 0),
   };

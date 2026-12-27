@@ -384,7 +384,10 @@ function cleanWording(w) {
   const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
   const list = v => [...new Set((Array.isArray(v) ? v : []).map(x => text(x, 300)).filter(Boolean))].slice(0, 30);
   const out = { main: text(w.main, 2000), inclusions: list(w.inclusions), exclusions: list(w.exclusions) };
-  return out.main || out.inclusions.length || out.exclusions.length ? JSON.stringify(out) : null;
+  // What it's built from, bulleted under the main line (Kyle, 28/12/2026).
+  const materials = list(w.materials);
+  if (materials.length) out.materials = materials;
+  return out.main || out.inclusions.length || out.exclusions.length || materials.length ? JSON.stringify(out) : null;
 }
 
 const bulletList = items => `<ul>${items.map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul>`;
@@ -395,9 +398,10 @@ function scopeDescription(proposal) {
   // From a calculator: what is being bought, then what comes with it and what
   // doesn't, rather than a bullet for every pipe fitting and bag of concrete.
   const w = proposal.quote_wording;
-  if (w && (w.main || w.inclusions?.length || w.exclusions?.length)) {
+  if (w && (w.main || w.inclusions?.length || w.exclusions?.length || w.materials?.length)) {
     return (heading ? bold(heading) : '')
       + (w.main ? `<div>${escapeHtml(w.main)}</div>` : '')
+      + (w.materials?.length ? bulletList(w.materials) : '')
       + (w.inclusions?.length ? '<div><br></div>' + bold('Inclusions') + bulletList(w.inclusions) : '')
       + (w.exclusions?.length ? '<div><br></div>' + bold('Exclusions') + bulletList(w.exclusions) : '');
   }

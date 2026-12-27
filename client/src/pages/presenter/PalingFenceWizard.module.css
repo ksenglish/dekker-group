@@ -120,3 +120,16 @@
 }
 .gateChipOn { border-color: #b45309; background: #fef3c7; color: #78350f; font-weight: 600; }
 .gateRunSvg { display: block; width: 100%; height: auto; cursor: crosshair; }
+
+/* The drawing beside the questions (Kyle, 28/12/2026); on a phone, a strip
+   across the top with just the drawing, so the question still fits under it. */
+.asideHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.sideImg {
+  display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain;
+  border: 1px solid #e2e8f0; border-radius: 8px; background: #fff;
+}
+.asideFoot { margin: 6px 0 0; color: #64748b; font-size: 12px; }
+@media (max-width: 860px) {
+  .asideHead, .asideFoot { display: none; }
+  .sideImg { max-height: 34vh; }
+}
