@@ -1220,7 +1220,7 @@ function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange,
   // The same sizing asked one question at a time, and a bill of materials for
   // the install at the end of it rather than only a model number.
   // What customers see online, tried by staff first (Kyle, 28/12/2026).
-  if (type === 'fence_online_trial') return <PublicFenceBuilder trial embedded />;
+  if (type === 'fence_online_trial') return <PublicFenceBuilder trial embedded jobId={jobId} onPick={onPick} onQuantityChange={onQuantityChange} />;
   if (type === 'heatpump_guided') return <HeatpumpWizard jobId={jobId} product={product} onPick={onPick} onQuantityChange={onQuantityChange} />;
   return <UnitCalculator product={product} />;
 }

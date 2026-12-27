@@ -19,7 +19,7 @@ const API = '/api/public/fence';
 const Send = createContext(null);
 const money = cents => (cents / 100).toLocaleString('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function PublicFenceBuilder({ trial = false, embedded = false }) {
+export default function PublicFenceBuilder({ trial = false, embedded = false, jobId = null, onPick = null, onQuantityChange = null }) {
   const [config, setConfig] = useState(null);
   const [err, setErr] = useState('');
   const get = path => (trial ? api.get(`/fence-calculator/trial/${path}`) : axios.get(`${API}/${path}`));
@@ -38,7 +38,7 @@ export default function PublicFenceBuilder({ trial = false, embedded = false }) 
     <div style={{ minHeight: embedded ? 0 : '100vh', background: '#f8fafc' }}>
       {trial && (
         <div role="note" style={{ padding: '10px 18px', background: '#fef3c7', borderBottom: '1px solid #fcd34d', color: '#78350f', fontSize: 14 }}>
-          <strong>Trial, staff only.</strong> This is what customers will see online.{' '}
+          <strong>{embedded ? 'Build Your Fence:' : 'Trial, staff only.'}</strong> This is what customers will see online{jobId ? ', with this job\u2019s quote buttons at the end' : ''}.{' '}
           {config && (config.publicOn
             ? 'It is switched ON for the public at /build-your-fence.'
             : 'It is switched off for the public, so only signed-in staff can open it.')}{' '}
@@ -52,7 +52,10 @@ export default function PublicFenceBuilder({ trial = false, embedded = false }) 
       </header>
       {err && <p style={{ maxWidth: 640, margin: '40px auto', padding: '0 18px', fontSize: 16 }}>{err}</p>}
       {!err && !config && <p style={{ textAlign: 'center', marginTop: 60, color: '#64748b' }}>Loading…</p>}
-      {config && <PalingFenceWizard publicConfig={config} PublicFinish={Finish} />}
+      {config && (
+        <PalingFenceWizard publicConfig={config} PublicFinish={Finish}
+          inHouse={trial && !!jobId} jobId={jobId} onPick={onPick} onQuantityChange={onQuantityChange} />
+      )}
     </div>
     </Send.Provider>
   );

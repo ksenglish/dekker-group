@@ -169,3 +169,32 @@
   .artTall { height: 172px; }
   .options { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 }
+
+/* Try before choosing: the Next that answers a tried-on option (Kyle,
+   28/12/2026), and the drawing kept in view beside the questions. */
+.tryBar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.nextBtn {
+  padding: 12px 26px; font-size: 16px; font-weight: 650; color: #fff;
+  background: #2563eb; border: none; border-radius: 10px; cursor: pointer;
+}
+.nextBtn:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.tryNote { font-size: 13px; color: #64748b; }
+.withAside {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 42%);
+  height: 100%; background: #f8fafc;
+}
+.flowSide .inner { max-width: 720px; }
+.flowSide .options { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.aside {
+  position: sticky; top: var(--aside-top, 0px); align-self: start;
+  max-height: calc(100vh - var(--aside-top, 0px)); overflow: auto; box-sizing: border-box;
+  padding: 16px; border-left: 1px solid #e2e8f0; background: #fff;
+}
+.asideInline { display: none; }
+@media (max-width: 860px) {
+  .withAside { display: block; height: auto; }
+  .aside { display: none; }
+  .asideInline { display: block; margin-top: 16px; }
+}
+/* A question scrolled to lands below the price bar, not under it. */
+.panel { scroll-margin-top: var(--aside-top, 0px); }
