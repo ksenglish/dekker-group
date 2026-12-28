@@ -1436,6 +1436,12 @@ async function publicGet(req, res) {
       if (who.role !== 'sender' && (q.delivery_status === 'sent' || q.delivery_status === 'opened')) {
         await pool.query('UPDATE quotes SET delivery_status=\'viewed\' WHERE public_token=$1', [req.params.token]);
       }
+      // The salesperson hears the first time the customer opens it
+      // (services/quoteFollowUps.js). Not waited for: the page comes first.
+      if (who.role !== 'sender') {
+        require('../services/quoteFollowUps').onCustomerView(q.id, who.label)
+          .catch(err => console.error('[follow-ups] opened alert failed:', err.message));
+      }
       await logActivity({
         type: 'quote_viewed', entity_type: 'quote', entity_id: q.id,
         message: `Quote viewed by ${who.label}`,

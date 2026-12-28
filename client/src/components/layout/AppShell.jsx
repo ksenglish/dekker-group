@@ -31,6 +31,7 @@ import AppUpdatesPage from '../../pages/appconsole/AppUpdatesPage';
 import DekkerHub from '../../pages/hub/DekkerHub';
 import InvoiceInboxPage from '../../pages/invoiceInbox/InvoiceInboxPage';
 import TodosPage from '../../pages/todos/TodosPage';
+import FollowUpsPage from '../../pages/followups/FollowUpsPage';
 import StockPage from '../../pages/stock/StockPage';
 import CostsPage from '../../pages/costs/CostsPage';
 import SalesPage from '../../pages/reports/SalesPage';
@@ -52,6 +53,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: '⊞', exact: true },
   { to: '/todos', label: 'To-Do List', icon: '☑', badge: 'todos', newBadge: 'todosNew' },
   { to: '/leads', label: 'New Leads', icon: '📥', officeOnly: true, needs: 'leads', badge: 'leads' },
+  { to: '/follow-ups', label: 'Follow-ups', icon: '📨', officeOnly: true },
   { to: '/invoice-inbox', label: 'PDF Check', icon: '🧾', adminOnly: true, badge: 'inbox' },
   { to: '/customers', label: 'Customers', icon: '👥' },
   { to: '/jobs', label: 'Jobs', icon: '🔧' },
@@ -364,6 +366,7 @@ export default function AppShell() {
           <Route path="/hub" element={<DekkerHub />} />
           <Route path="/invoice-inbox" element={<AdminOnly title="PDF Check"><InvoiceInboxPage /></AdminOnly>} />
           <Route path="/todos" element={<TodosPage />} />
+          <Route path="/follow-ups" element={<FollowUpsPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/users/*" element={<ComingSoon title="Users" />} />
         </Routes>

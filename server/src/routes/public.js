@@ -232,4 +232,34 @@ router.get('/website/media/:id', async (req, res) => {
   }
 });
 
+// ── Aftercare (services/aftercare.js) ────────────────────────────────────────
+// The website's gallery of finished work, a heat pump customer picking their
+// service date, and a friend following a customer's referral link.
+const aftercareRoute = fn => async (req, res) => {
+  const aftercare = require('../services/aftercare');
+  try { res.json(await fn(aftercare, req)); } catch (err) {
+    if (err instanceof aftercare.AftercareError) return res.status(err.status).json({ error: err.message });
+    console.error('[public aftercare]', req.path, err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+router.get('/website/gallery', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json({ photos: await require('../services/aftercare').publicGallery() });
+  } catch (err) {
+    console.error('GET /api/public/website/gallery failed:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+router.get('/service/:token', aftercareRoute((a, req) => a.publicPlan(req.params.token)));
+router.post('/service/:token', aftercareRoute((a, req) => a.pickServiceDate(req.params.token, req.body || {})));
+router.get('/refer/:code', aftercareRoute(async (a, req) => {
+  const c = await a.referrer(String(req.params.code).toUpperCase());
+  if (!c) throw new a.AftercareError('That referral link isn\'t valid', 404);
+  return { referred_by: (c.contact_name || c.name || '').trim().split(/\s+/)[0] };
+}));
+router.post('/refer/:code', aftercareRoute((a, req) => a.submitReferral(String(req.params.code).toUpperCase(), req.body || {})));
+
 module.exports = router;
