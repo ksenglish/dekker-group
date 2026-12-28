@@ -34,6 +34,27 @@ const STATUS_LABELS = {
 // Default center: Auckland, NZ
 const DEFAULT_CENTER = [-36.8485, 174.7633];
 
+// Addresses Google couldn't find, remembered in this browser for 30 days so
+// opening the Map doesn't pay to look them up again on every visit. Pressing
+// Geocode still tries them all.
+const NOT_FOUND_KEY = 'dekker.geocodeNotFound';
+const NOT_FOUND_DAYS = 30;
+function notFoundList() {
+  try { return JSON.parse(localStorage.getItem(NOT_FOUND_KEY) || '{}'); } catch { return {}; }
+}
+function recentlyNotFound(address) {
+  const at = notFoundList()[address.trim().toLowerCase()];
+  return !!at && Date.now() - at < NOT_FOUND_DAYS * 864e5;
+}
+function notFound(address) {
+  try {
+    const list = notFoundList();
+    list[address.trim().toLowerCase()] = Date.now();
+    const keep = Object.entries(list).filter(([, at]) => Date.now() - at < NOT_FOUND_DAYS * 864e5).slice(-500);
+    localStorage.setItem(NOT_FOUND_KEY, JSON.stringify(Object.fromEntries(keep)));
+  } catch { /* private browsing: just look it up next time */ }
+}
+
 export default function MapPage() {
   const navigate = useNavigate();
   const mapRef      = useRef(null);   // DOM element
@@ -172,7 +193,7 @@ export default function MapPage() {
   useEffect(() => {
     if (!mapsKey || !mapReady || !googleRef.current || autoPlotted.current || geocoding) return;
     autoPlotted.current = true;
-    const missing = jobs.filter(j => (!j.site_lat || !j.site_lng) && j.site_address).slice(0, AUTO_PLOT_MAX);
+    const missing = jobs.filter(j => (!j.site_lat || !j.site_lng) && j.site_address && !recentlyNotFound(j.site_address)).slice(0, AUTO_PLOT_MAX);
     if (missing.length) geocodeJobs(missing);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapsKey, mapReady, jobs]);
@@ -182,12 +203,16 @@ export default function MapPage() {
     setGeocodeMsg('');
     let updated = 0;
     let failed  = 0;
+    // Jobs at the same address (repeat visits, one site) share one lookup.
+    const seen = new Map();
     for (const job of list) {
       if (!job.site_address) continue;
+      const addrKey = job.site_address.trim().toLowerCase();
+      if (seen.get(addrKey) === false) { failed++; continue; }
       try {
         // With Google, found in the browser and the point sent to be kept.
-        let found = null;
-        if (mapsKey && googleRef.current) {
+        let found = seen.get(addrKey) || null;
+        if (!found && mapsKey && googleRef.current) {
           const { results } = await new googleRef.current.Geocoder()
             .geocode({ address: job.site_address, region: 'nz' }).catch(() => ({ results: [] }));
           const loc = results?.[0]?.geometry?.location;
@@ -196,15 +221,20 @@ export default function MapPage() {
         const { data } = await api.post('/jobs/geocode', {
           address: job.site_address,
           site_id: job.site_id,
+          job_id: job.id,
           ...(found || {}),
         });
         if (data.lat) {
+          seen.set(addrKey, { lat: data.lat, lng: data.lng });
           setJobs(prev => prev.map(j =>
             j.id === job.id ? { ...j, site_lat: data.lat, site_lng: data.lng } : j
           ));
           updated++;
-        } else { failed++; }
-      } catch { failed++; }
+        } else { failed++; seen.set(addrKey, false); notFound(job.site_address); }
+      } catch (e) {
+        failed++;
+        if (e?.response?.status === 404) { seen.set(addrKey, false); notFound(job.site_address); }
+      }
       // Nominatim requires 1 req/sec; Google asks less of us.
       await new Promise(r => setTimeout(r, mapsKey ? 150 : 1100));
     }

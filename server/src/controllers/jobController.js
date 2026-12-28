@@ -103,7 +103,11 @@ async function list(req, res) {
               -- Jobs without a linked customer site keep their address on the
               -- job itself, so fall back to it rather than showing a blank.
               COALESCE(s.address, j.site_address) AS site_address,
-              s.lat AS site_lat, s.lng AS site_lng,
+              j.site_id,
+              -- Found once and kept: on the site, or on the job for an address
+              -- typed on the job with no site.
+              CASE WHEN s.id IS NOT NULL THEN s.lat ELSE j.site_lat END AS site_lat,
+              CASE WHEN s.id IS NOT NULL THEN s.lng ELSE j.site_lng END AS site_lng,
               COALESCE(
                 (SELECT STRING_AGG(u.name, ', ' ORDER BY u.name)
                  FROM job_technicians jt JOIN users u ON u.id=jt.user_id

@@ -35,21 +35,40 @@ function addressLine(c) {
 // Keep the customer's default site address matching their own address, so
 // editing a customer's address updates the site that jobs default to. Other
 // sites are left alone — users can still pick those when creating a job.
-async function syncPrimarySite(customer) {
+//
+// Where the address was picked from the Google suggestions, the point Google
+// gave comes with it (`point`) and is kept on the site, so the Map never has
+// to look that address up again. A changed address without one loses its old
+// pin, rather than showing the job at the previous address.
+async function syncPrimarySite(customer, point = null) {
   const addr = addressLine(customer);
   if (!addr) return; // address cleared — leave any existing site as-is rather than blanking it
+  const lat = point ? point.lat : null;
+  const lng = point ? point.lng : null;
   const { rowCount } = await pool.query(
-    'UPDATE customer_sites SET address=$1 WHERE customer_id=$2 AND is_primary',
-    [addr, customer.id]
+    `UPDATE customer_sites SET address=$1,
+            lat = CASE WHEN $3::float8 IS NOT NULL THEN $3::float8 WHEN address IS DISTINCT FROM $1 THEN NULL ELSE lat END,
+            lng = CASE WHEN $4::float8 IS NOT NULL THEN $4::float8 WHEN address IS DISTINCT FROM $1 THEN NULL ELSE lng END
+      WHERE customer_id=$2 AND is_primary`,
+    [addr, customer.id, lat, lng]
   );
   // No default site yet (customer created without an address, or their only
   // sites were added manually) — create one now.
   if (rowCount === 0) {
     await pool.query(
-      'INSERT INTO customer_sites (customer_id, address, label, is_primary) VALUES ($1, $2, $3, true)',
-      [customer.id, addr, 'Primary']
+      'INSERT INTO customer_sites (customer_id, address, label, is_primary, lat, lng) VALUES ($1, $2, $3, true, $4, $5)',
+      [customer.id, addr, 'Primary', lat, lng]
     );
   }
+}
+
+/** A point sent with a picked address, kept only if it's in or around New Zealand. */
+function nzPoint(body) {
+  const lat = Number(body?.address_lat);
+  const lng = Number(body?.address_lng);
+  if (body?.address_lat == null || body?.address_lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat <= -53 || lat >= -28 || lng <= 160 || lng >= 180) return null;
+  return { lat, lng };
 }
 
 async function list(req, res) {
@@ -131,8 +150,8 @@ async function create(req, res) {
     // in sync with that address on every later update (see syncPrimarySite).
     if (address_street) {
       await pool.query(
-        'INSERT INTO customer_sites (customer_id, address, label, is_primary) VALUES ($1, $2, $3, true)',
-        [rows[0].id, addressLine(rows[0]), 'Primary']
+        'INSERT INTO customer_sites (customer_id, address, label, is_primary, lat, lng) VALUES ($1, $2, $3, true, $4, $5)',
+        [rows[0].id, addressLine(rows[0]), 'Primary', nzPoint(req.body)?.lat ?? null, nzPoint(req.body)?.lng ?? null]
       );
     }
     res.status(201).json(rows[0]);
@@ -162,7 +181,7 @@ async function update(req, res) {
        typeof req.body?.no_reminder_emails === 'boolean' ? req.body.no_reminder_emails : null]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Customer not found' });
-    await syncPrimarySite(rows[0]);
+    await syncPrimarySite(rows[0], nzPoint(req.body));
     res.json(rows[0]);
   } catch (err) {
     console.error(err);

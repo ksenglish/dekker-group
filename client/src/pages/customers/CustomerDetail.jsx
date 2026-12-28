@@ -355,9 +355,13 @@ export default function CustomerDetail() {
                   <label>Find Address</label>
                   <AddressAutocomplete
                     value={form.address_street}
-                    onChange={v => set('address_street', v)}
-                    onSelect={({ street, city, region, postcode, country }) => setForm(f => ({
+                    onChange={v => setForm(f => ({ ...f, address_street: v, address_lat: null, address_lng: null }))}
+                    onSelect={({ street, city, region, postcode, country }, where) => setForm(f => ({
                       ...f,
+                      // Google's point for the picked address, kept on the
+                      // customer's site so the Map needn't look it up again.
+                      address_lat:      where?.lat ?? null,
+                      address_lng:      where?.lng ?? null,
                       address_street:   street,
                       address_city:     city     || f.address_city,
                       address_region:   region   || f.address_region,
