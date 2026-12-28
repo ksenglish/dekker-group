@@ -646,6 +646,53 @@ router.put('/paling-fence', authenticate, requireRole('admin', 'office'), async 
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// ── How we build a deck (Kyle, 29/12/2026) ─────────────────────────────────
+//
+// Joist and bearer sizes with how far each spans, pile spacing and depth,
+// the decking types, and which Price List item each part is. Edited in
+// Presenter Setup › Deck calculator; the calculator reads it.
+router.get('/deck', authenticate, async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT value FROM settings WHERE key = 'deck_spec'`);
+    res.json(rows[0]?.value || {});
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/deck', authenticate, requireRole('admin', 'office'), async (req, res) => {
+  const spec = req.body;
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    return res.status(400).json({ error: 'Send the whole specification' });
+  }
+  // What would make a take-off nonsense: a joist spanning nothing is an
+  // infinite number of bearers, piles no distance apart an infinite number
+  // of piles.
+  const above = v => Number.isFinite(Number(v)) && Number(v) > 0;
+  const r = spec.rules || {};
+  if (!above(r.joistSpacingMm)) return res.status(400).json({ error: 'Joist spacing has to be above zero' });
+  if (!above(r.maxPileSpacingMm)) return res.status(400).json({ error: 'Pile spacing has to be above zero' });
+  for (const [list, name] of [[spec.joists, 'joist'], [spec.bearers, 'bearer']]) {
+    if (!Array.isArray(list) || !list.length) return res.status(400).json({ error: `Keep at least one ${name} size` });
+    if (list.some(m => !String(m?.size || '').trim() || !above(m?.maxSpanMm) || !above(m?.depthMm))) {
+      return res.status(400).json({ error: `Every ${name} needs a size, a depth and how far it can span` });
+    }
+  }
+  if (!Array.isArray(spec.boards) || !spec.boards.length) return res.status(400).json({ error: 'Keep at least one kind of decking' });
+  if (spec.boards.some(b => !above(b?.widthMm) || !above(b?.lengthMm))) {
+    return res.status(400).json({ error: 'Every decking needs a board width and a length' });
+  }
+  if (!Array.isArray(spec.pile?.lengths) || !spec.pile.lengths.some(l => above(l?.mm))) {
+    return res.status(400).json({ error: 'Keep at least one pile length' });
+  }
+  try {
+    await pool.query(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('deck_spec', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+      [JSON.stringify(spec)]
+    );
+    res.json(spec);
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
 // ── Google Maps (Kyle, 28/12/2026) ──────────────────────────────────────────
 //
 // In place of OpenStreetMap for address search, the map and the online fence

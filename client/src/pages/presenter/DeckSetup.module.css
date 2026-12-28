@@ -1,0 +1,16 @@
+.table { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 8px; }
+.headRow, .headRowBoard { display: grid; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--color-text-muted); }
+.headRow { grid-template-columns: 90px 70px 70px 100px 110px 1fr 30px; }
+.headRow:has(> div:nth-child(3):last-child) { grid-template-columns: 110px 1fr 30px; }
+.row { display: grid; grid-template-columns: 90px 70px 70px 100px 110px 1fr 30px; gap: 6px; align-items: center; }
+.rowPile { display: grid; grid-template-columns: 110px 1fr 30px; gap: 6px; align-items: center; }
+.headRowBoard, .rowBoard { grid-template-columns: 1fr 62px 52px 56px 66px 62px 72px 66px 30px; }
+.rowBoard { display: grid; gap: 6px; align-items: center; }
+.boardBlock { padding: 8px 0; border-bottom: 1px solid var(--color-border); }
+.boardProducts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 6px; }
+.row input, .rowPile input, .rowBoard input, .boardProducts input, .num {
+  width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--color-border); border-radius: 6px;
+  font: inherit; font-size: 13px; box-sizing: border-box;
+}
+.x { border: none; background: none; color: var(--color-text-muted); cursor: pointer; font-size: 14px; }
+label .num { width: 78px; }
