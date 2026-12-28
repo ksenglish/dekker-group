@@ -214,6 +214,49 @@ export default function DeckSetup() {
             ))}
           </div>
 
+          <h4 className={styles.sub}>Demolishing an old deck</h4>
+          <div className={styles.rules}>
+            {[['perM2', 'Demolish and remove, charged', '$ per m²'], ['costPerM2', 'Costs us', '$ per m²']].map(([k, a, b]) => (
+              <label key={k}>{a}
+                <span className={styles.numField}>{num(spec.demolition[k], v => set({ demolition: { ...spec.demolition, [k]: v } }), `Demolition ${a}`, 0.01)}<em>{b}</em></span>
+              </label>
+            ))}
+          </div>
+
+          <h4 className={styles.sub}>Skip bins for the old deck</h4>
+          <div className={styles.rules}>
+            <label>Waste
+              <span className={styles.numField}>{num(spec.disposal.wastePerM2, v => set({ disposal: { ...spec.disposal, wastePerM2: v } }), 'Waste per m²', 0.05)}<em>m³ per m² of old deck</em></span>
+              <em>The smallest bin that holds it is offered</em>
+            </label>
+          </div>
+          <div className={own.table}>
+            <div className={own.headRowBin}><div>Size (m³)</div><div>Charged $</div><div>Costs us $</div><div>Or a Price List product</div><div /></div>
+            {spec.disposal.bins.map((b, i) => {
+              const bin = patch => set({ disposal: { ...spec.disposal, bins: spec.disposal.bins.map((x, n) => (n === i ? { ...x, ...patch } : x)) } });
+              return (
+                <div key={b.id} className={own.rowBin}>
+                  {num(b.m3, v => bin({ m3: v }), 'Bin size')}
+                  {num(b.price, v => bin({ price: v }), 'Bin price', 0.01)}
+                  {num(b.cost, v => bin({ cost: v }), 'Bin cost', 0.01)}
+                  {pick(b.productId, id => bin({ productId: id }))}
+                  <button type="button" className={own.x} aria-label="Remove" onClick={() => set({ disposal: { ...spec.disposal, bins: spec.disposal.bins.filter((_, n) => n !== i) } })}>✕</button>
+                </div>
+              );
+            })}
+          </div>
+          <button type="button" className={styles.reset}
+            onClick={() => set({ disposal: { ...spec.disposal, bins: [...spec.disposal.bins, { id: `bin-${Date.now().toString(36)}`, m3: 0, price: 0, cost: 0, productId: null }] } })}>+ A bin size</button>
+
+          <h4 className={styles.sub}>Staining or oiling (timber decking)</h4>
+          <div className={styles.rules}>
+            {[['perM2', 'Stain or oil, charged', '$ per m² of decking'], ['costPerM2', 'Costs us', '$ per m²']].map(([k, a, b]) => (
+              <label key={k}>{a}
+                <span className={styles.numField}>{num(spec.painting[k], v => set({ painting: { ...spec.painting, [k]: v } }), `Staining ${a}`, 0.01)}<em>{b}</em></span>
+              </label>
+            ))}
+          </div>
+
           {error && <p className={styles.error}>{error}</p>}
           {msg && <p className={styles.ok}>{msg}</p>}
           <div className={styles.actions}>

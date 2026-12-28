@@ -160,6 +160,15 @@ function scheduleRows(take) {
  * The sheet as SVG.
  * opts: { logo, company, date, title }
  */
+/**
+ * One plan on its own (Kyle, 29/12/2026): decking and joists, or bearers and
+ * piles, for the drawing kept beside the questions.
+ */
+export function deckPlanSvg(take, view = 'deck', w = 720, h = 540) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="Inter, Arial, sans-serif">`
+    + `<rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff"/>${planView(take, view, 0, 0, w - 10, h - 10)}</svg>`;
+}
+
 export function deckDrawingSvg(take, opts = {}) {
   const parts = [];
   const date = opts.date || new Date().toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' });

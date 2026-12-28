@@ -97,6 +97,20 @@ export const DEFAULT_DECK_SPEC = {
   // Charged and cost, dollars. Nothing until Kyle sets them, so a deck
   // without labour says so rather than looking cheap.
   labour: { perM2: 0, costPerM2: 0, perPile: 0, costPerPile: 0 },
+  // Taking an old deck out, a skip bin for it, and staining or oiling a
+  // timber deck (Kyle, 29/12/2026): each its own line on the quote, like the
+  // fence's. Dollars; nothing until Kyle sets them.
+  demolition: { perM2: 0, costPerM2: 0 },
+  // About 0.2m³ of broken-up deck, frame and all, per square metre.
+  disposal: {
+    wastePerM2: 0.2,
+    bins: [
+      { id: 'bin3', m3: 3, price: 0, cost: 0, productId: null },
+      { id: 'bin6', m3: 6, price: 0, cost: 0, productId: null },
+      { id: 'bin9', m3: 9, price: 0, cost: 0, productId: null },
+    ],
+  },
+  painting: { perM2: 0, costPerM2: 0 },
 };
 
 const pos = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
@@ -154,6 +168,94 @@ export function readDeckSpec(stored) {
       .map(k => [k, { ...D.components[k], productId: s.components?.[k]?.productId || null }])),
     boards: list(s.boards, D.boards).map(b => readBoard(b, D.boards.find(d => d.key === b?.key))),
     labour: Object.fromEntries(Object.entries(D.labour).map(([k, v]) => [k, nonNeg(s.labour?.[k], v)])),
+    demolition: Object.fromEntries(Object.entries(D.demolition).map(([k, v]) => [k, nonNeg(s.demolition?.[k], v)])),
+    disposal: {
+      wastePerM2: nonNeg(s.disposal?.wastePerM2, D.disposal.wastePerM2),
+      bins: (Array.isArray(s.disposal?.bins) ? s.disposal.bins : D.disposal.bins)
+        .map((b, i) => ({ id: String(b?.id || `bin${i}`), m3: pos(b?.m3, 0), price: nonNeg(b?.price, 0),
+          cost: nonNeg(b?.cost, 0), productId: b?.productId || null }))
+        .filter(b => b.m3 > 0).sort((a, b) => a.m3 - b.m3),
+    },
+    painting: Object.fromEntries(Object.entries(D.painting).map(([k, v]) => [k, nonNeg(s.painting?.[k], v)])),
+  };
+}
+
+// ── The extras: demolition, a skip bin, staining (Kyle, 29/12/2026) ────────
+//
+// Each is its own line on the quote, with its own wording, the same as the
+// fence calculator's. An extra with no rate set says so (unpriced) and is
+// left off the quote rather than going on at nothing.
+
+const r2 = v => Math.round(v * 100) / 100;
+
+export function demolishDeckLine({ m2, spec }) {
+  if (!(m2 > 0)) return null;
+  const d = readDeckSpec(spec).demolition;
+  return {
+    m2,
+    labour: [{ label: 'Demolish and remove the existing deck', quantity: r2(m2),
+      charge: Math.round(d.perM2 * 100), cost: Math.round(d.costPerM2 * 100) }],
+    lines: [],
+    exGst: Math.round(d.perM2 * 100 * m2),
+    wording: {
+      main: `Demolish and remove the existing deck, about ${r2(m2)}m², frame and piles included.`,
+      inclusions: ['Old piles pulled or cut below ground level'],
+      exclusions: [],
+    },
+    unpriced: !(d.perM2 > 0),
+  };
+}
+
+/** The smallest bin that holds the waste; the biggest, as many as it takes, if none does. */
+export function deckBins({ m2, spec }) {
+  if (!(m2 > 0)) return null;
+  const { wastePerM2, bins } = readDeckSpec(spec).disposal;
+  if (!bins.length) return null;
+  const volume = r2(m2 * wastePerM2);
+  const fits = bins.find(b => b.m3 >= volume);
+  if (fits) return { bin: fits, count: 1, volume };
+  const biggest = bins[bins.length - 1];
+  return { bin: biggest, count: Math.ceil(volume / biggest.m3), volume };
+}
+
+export function deckDisposalLine({ m2, spec, products = [] }) {
+  const pick = deckBins({ m2, spec });
+  if (!pick) return null;
+  const { bin, count, volume } = pick;
+  const product = bin.productId ? products.find(p => p.id === bin.productId) : null;
+  const name = `${bin.m3}m³ skip bin`;
+  const lines = product ? [{ key: 'bin', label: product.name, qty: count, product,
+    unitPrice: product.unit_price || 0, total: (product.unit_price || 0) * count }] : [];
+  const labour = product ? [] : [{ label: name, quantity: count,
+    charge: Math.round(bin.price * 100), cost: Math.round(bin.cost * 100) }];
+  const exGst = product ? (product.unit_price || 0) * count : Math.round(bin.price * 100) * count;
+  return {
+    lines, labour, exGst, name, count, volume, bin,
+    wording: {
+      main: `Supply ${count === 1 ? 'a' : count} ${name}${count === 1 ? '' : 's'} and dispose of the old deck (about ${volume}m³ of waste).`,
+      inclusions: ['Skip bin delivery and collection', 'Disposal fees for the old deck'],
+      exclusions: [],
+    },
+    unpriced: exGst <= 0,
+  };
+}
+
+/** Staining or oiling a timber deck's surface. */
+export function deckPaintLine({ m2, spec }) {
+  if (!(m2 > 0)) return null;
+  const p = readDeckSpec(spec).painting;
+  return {
+    m2: r2(m2),
+    labour: [{ label: 'Stain or oil the decking', quantity: r2(m2),
+      charge: Math.round(p.perM2 * 100), cost: Math.round(p.costPerM2 * 100) }],
+    lines: [],
+    exGst: Math.round(p.perM2 * 100 * m2),
+    wording: {
+      main: `Stain or oil the new decking (${r2(m2)}m²).`,
+      inclusions: ['Two coats of stain or decking oil'],
+      exclusions: ['Colour is the customer\'s choice, confirmed before we start', 'Recoating in later years'],
+    },
+    unpriced: !(p.perM2 > 0),
   };
 }
 
