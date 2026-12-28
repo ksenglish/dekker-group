@@ -12,6 +12,7 @@ import { compressImage } from '../../lib/image';
 import RichTextEditor from '../../components/RichTextEditor';
 import { htmlToText } from '../../lib/richText';
 import PalingFenceSetup from './PalingFenceSetup';
+import DeckSetup from './DeckSetup';
 import HeatpumpInstallSetup from './HeatpumpInstallSetup';
 import styles from './PresenterAdmin.module.css';
 
@@ -21,6 +22,7 @@ const CALC_TYPES = [
   { value: 'linear',         label: 'Linear (m × price/m)' },
   { value: 'heatpump',       label: 'Heat Pump Sizing' },
   { value: 'composite_deck', label: 'Composite Deck (Ekodeck Designer Series)' },
+  { value: 'deck_build',     label: 'Deck calculator (any decking, with joists, bearers and piles)' },
   { value: 'smartvent_lite', label: 'SmartVent Lite+ (lookup table)' },
   { value: 'smartvent_positive_pressure', label: 'SmartVent Positive Pressure (all 3 systems)' },
   { value: 'smartvent_balanced_pressure', label: 'SmartVent Balanced Pressure (Synergy 3 / Balance)' },
@@ -706,6 +708,7 @@ export default function PresenterAdmin() {
           a page and a half of scrolling away and might as well not have been
           there. Closed until it is wanted: it is set up once and then left. */}
       <PalingFenceSetup />
+      <DeckSetup />
       <HeatpumpInstallSetup />
 
       <div className={styles.layout3}>

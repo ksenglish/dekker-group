@@ -60,7 +60,7 @@ const money = n => n.toLocaleString('en-NZ', { minimumFractionDigits: 2, maximum
 //
 // Everything here comes out of the take-off, so the picture and the order
 // cannot disagree: if a board is drawn, it was counted.
-function deckOnPlan({ plan, layers }) {
+export function deckOnPlan({ plan, layers }) {
   return ({ unit }) => {
     if (!plan) return null;
     const {

@@ -23,10 +23,14 @@ import spec from '../../../../shared/ekodeckDesignerSeries.json';
 export const DECK = spec;
 export const COLOURS = spec.colours;
 
-const { widthMm: BOARD_W, gapMm: GAP, pitchMm: PITCH, lengthMm: STOCK } = spec.board;
+// Ekodeck's figures, unless a call to planDeckShape asks for another board
+// (Kyle, 29/12/2026: every decking type, not only composite). They're `let`
+// so a timber board's width, gap and length can stand in for the length of
+// one synchronous call, then go back; see planDeckShape.
+let { widthMm: BOARD_W, gapMm: GAP, pitchMm: PITCH, lengthMm: STOCK } = spec.board;
 const KIT_LM = spec.fixing.coversLinearMetres;
 const UPLIFT = 1 + spec.allowance.orderUpliftPct / 100;
-const JOIST_SPACING = spec.install.joistSpacingMm;
+let JOIST_SPACING = spec.install.joistSpacingMm;
 // What a joist is drawn as. Nothing is counted off it — the subframe is the
 // builder's, not Ekodeck's — but it has to be the real width or the picture
 // lies about how much of the board is sitting on timber.
@@ -34,7 +38,7 @@ const JOIST_W = 45;
 
 // A joint between two boards in the same run takes a board's width, because
 // the run lands on a breaker board rather than two cut ends butting together.
-const JOINT_MM = BOARD_W + GAP / 2;
+let JOINT_MM = BOARD_W + GAP / 2;
 
 const mm = m => Math.round(m * 1000);
 
@@ -278,7 +282,26 @@ function stockFor(pieceMm, count) {
  * @param pictureFrame  a board round the perimeter, which the field butts into
  * @param boardsAcross  true runs the boards along the x axis of the drawing
  */
-export function planDeckShape({ points, closed = true, pictureFrame = false, boardsAcross = true }) {
+export function planDeckShape({ board = null, joistSpacingMm = null, ...opts }) {
+  if (!board && !joistSpacingMm) return planEkodeck(opts);
+  const was = [BOARD_W, GAP, PITCH, STOCK, JOINT_MM, JOIST_SPACING];
+  try {
+    if (board) {
+      BOARD_W = Number(board.widthMm) || BOARD_W;
+      GAP = Number(board.gapMm) >= 0 ? Number(board.gapMm) : GAP;
+      PITCH = BOARD_W + GAP;
+      STOCK = Number(board.lengthMm) || STOCK;
+      JOINT_MM = BOARD_W + GAP / 2;
+    }
+    if (Number(joistSpacingMm) > 0) JOIST_SPACING = Number(joistSpacingMm);
+    const made = planEkodeck(opts);
+    return made && { ...made, boardWidthMm: BOARD_W, stockLengthMm: STOCK, joistSpacingMm: JOIST_SPACING };
+  } finally {
+    [BOARD_W, GAP, PITCH, STOCK, JOINT_MM, JOIST_SPACING] = was;
+  }
+}
+
+function planEkodeck({ points, closed = true, pictureFrame = false, boardsAcross = true }) {
   if (!closed || !points || points.length < 3) return null;
   const outline = points.map(p => ({ x: p.x * 1000, y: p.y * 1000 }));
   if (!(areaOfPoly(outline) > 0)) return null;
