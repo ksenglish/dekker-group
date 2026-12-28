@@ -152,6 +152,7 @@ app.use('/api/claudia', require('./routes/claudia'));
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/spend', require('./routes/spend'));
 app.use('/api/recycle-bin', require('./routes/recycleBin'));
+app.use('/api/automations', require('./routes/automations'));
 
 // Reports memory as well as the database. A health check that only says
 // "the database answered" cannot tell you the instance is about to be killed
@@ -205,6 +206,7 @@ async function start() {
     require('./services/longRunningTimers').startTimerNudge();
     require('./services/backupWatch').startBackupWatch();
     require('./services/claudia/worker').startClaudia();
+    require('./services/automationWorker').startAutomations();
   });
   // A deploy or a restart should finish what it is serving first — being cut
   // off mid-response is what the team sees as the app "crashing".

@@ -233,7 +233,9 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
   // the outline is the whole of it.
   function overlayMarkup() {
     try {
-      return document.querySelector('[data-plan-overlay]')?.innerHTML || '';
+      // The posts, heat pump units and trees go into the file with it.
+      return (document.querySelector('[data-plan-overlay]')?.innerHTML || '')
+        + (document.querySelector('[data-plan-marks]')?.outerHTML || '');
     } catch { return ''; }
   }
 
@@ -384,6 +386,59 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
 
   const Calculator = chosen.Component;
 
+  // ── Symbols and the backdrop (Kyle, 28/12/2026) ───────────────────────────
+  //
+  // Both live on the drawing, so they are saved with it and Undo walks them
+  // back like a wall. A satellite backdrop is kept as where and how close,
+  // not as the picture: the picture is fetched with the business's Google key
+  // each time, so no key is ever written into a drawing.
+  const marks = plan.marks || [];
+  const marksChanged = useCallback(next => setPlan(now => ({ ...now, marks: next })), [setPlan]);
+  const [showBackdrop, setShowBackdrop] = useState(false);
+  const [moveBackdrop, setMoveBackdrop] = useState(false);
+  const [mapsKey, setMapsKey] = useState(null);
+  useEffect(() => {
+    api.get('/settings/maps').then(r => setMapsKey(r.data?.apiKey || null)).catch(() => {});
+  }, []);
+  const backdrop = useMemo(() => backdropFor(plan.backdrop, mapsKey), [plan.backdrop, mapsKey]);
+  const setBackdrop = useCallback(change => setPlan(now => (change === null
+    ? { ...now, backdrop: null }
+    : { ...now, backdrop: { ...(now.backdrop || {}), ...change } })), [setPlan]);
+  // Dragging the backdrop about writes over the same step until it is let go,
+  // so lining it up is one press of Undo, not a hundred.
+  const backdropMoved = useCallback((at, done) => {
+    if (done) setBackdrop(at);
+    else setPlanQuiet(now => ({ ...now, backdrop: { ...(now.backdrop || {}), ...at } }));
+  }, [setBackdrop, setPlanQuiet]);
+  // Where the drawing is looking now, roughly: the middle of what's drawn.
+  function middle() {
+    const pts = shapes.flatMap(sh => sh.points);
+    if (!pts.length) return { x: 0, y: 0 };
+    const xs = pts.map(p => p.x); const ys = pts.map(p => p.y);
+    return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+  }
+  const lat = Number(job?.site_lat); const lng = Number(job?.site_lng);
+  const canSatellite = !!mapsKey && Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0);
+  function showSatellite(zoom = 20) {
+    const size = satelliteMetres(lat, zoom);
+    const c = middle();
+    setBackdrop({ kind: 'satellite', lat, lng, zoom, x0: c.x - size / 2, y0: c.y - size / 2, widthM: size, heightM: size, opacity: plan.backdrop?.opacity ?? 0.7, href: undefined });
+  }
+  async function takePhoto(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const { href, aspect } = await shrinkPhoto(file);
+      const widthM = 20;
+      const c = middle();
+      setBackdrop({ kind: 'photo', href, x0: c.x - widthM / 2, y0: c.y - (widthM * aspect) / 2, widthM, heightM: widthM * aspect, aspect, opacity: plan.backdrop?.opacity ?? 0.6, lat: undefined, lng: undefined, zoom: undefined });
+      setMoveBackdrop(true);
+    } catch {
+      setErr('Could not read that photo.');
+    }
+  }
+
   // The planner, wired to the shapes. The same element either way, so the
   // calculators and the bare drawing cannot drift apart.
   const planner = (
@@ -398,6 +453,12 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
       onUndo={undo}
       canUndo={canUndo}
       objectKinds={['gate', 'door', 'window', 'opening']}
+      marks={marks}
+      onMarks={marksChanged}
+      markKinds={['post', 'heat_pump', 'indoor_unit', 'tree']}
+      backdrop={backdrop}
+      moveBackdrop={moveBackdrop && !!backdrop}
+      onBackdropMove={backdropMoved}
       showArea
       fill
       hint="Press and drag out the first wall. Carry on round, finish on the corner you started at to close it, and type over any measurement to make it exact. Press New for a separate outline."
@@ -451,6 +512,9 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
           <HeadBtn label="Import" disabled={busy !== ''} busy={busy.startsWith('import')}
             onClick={startImport}
             path="M12 3 v10 M12 13 L8.5 9.5 M12 13 L15.5 9.5 M4.5 15 v4 h15 v-4" />
+          <HeadBtn label="Backdrop" on={showBackdrop || !!plan.backdrop}
+            onClick={() => setShowBackdrop(v => !v)}
+            path="M3.5 5 L20.5 5 L20.5 19 L3.5 19 Z M3.5 15 L9 10 L13 14 L16 11.5 L20.5 15.5 M16 8.5 a1.3 1.3 0 1 0 0.01 0" />
           <HeadBtn label="Calculator" on={showCalcs || calculator !== 'none'}
             onClick={() => setShowCalcs(v => !v)}
             path="M6 3.5 h12 v17 h-12 z M8.5 7 h7 M8.5 11 h2 M13.5 11 h2 M8.5 15 h2 M13.5 15 h2" />
@@ -500,6 +564,55 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
           explanation sitting permanently between the title and the plan.
           Changing it changes what is drawn over the walls and what the
           figures beside them say; it never changes the walls themselves. */}
+      <input id="backdrop-file" type="file" accept="image/*"
+        style={{ display: 'none' }} onChange={takePhoto} />
+
+      {showBackdrop && (
+        <div className={styles.backdropBar} role="group" aria-label="Backdrop">
+          <span className={styles.backdropTitle}>Trace over</span>
+          <button type="button" disabled={!canSatellite} onClick={() => showSatellite(plan.backdrop?.zoom || 20)}
+            title={canSatellite ? 'The satellite view of the job\'s address, to scale'
+              : (!mapsKey ? 'Needs the Google Maps key in Settings › Integrations' : 'The job needs an address that is on the map')}>
+            Satellite
+          </button>
+          <button type="button" onClick={() => document.getElementById('backdrop-file')?.click()}>Photo…</button>
+          {plan.backdrop?.kind === 'satellite' && (
+            <label>Area
+              <select value={plan.backdrop.zoom} onChange={e => showSatellite(Number(e.target.value))}>
+                <option value={21}>About {Math.round(satelliteMetres(lat, 21))}m</option>
+                <option value={20}>About {Math.round(satelliteMetres(lat, 20))}m</option>
+                <option value={19}>About {Math.round(satelliteMetres(lat, 19))}m</option>
+              </select>
+            </label>
+          )}
+          {plan.backdrop?.kind === 'photo' && (
+            <label>Photo width
+              <input type="number" min="1" max="500" step="0.5" value={Number(plan.backdrop.widthM?.toFixed(1))}
+                onChange={e => {
+                  const widthM = Math.max(1, Math.min(500, Number(e.target.value) || 1));
+                  setBackdrop({ widthM, heightM: widthM * (plan.backdrop.aspect || 0.75) });
+                }} />m
+            </label>
+          )}
+          {plan.backdrop && (
+            <>
+              <label>Fade
+                <input type="range" min="0.15" max="1" step="0.05" value={plan.backdrop.opacity ?? 0.6}
+                  onChange={e => setBackdrop({ opacity: Number(e.target.value) })} aria-label="How strongly the backdrop shows" />
+              </label>
+              <button type="button" aria-pressed={moveBackdrop} className={moveBackdrop ? styles.backdropOn : ''}
+                onClick={() => setMoveBackdrop(v => !v)}>{moveBackdrop ? 'Done lining up' : 'Line it up'}</button>
+              <button type="button" onClick={() => { setBackdrop(null); setMoveBackdrop(false); }}>Remove</button>
+            </>
+          )}
+          <span className={styles.backdropNote}>
+            {moveBackdrop ? 'Drag the picture under the drawing until it lines up.'
+              : plan.backdrop?.kind === 'photo' ? 'Set the photo\'s real width, then line it up. Measurements stay as drawn.'
+                : 'A picture under the drawing to trace over. It isn\'t part of the saved drawing.'}
+          </span>
+        </div>
+      )}
+
       {showCalcs && (
         <div className={styles.calcBar} role="radiogroup" aria-label="Calculator">
           {CALCULATORS.map(c => (
@@ -550,4 +663,47 @@ function HeadBtn({ label, path, onClick, disabled, primary, on, busy }) {
       <span>{busy ? '…' : label}</span>
     </button>
   );
+}
+
+// ── The backdrop ────────────────────────────────────────────────────────────
+
+// How many metres across a 640-pixel Google satellite picture covers at a zoom,
+// at this latitude (Web Mercator: 156,543m a pixel at zoom 0 on the equator).
+export function satelliteMetres(lat, zoom) {
+  const at = Number.isFinite(lat) ? lat : -36.85;
+  return (640 * 156543.03392 * Math.cos((at * Math.PI) / 180)) / 2 ** zoom;
+}
+
+// The backdrop as the planner draws it. The satellite picture's address is
+// built here, with the key, and never stored.
+export function backdropFor(b, key) {
+  if (!b) return null;
+  if (b.kind === 'satellite') {
+    if (!key) return null;
+    const href = 'https://maps.googleapis.com/maps/api/staticmap?'
+      + `center=${b.lat},${b.lng}&zoom=${b.zoom}&size=640x640&scale=2&maptype=satellite&key=${encodeURIComponent(key)}`;
+    return { href, x0: b.x0, y0: b.y0, widthM: b.widthM, heightM: b.heightM, opacity: b.opacity };
+  }
+  if (b.kind === 'photo' && b.href) return { href: b.href, x0: b.x0, y0: b.y0, widthM: b.widthM, heightM: b.heightM, opacity: b.opacity };
+  return null;
+}
+
+// A photo brought down to 1600 pixels across and saved as a JPEG, so it
+// travels with the drawing without making it megabytes.
+function shrinkPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1600 / img.width);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve({ href: c.toDataURL('image/jpeg', 0.72), aspect: img.height / img.width });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('not an image')); };
+    img.src = url;
+  });
 }

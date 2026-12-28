@@ -218,6 +218,10 @@ async function onJobStatusChanged({ jobId, status, actor }) {
       // is told, so it's there when they look.
       await require('../services/quoteAcceptance').onJobComplete(jobId).catch(err =>
         console.error('[job complete] drafting the final invoice failed:', err.message));
+      // Aftercare: the review request once it's paid, the gallery, and a
+      // heat pump install's 12-month service reminder (services/aftercare.js).
+      await require('../services/aftercare').onJobComplete(jobId).catch(err =>
+        console.error('[job complete] aftercare failed:', err.message));
       return await notifyJobComplete({ jobId, actor });
     }
     await pool.query(

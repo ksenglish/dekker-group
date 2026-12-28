@@ -11,6 +11,8 @@ import PublicBooking from './pages/quotes/PublicBooking';
 import PublicServiceReport from './pages/jobs/PublicServiceReport';
 import PublicWorkProgramme from './pages/jobs/PublicWorkProgramme';
 import PublicFenceBuilder from './pages/public/PublicFenceBuilder';
+import PublicServicePick from './pages/public/PublicServicePick';
+import PublicReferral from './pages/public/PublicReferral';
 import Dashboard from './pages/Dashboard';
 
 // Shown while the server is away — a deploy, a restart — rather than the login
@@ -67,6 +69,8 @@ export default function App() {
           {/* The Fence calculator for customers on the website (Kyle,
               28/12/2026): no login, switched on in Settings › Integrations */}
           <Route path="/build-your-fence" element={<PublicFenceBuilder />} />
+          <Route path="/service/:token" element={<PublicServicePick />} />
+          <Route path="/refer/:code" element={<PublicReferral />} />
           {/* The same page for signed-in staff to try before customers see it,
               whether or not it is switched on for the public */}
           <Route path="/build-your-fence/trial" element={<PrivateRoute><PublicFenceBuilder trial /></PrivateRoute>} />

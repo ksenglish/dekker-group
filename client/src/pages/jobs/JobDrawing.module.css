@@ -186,3 +186,20 @@
   .calcBar { padding: 8px 12px; }
   .planOnly { padding: 6px 8px 8px; }
 }
+
+/* Trace over a satellite view or a photo (Kyle, 28/12/2026). */
+.backdropBar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px;
+  border-bottom: 1px solid #e2e8f0; background: #f8fafc; font-size: 13px;
+}
+.backdropBar button {
+  padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 13px;
+}
+.backdropBar button:disabled { opacity: 0.5; cursor: not-allowed; }
+.backdropBar label { display: flex; align-items: center; gap: 6px; color: #475569; }
+.backdropBar input[type='number'] { width: 70px; }
+.backdropBar select { width: auto; }
+.backdropTitle { font-weight: 700; color: #0f172a; }
+.backdropOn { background: #2563eb !important; color: #fff !important; border-color: #2563eb !important; }
+.backdropNote { color: #64748b; flex-basis: 100%; }
+@media (min-width: 900px) { .backdropNote { flex-basis: auto; } }

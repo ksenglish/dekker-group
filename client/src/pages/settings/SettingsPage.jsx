@@ -15,6 +15,7 @@ import SuppliersTab from './SuppliersTab';
 import SubcontractorsTab from './SubcontractorsTab';
 import styles from './Settings.module.css';
 import JobRemindersCard from './JobRemindersCard';
+import AutomationsCard from './AutomationsCard';
 import QuoteAcceptanceCard from './QuoteAcceptanceCard';
 import CardPaymentsCard from './CardPaymentsCard';
 import { overlayClose } from '../../lib/overlayClose';
@@ -183,6 +184,7 @@ export default function SettingsPage() {
                 </div>
               </div>
               {isAdmin(user?.role) && <JobRemindersCard />}
+              {isAdmin(user?.role) && <AutomationsCard />}
             </div>
           )}
 

@@ -33,6 +33,79 @@ export const PLAN_OBJECTS = {
   opening: { label: 'Opening', widthM: 1, colour: '#64748b', swing: false },
 };
 
+// Symbols that stand anywhere on the ground rather than on a line: a post, a
+// heat pump's outdoor or indoor unit, a tree (Kyle, 28/12/2026). Sizes are
+// the real thing's, in metres, so they come out to scale. Each is
+// { id, kind, x, y, rot } on the drawing's `marks`.
+export const PLAN_MARKS = {
+  post: { label: 'Post', w: 0.15, h: 0.15, colour: '#78350f' },
+  heat_pump: { label: 'Heat pump', w: 0.9, h: 0.35, colour: '#0369a1' },
+  indoor_unit: { label: 'Indoor unit', w: 0.9, h: 0.25, colour: '#0e7490' },
+  tree: { label: 'Tree', w: 3, h: 3, colour: '#15803d' },
+};
+
+// The four corners of a mark, turned to its angle, for hit-testing.
+function markHit(m, g, slack) {
+  const spec = PLAN_MARKS[m.kind];
+  if (!spec) return false;
+  const a = -((m.rot || 0) * Math.PI) / 180;
+  const dx = g.x - m.x;
+  const dy = g.y - m.y;
+  const lx = dx * Math.cos(a) - dy * Math.sin(a);
+  const ly = dx * Math.sin(a) + dy * Math.cos(a);
+  return Math.abs(lx) <= spec.w / 2 + slack && Math.abs(ly) <= spec.h / 2 + slack;
+}
+
+// A mark drawn in metres, centred on its spot and turned to its angle.
+export function MarkShape({ m, unit, selected = false }) {
+  const spec = PLAN_MARKS[m.kind];
+  if (!spec) return null;
+  const { w, h, colour } = spec;
+  const line = Math.max(unit * 0.25, 0.02);
+  let body;
+  if (m.kind === 'tree') {
+    body = (
+      <>
+        <circle r={w / 2} fill={colour} fillOpacity="0.22" stroke={colour} strokeWidth={line} />
+        <circle r={w / 2 * 0.62} fill="none" stroke={colour} strokeWidth={line * 0.6} strokeDasharray={`${line * 3} ${line * 2}`} />
+        <circle r={Math.max(0.12, w * 0.05)} fill={colour} />
+      </>
+    );
+  } else if (m.kind === 'heat_pump') {
+    body = (
+      <>
+        <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="#e0f2fe" stroke={colour} strokeWidth={line} />
+        <circle cx={-w / 2 + h / 2 + 0.04} cy={0} r={h * 0.38} fill="none" stroke={colour} strokeWidth={line * 0.8} />
+        <line x1={w * 0.12} y1={-h * 0.3} x2={w * 0.12} y2={h * 0.3} stroke={colour} strokeWidth={line * 0.6} />
+        <line x1={w * 0.24} y1={-h * 0.3} x2={w * 0.24} y2={h * 0.3} stroke={colour} strokeWidth={line * 0.6} />
+      </>
+    );
+  } else if (m.kind === 'indoor_unit') {
+    body = (
+      <>
+        <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h * 0.3} fill="#ecfeff" stroke={colour} strokeWidth={line} />
+        <line x1={-w * 0.38} y1={h * 0.15} x2={w * 0.38} y2={h * 0.15} stroke={colour} strokeWidth={line * 0.6} />
+      </>
+    );
+  } else {
+    body = <rect x={-w / 2} y={-h / 2} width={w} height={h} fill={colour} stroke={colour} strokeWidth={line * 0.5} />;
+  }
+  // A post is a fleck at any sensible zoom, so it gets a ring that stays a
+  // few pixels across to find it by.
+  const ring = Math.max(w, h) / 2 + unit * 1.2;
+  return (
+    <g transform={`translate(${m.x} ${m.y}) rotate(${m.rot || 0})`} data-mark={m.kind}>
+      {m.kind === 'post' && <circle r={Math.max(unit * 0.9, w)} fill="none" stroke={colour} strokeWidth={line * 0.7} />}
+      {body}
+      {selected && (
+        <rect x={-ring} y={-ring * (h / w > 0.6 ? 1 : Math.max(h / w, 0.5))} width={ring * 2}
+          height={ring * 2 * (h / w > 0.6 ? 1 : Math.max(h / w, 0.5))}
+          fill="none" stroke="#2563eb" strokeWidth={unit * 0.3} strokeDasharray={`${unit} ${unit * 0.6}`} />
+      )}
+    </g>
+  );
+}
+
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 // The rail's icons, drawn rather than typed.
@@ -53,6 +126,11 @@ const ICON = {
   grid: 'M3.5 9 L20.5 9 M3.5 15 L20.5 15 M9 3.5 L9 20.5 M15 3.5 L15 20.5',
   undo: 'M9 7.5 L15 7.5 A5 5 0 1 1 15 17.5 L8.5 17.5 M9 7.5 L12.2 4.4 M9 7.5 L12.2 10.6',
   opening: 'M5.5 20 L5.5 5 L13 5 L13 20 M13 5 A10 10 0 0 1 5.5 15',
+  post: 'M10 4 L14 4 L14 20 L10 20 Z M7 20 L17 20',
+  heat_pump: 'M3.5 7 L20.5 7 L20.5 17 L3.5 17 Z M9.5 12 m-3.2 0 a3.2 3.2 0 1 0 6.4 0 a3.2 3.2 0 1 0 -6.4 0 M15.5 9.5 L15.5 14.5 M18 9.5 L18 14.5',
+  indoor_unit: 'M3.5 8 Q3.5 6 5.5 6 L18.5 6 Q20.5 6 20.5 8 L20.5 13 Q20.5 15 18.5 15 L5.5 15 Q3.5 15 3.5 13 Z M6 12 L18 12 M8 18 L8 20 M12 18 L12 20 M16 18 L16 20',
+  tree: 'M12 3.5 a6.5 6.5 0 1 0 0.01 0 Z M12 15 L12 21 M9 21 L15 21',
+  backdrop: 'M3.5 5 L20.5 5 L20.5 19 L3.5 19 Z M3.5 15 L9 10 L13 14 L16 11.5 L20.5 15.5 M16 8.5 a1.3 1.3 0 1 0 0.01 0',
 };
 
 function Icon({ path, fill = false }) {
@@ -100,6 +178,17 @@ export default function RunPlanner({
   showArea = false,
   hint = 'Tap the corners, or press and drag out each wall.',
   readOnly = false,
+  // Symbols on the ground (PLAN_MARKS) and which of them the rail offers.
+  // Without onMarks there are none, as before.
+  marks = null,
+  onMarks = null,
+  markKinds = [],
+  // A satellite view or photo under the drawing, to trace over:
+  // { href, x0, y0, widthM, heightM, opacity }, in ground metres. With
+  // moveBackdrop on, a press moves it rather than drawing.
+  backdrop = null,
+  moveBackdrop = false,
+  onBackdropMove = null,
 }) {
   const boxRef = useRef(null);
   const [drag, setDrag] = useState(null);
@@ -119,6 +208,11 @@ export default function RunPlanner({
   // Which corners a wall being drawn has lined itself up with, so the guides
   // can be drawn to them.
   const [guides, setGuides] = useState([]);
+  // The symbol picked out, and one being carried in from the rail.
+  const [picked, setPicked] = useState(null);
+  const [carrying, setCarrying] = useState(null);   // { kind, x, y, startX, startY }
+  const hasMarks = Array.isArray(marks) && typeof onMarks === 'function';
+  const markList = hasMarks ? marks : [];
 
   // ── The other shapes on the same ground ───────────────────────────────────
 
@@ -358,6 +452,25 @@ export default function RunPlanner({
 
     if (panning) { setDrag({ kind: 'pan', startedAt, view }); return; }
 
+    // Lining the photo up: a press slides it, and nothing else.
+    if (moveBackdrop && backdrop && onBackdropMove) {
+      setDrag({ kind: 'backdrop', startedAt, from: g, origin: { x0: backdrop.x0, y0: backdrop.y0 } });
+      return;
+    }
+
+    // A symbol is on top of everything, so in Select it is what a press
+    // lands on first. Draw leaves them alone: a post sits on a corner, and
+    // drawing from that corner must still draw.
+    if (tool === 'select' && hasMarks) {
+      const hit = [...markList].reverse().find(m => markHit(m, g, unit * 1.5));
+      if (hit) {
+        setPicked(hit.id);
+        setDrag({ kind: 'mark', id: hit.id, startedAt, from: g, origin: { x: hit.x, y: hit.y }, to: { x: hit.x, y: hit.y } });
+        return;
+      }
+      setPicked(null);
+    }
+
     // Draw draws. It never quietly picks a corner up instead, which is the
     // thing that cannot be undone by trying again.
     if (tool === 'draw') {
@@ -430,6 +543,14 @@ export default function RunPlanner({
       return;
     }
     if (drag.kind === 'vertex') { setDrag({ ...drag, to: onGrid(g) }); return; }
+    if (drag.kind === 'mark') {
+      setDrag({ ...drag, to: onGrid({ x: drag.origin.x + g.x - drag.from.x, y: drag.origin.y + g.y - drag.from.y }) });
+      return;
+    }
+    if (drag.kind === 'backdrop') {
+      onBackdropMove?.({ x0: drag.origin.x0 + g.x - drag.from.x, y0: drag.origin.y0 + g.y - drag.from.y }, false);
+      return;
+    }
     if (drag.kind === 'object') {
       const where = placeOnLine(live, closed, g);
       if (where) {
@@ -452,6 +573,14 @@ export default function RunPlanner({
       event.clientX - drag.startedAt.x, event.clientY - drag.startedAt.y);
     const here = toGround(event);
     setDrag(null);
+    if (drag.kind === 'mark') {
+      if (moved >= TAP_PX) onMarks(markList.map(m => (m.id === drag.id ? { ...m, ...drag.to } : m)));
+      return;
+    }
+    if (drag.kind === 'backdrop') {
+      if (here) onBackdropMove?.({ x0: drag.origin.x0 + here.x - drag.from.x, y0: drag.origin.y0 + here.y - drag.from.y }, true);
+      return;
+    }
     if (drag.kind === 'pan' || drag.kind === 'object') return;
     if (!here) return;
 
@@ -528,6 +657,70 @@ export default function RunPlanner({
     onChange?.({ points, closed, objects: held.filter(o => o.id !== id) });
   }
 
+  // ── Symbols ───────────────────────────────────────────────────────────────
+
+  const centre = () => ({ x: view.x0 + w / 2, y: view.y0 + h / 2 });
+  function addMark(kind, at = centre()) {
+    if (!hasMarks || !PLAN_MARKS[kind]) return;
+    const m = { id: uid(), kind, ...onGrid(at), rot: 0 };
+    onMarks([...markList, m]);
+    setPicked(m.id);
+    // Straight into Select, so the next thing a finger does is move it.
+    setTool('select');
+    setDrawing(false);
+  }
+  function turnMark(id) {
+    onMarks(markList.map(m => (m.id === id ? { ...m, rot: ((m.rot || 0) + 90) % 360 } : m)));
+  }
+  function removeMark(id) {
+    onMarks(markList.filter(m => m.id !== id));
+    setPicked(null);
+  }
+
+  // Carried in from the rail: pressed on a symbol's button and let go over
+  // the drawing, where it lands. A tap, without carrying it anywhere, drops
+  // it in the middle of what's on screen. Pointer events rather than HTML
+  // drag and drop, which a phone doesn't do.
+  function startCarry(kind, event) {
+    if (readOnly) return;
+    event.preventDefault();
+    setCarrying({ kind, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY });
+  }
+  useEffect(() => {
+    if (!carrying) return undefined;
+    const move = e => setCarrying(c => (c ? { ...c, x: e.clientX, y: e.clientY } : c));
+    const up = e => {
+      const c = carrying;
+      setCarrying(null);
+      const box = boxRef.current?.getBoundingClientRect();
+      const travelled = Math.hypot(e.clientX - c.startX, e.clientY - c.startY);
+      const over = box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+      if (travelled < TAP_PX) {
+        if (PLAN_OBJECTS[c.kind]) addObject(c.kind); else addMark(c.kind);
+        return;
+      }
+      if (!over) return;
+      const g = toGround(e);
+      if (PLAN_OBJECTS[c.kind]) {
+        // A gate dropped near a line goes on the line where it was let go.
+        const where = placeOnLine(live, closed, g);
+        if (where) {
+          onChange?.({ points, closed, objects: [...held, { id: uid(), kind: c.kind, run: where.run, atM: where.atM, widthM: PLAN_OBJECTS[c.kind].widthM }] });
+        }
+        return;
+      }
+      addMark(c.kind, g);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  });
+
+  const shownMarks = drag?.kind === 'mark'
+    ? markList.map(m => (m.id === drag.id ? { ...m, ...drag.to } : m))
+    : markList;
+  const pickedMark = shownMarks.find(m => m.id === picked);
+
   // ── The rulers ────────────────────────────────────────────────────────────
   //
   // Along the top and down the left, the way a drawing board has them. They
@@ -600,6 +793,11 @@ export default function RunPlanner({
                 stroke="#e2e8f0" strokeWidth={w / 900} />
             </pattern>
           </defs>
+          {backdrop?.href && (
+            <image href={backdrop.href} x={backdrop.x0} y={backdrop.y0}
+              width={backdrop.widthM} height={backdrop.heightM}
+              opacity={backdrop.opacity ?? 0.6} preserveAspectRatio="none" data-backdrop="" />
+          )}
           <rect x={view.x0} y={view.y0} width={w} height={h} fill={`url(#rpGrid${step})`} />
 
           {/* The rest of the site, drawn underneath and greyed back so it is
@@ -668,6 +866,13 @@ export default function RunPlanner({
               </g>
             );
           })}
+
+          {/* Posts, heat pump units and trees, on top of the walls. */}
+          {shownMarks.length > 0 && (
+            <g data-plan-marks="">
+              {shownMarks.map(m => <MarkShape key={m.id} m={m} unit={unit} selected={m.id === picked} />)}
+            </g>
+          )}
 
           {/* The wall being drawn, with the grid lines it is running along. */}
           {preview && previewFrom && previewLen > 0 && (
@@ -781,6 +986,18 @@ export default function RunPlanner({
           );
         })}
 
+        {!readOnly && pickedMark && drag?.kind !== 'mark' && (
+          <div className={styles.markTools} style={place(pickedMark)} onPointerDown={e => e.stopPropagation()}>
+            <span>{PLAN_MARKS[pickedMark.kind]?.label}</span>
+            {pickedMark.kind !== 'tree' && pickedMark.kind !== 'post' && (
+              <button type="button" aria-label={`Turn the ${PLAN_MARKS[pickedMark.kind]?.label.toLowerCase()}`}
+                onClick={() => turnMark(pickedMark.id)}>⟳</button>
+            )}
+            <button type="button" aria-label={`Take the ${PLAN_MARKS[pickedMark.kind]?.label.toLowerCase()} off`}
+              onClick={() => removeMark(pickedMark.id)}>✕</button>
+          </div>
+        )}
+
         {preview && previewFrom && previewLen > 0 && (
           <div className={styles.readout} style={place(preview)}>
             {previewLen.toFixed(2)}m
@@ -843,6 +1060,12 @@ export default function RunPlanner({
       </div>
       </div>
 
+      {carrying && (
+        <div className={styles.carryGhost} style={{ left: carrying.x, top: carrying.y }} aria-hidden="true">
+          {PLAN_MARKS[carrying.kind]?.label || PLAN_OBJECTS[carrying.kind]?.label}
+        </div>
+      )}
+
       {/* ── The rail ──────────────────────────────────────────────────────
           Down the right-hand side, each tool its own labelled button. The
           bar underneath used to hold the same things as a row of word
@@ -898,10 +1121,26 @@ export default function RunPlanner({
               {objectKinds.map(kind => (
                 <button type="button" key={kind} className={styles.railBtn}
                   disabled={!segs.length}
-                  title={`Drop a ${(PLAN_OBJECTS[kind]?.label || kind).toLowerCase()} on the line`}
-                  onClick={() => addObject(kind)}>
+                  title={`Drag a ${(PLAN_OBJECTS[kind]?.label || kind).toLowerCase()} onto the line where it goes, or tap to drop one on the longest wall`}
+                  onPointerDown={hasMarks ? e => startCarry(kind, e) : undefined}
+                  onClick={hasMarks ? undefined : () => addObject(kind)}
+                  onKeyDown={hasMarks ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addObject(kind); } } : undefined}>
                   <Icon path={ICON.opening} />
                   <span>{PLAN_OBJECTS[kind]?.label || kind}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {hasMarks && markKinds.length > 0 && (
+            <div className={styles.railGroup} role="group" aria-label="Symbols">
+              {markKinds.map(kind => (
+                <button type="button" key={kind} className={styles.railBtn}
+                  title={`Drag a ${(PLAN_MARKS[kind]?.label || kind).toLowerCase()} onto the drawing, or tap to drop one in the middle`}
+                  onPointerDown={e => startCarry(kind, e)}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addMark(kind); } }}>
+                  <Icon path={ICON[kind] || ICON.post} />
+                  <span>{PLAN_MARKS[kind]?.label || kind}</span>
                 </button>
               ))}
             </div>

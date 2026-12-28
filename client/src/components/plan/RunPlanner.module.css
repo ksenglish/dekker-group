@@ -430,3 +430,23 @@
 }
 .objectOff:hover { opacity: 1; }
 
+
+/* A symbol picked out: its name, turn it, take it off. */
+.markTools {
+  position: absolute; transform: translate(-50%, calc(-100% - 18px));
+  display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px;
+  background: #fff; border: 1px solid #2563eb; border-radius: 16px;
+  font-size: 12px; font-weight: 600; color: #1e3a8a; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.15);
+  white-space: nowrap; z-index: 3;
+}
+.markTools button {
+  width: 26px; height: 26px; border-radius: 13px; border: none; background: #eff6ff; color: #1e3a8a;
+  font-size: 14px; cursor: pointer; display: grid; place-items: center;
+}
+.markTools button:hover { background: #dbeafe; }
+/* What is being carried in from the rail, under the finger. */
+.carryGhost {
+  position: fixed; transform: translate(-50%, -130%); pointer-events: none; z-index: 50;
+  padding: 4px 10px; border-radius: 12px; background: #1e3a8a; color: #fff; font-size: 12px; font-weight: 700;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+}
