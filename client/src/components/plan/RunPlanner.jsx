@@ -178,6 +178,11 @@ export default function RunPlanner({
   showArea = false,
   hint = 'Tap the corners, or press and drag out each wall.',
   readOnly = false,
+  // Free drawing (Kyle, 29/12/2026), like ArcSite: with more than one shape
+  // allowed, a line drawn anywhere away from the open end of the one being
+  // drawn starts a separate line there. Off, every line hangs off the last,
+  // which is what the older calculators that read one line want.
+  separateLines = true,
   // Symbols on the ground (PLAN_MARKS) and which of them the rail offers.
   // Without onMarks there are none, as before.
   marks = null,
@@ -292,6 +297,12 @@ export default function RunPlanner({
     : points;
   const segs = useMemo(() => segmentsOf(live, closed), [live, closed]);
   const held = pruneObjects(objects, live, closed);
+
+  // A separate line, started with what has been drawn of it already.
+  const startShapeWith = useCallback(pts => {
+    const fresh = { ...newShape(), points: pts };
+    onShapes([...shapes, fresh], fresh.id);
+  }, [shapes, onShapes]);
 
   const startNewShape = useCallback(() => {
     if (!multi) return null;
@@ -474,11 +485,23 @@ export default function RunPlanner({
     // Draw draws. It never quietly picks a corner up instead, which is the
     // thing that cannot be undone by trying again.
     if (tool === 'draw') {
-      // A shape that is closed is finished. Drawing again starts the next one
-      // where the press landed, rather than hanging another wall off a ring
-      // that is already joined up — which is what made every drawing one
-      // continuous outline, however many separate things were on the site.
-      if (closed && multi) {
+      // Free drawing (Kyle, 29/12/2026). A press on the open end of the line
+      // being drawn carries it on; a press anywhere else starts a separate
+      // line there, as in ArcSite, rather than a wall being dragged out of
+      // the last corner from across the page. A closed shape is finished, so
+      // drawing again always starts the next one. Taps that are putting
+      // corners down one at a time keep going until Done.
+      if (multi && separateLines && points.length) {
+        const end = points[points.length - 1];
+        const box = boxRef.current?.getBoundingClientRect();
+        const reach = Math.max(unit * 2.5, box ? (28 / box.width) * w : 0);
+        const onEnd = !closed && Math.hypot(end.x - g.x, end.y - g.y) < reach;
+        if (closed || !onEnd) {
+          const at = onGrid(g);
+          setDrag({ kind: 'draw', anchor: at, to: at, startedAt, fresh: true, chain: !closed && drawing ? end : null });
+          return;
+        }
+      } else if (closed && multi) {
         startNewShape();
         const at = onGrid(g);
         setDrag({ kind: 'draw', anchor: at, to: at, startedAt });
@@ -528,7 +551,8 @@ export default function RunPlanner({
       // Hovering between taps, so the next wall can be seen before it is
       // committed. Only a mouse ever does this; a finger is either down or
       // somewhere else entirely.
-      if (drawing && points.length && event.pointerType !== 'touch') setCursor(aim(g));
+      // No line follows the pointer before it is pressed (Kyle, 29/12/2026):
+      // a wall is only drawn while it is being drawn.
       return;
     }
     if (drag.kind === 'pan') {
@@ -561,7 +585,9 @@ export default function RunPlanner({
       }
       return;
     }
-    setDrag({ ...drag, to: aim(g) });
+    // A separate line is aimed from where it started, not from the end of
+    // the one before it.
+    setDrag({ ...drag, to: drag.fresh ? aim(g, drag.anchor) : aim(g) });
   }
 
   function pointerUp(event) {
@@ -596,6 +622,22 @@ export default function RunPlanner({
     // A tap puts a corner down and leaves the pen on the paper. A drag draws
     // the wall in one go. Both end up in the same place; which one somebody
     // uses is whether they are on a phone or a mouse.
+    if (drag.fresh) {
+      // A tap while corners are being tapped down carries the line on.
+      if (moved < TAP_PX && drag.chain) {
+        addCorner(aim(here));
+        setDrawing(true);
+        return;
+      }
+      // Otherwise it is a separate line: one corner for a tap, a whole wall
+      // for a drag.
+      const end = aim(here, drag.anchor);
+      const long = moved >= TAP_PX && Math.hypot(end.x - drag.anchor.x, end.y - drag.anchor.y) >= snapM;
+      startShapeWith(long ? [drag.anchor, end] : [drag.anchor]);
+      setDrawing(!long);
+      setCursor(null);
+      return;
+    }
     if (moved < TAP_PX) {
       addCorner(aim(here));
       setDrawing(true);
@@ -603,7 +645,9 @@ export default function RunPlanner({
       return;
     }
     addCorner(snapTo(drag.anchor, here, { snapM, angleStepDeg, snapAngles }), drag.anchor);
-    setDrawing(true);
+    // Dragged walls are each their own stroke when drawing is free, so a tap
+    // afterwards starts something new rather than joining on.
+    setDrawing(!(multi && separateLines));
   }
 
   // Finishing a chain, by keyboard or by the button.

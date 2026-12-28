@@ -167,7 +167,7 @@ export default function PalingFenceTakeoff({
           points={points}
           closed={closedLoop}
           onChange={planned}
-          shapes={shapes}
+          shapes={shapes} separateLines={false}
           activeId={activeId}
           onShapes={setShapes}
           colour={hex}

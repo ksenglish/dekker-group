@@ -461,7 +461,7 @@ export default function JobDrawing({ job, jobId, drawing, onClose, onSaved }) {
       onBackdropMove={backdropMoved}
       showArea
       fill
-      hint="Press and drag out the first wall. Carry on round, finish on the corner you started at to close it, and type over any measurement to make it exact. Press New for a separate outline."
+      hint="Press and drag to draw a line anywhere. Start on the end of a line to carry it on, finish on the corner you started at to close a shape, and type over any measurement to make it exact."
     />
   );
 

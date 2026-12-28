@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { usePresenterQuote, addToQuote } from './presenterQuote';
 import api from '../../lib/api';
 import RunPlanner, { segmentsOf } from '../../components/plan/RunPlanner';
+import usePlan from '../../components/plan/usePlan';
 import StepFlow, { visibleSteps, reachedThrough } from '../../components/calc/StepFlow';
 import CalcResult from '../../components/calc/CalcResult';
 import { quoteFromBom, kitFromBom, describeBom } from '../../components/calc/bomToQuote';
@@ -18,7 +19,7 @@ import MapMeasure from './MapMeasure';
 import { getMapsKey } from '../../lib/googleMaps';
 import { FenceGlyph, MeasureGlyph, StyleGlyph } from './palingArt';
 import { segmentsOf as planSegments } from '../../components/plan/planGeometry';
-import { shapesOf, activeIdOf } from '../../components/plan/planShapes';
+import { shapesOf, activeIdOf, drawnShapes } from '../../components/plan/planShapes';
 import { planToDataUrl } from '../../components/plan/planSvg';
 import styles from './PalingFenceWizard.module.css';
 
@@ -79,7 +80,14 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
 
   const [answers, setAnswers] = useState({});
   const [drawing, setDrawing] = useState(false);
-  const [points, setPoints] = useState([]);
+  // The drawing pad: as many separate lines as the fence has (Kyle,
+  // 29/12/2026), and every one of them is fence.
+  const pad = usePlan(null);
+  const clearPad = pad.setPlan;
+  const setPoints = useCallback(() => clearPad({ points: [], closed: false, objects: [] }), [clearPad]);
+  const padRuns = useMemo(() => drawnShapes(pad.shapes)
+    .flatMap(sh => segmentsOf(sh.points, sh.closed).map(x => Math.round(x.metres * 100) / 100))
+    .filter(m => m > 0), [pad.shapes]);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [made, setMade] = useState(null);
@@ -162,7 +170,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       if (id === 'height' && a.height !== value) delete next.gatePicks;
       return next;
     });
-  }, []);
+  }, [setPoints]);
 
   // ── The questions ─────────────────────────────────────────────────────────
   const steps = useMemo(() => {
@@ -850,30 +858,33 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       {drawing && (
         <div className={styles.drawPane} role="dialog" aria-label="Draw the fence line">
           <RunPlanner
-            points={points}
-            closed={false}
-            onChange={({ points: next }) => setPoints(next)}
+            points={pad.points}
+            closed={pad.closed}
+            onChange={pad.setActiveShape}
+            shapes={pad.shapes}
+            activeId={pad.activeId}
+            onShapes={pad.setShapes}
             colour="#78350f"
             fill
-            hint="Press and drag to pull out the first run. Drag the next one off the end of it, and type over any measurement to make it exact."
+            hint="Press and drag to pull out a run. Start on the end of a run to carry it on, or anywhere else for a separate length of fence. Type over any measurement to make it exact."
           />
           <div className={styles.drawBar}>
             <span className={styles.drawRead}>
-              {segmentsOf(points, false).length
-                ? `${segmentsOf(points, false).length} run${segmentsOf(points, false).length === 1 ? '' : 's'} · ${
-                  segmentsOf(points, false).reduce((t, s) => t + s.metres, 0).toFixed(2)}m`
+              {padRuns.length
+                ? `${padRuns.length} run${padRuns.length === 1 ? '' : 's'}${drawnShapes(pad.shapes).length > 1 ? ` in ${drawnShapes(pad.shapes).length} lines` : ''} · ${
+                  padRuns.reduce((t, m) => t + m, 0).toFixed(2)}m`
                 : 'Nothing drawn yet'}
             </span>
             <button type="button" className={styles.ghost} onClick={() => setDrawing(false)}>
               Cancel
             </button>
             <button type="button" className={styles.go}
-              disabled={!segmentsOf(points, false).length}
+              disabled={!padRuns.length}
               onClick={() => {
-                setAnswer('runs', segmentsOf(points, false).map(s => s.metres));
+                setAnswer('runs', padRuns);
                 setDrawing(false);
               }}>
-              Use this line
+              {drawnShapes(pad.shapes).length > 1 ? 'Use these lines' : 'Use this line'}
             </button>
           </div>
         </div>
@@ -1137,14 +1148,19 @@ function ExistingDrawing({ jobId, value, picked, onUse }) {
   // One drawing: it is the one.
   useEffect(() => { if (list && list.length === 1 && !choice) setChoice(list[0]); }, [list, choice]);
 
-  const shapes = choice ? drawnFenceShapes(choice.plan_json) : [];
-  // The shape being drawn on when it was saved, else the only one, else the
-  // first open line: a fence is a line, a house is a closed outline.
+  const drawn = choice ? drawnFenceShapes(choice.plan_json) : [];
+  // Every open line on the drawing, together (Kyle, 29/12/2026): drawn
+  // freely, a fence is often several separate lines, and they're all fence.
+  // A closed outline is a house or a deck, so it's left out unless picked.
+  const open = drawn.filter(x => !x.closed);
+  const shapes = open.length > 1
+    ? [{ id: 'all', n: 0, all: true, closed: false, runs: open.flatMap(x => x.runs) }, ...drawn]
+    : drawn;
   useEffect(() => {
     if (!choice) return;
     const sh = drawnFenceShapes(choice.plan_json);
-    const active = activeIdOf(choice.plan_json);
-    const pick = sh.length === 1 ? sh[0] : (sh.find(x => x.id === active && !x.closed) || sh.find(x => !x.closed) || null);
+    const lines = sh.filter(x => !x.closed);
+    const pick = lines.length > 1 ? { id: 'all' } : sh.length === 1 ? sh[0] : (lines[0] || null);
     setShapeId(pick?.id || null);
   }, [choice]);
   const shape = shapes.find(x => x.id === shapeId);
@@ -1193,11 +1209,11 @@ function ExistingDrawing({ jobId, value, picked, onUse }) {
       )}
       {choice && shapes.length > 1 && (
         <>
-          <p style={{ margin: '4px 0 8px', color: '#475569' }}>This drawing has more than one line on it. Which is the fence?</p>
+          <p style={{ margin: '4px 0 8px', color: '#475569' }}>This drawing has more than one line on it. All the lines together, or just one?</p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
             {shapes.map(x => (
               <button key={x.id} type="button" style={{ ...card(shapeId === x.id), width: 'auto' }} onClick={() => setShapeId(x.id)}>
-                <strong>Line {x.n}</strong>
+                <strong>{x.all ? `All ${open.length} lines` : `Line ${x.n}`}</strong>
                 <span style={{ display: 'block', fontSize: 12, color: '#64748b' }}>
                   {x.runs.length} run{x.runs.length === 1 ? '' : 's'} · {x.runs.reduce((t, m) => t + m, 0).toFixed(2)}m{x.closed ? ' · closed outline' : ''}
                 </span>
@@ -1217,7 +1233,7 @@ function ExistingDrawing({ jobId, value, picked, onUse }) {
       )}
       <div className={styles.runActions}>
         <button type="button" className={styles.go} disabled={!shape}
-          onClick={() => onUse(shape.runs, shapes.length > 1 ? `${title(choice)}, line ${shape.n}` : title(choice))}>
+          onClick={() => onUse(shape.runs, shape.all ? `${title(choice)}, all ${open.length} lines` : shapes.length > 1 ? `${title(choice)}, line ${shape.n}` : title(choice))}>
           Use this drawing
         </button>
       </div>
