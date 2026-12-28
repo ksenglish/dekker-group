@@ -157,8 +157,15 @@ router.use(authenticate);
 
 // Geocode an address using Nominatim (OpenStreetMap) — free, no API key required
 router.post('/geocode', requireRole('admin', 'office'), async (req, res) => {
-  const { address, site_id } = req.body;
+  const { address, site_id, job_id } = req.body;
   if (!address) return res.status(400).json({ error: 'address required' });
+  // Kept where the Map reads it, so an address is only ever looked up once:
+  // on the customer site, or on the job itself when its address was typed
+  // on the job with no site (those were looked up again on every visit).
+  const keep = async (pool, lat, lng) => {
+    if (site_id) await pool.query('UPDATE customer_sites SET lat=$1, lng=$2 WHERE id=$3', [lat, lng, site_id]);
+    else if (job_id) await pool.query('UPDATE jobs SET site_lat=$1, site_lng=$2 WHERE id=$3 AND site_id IS NULL', [lat, lng, job_id]);
+  };
   // Found already, by Google in the browser once a Maps key is set (Kyle,
   // 28/12/2026): just kept. Only a point in or around New Zealand is taken.
   const given = { lat: Number(req.body.lat), lng: Number(req.body.lng) };
@@ -166,7 +173,7 @@ router.post('/geocode', requireRole('admin', 'office'), async (req, res) => {
     && given.lat > -53 && given.lat < -28 && given.lng > 160 && given.lng < 180) {
     try {
       const pool = require('../db/pool');
-      if (site_id) await pool.query('UPDATE customer_sites SET lat=$1, lng=$2 WHERE id=$3', [given.lat, given.lng, site_id]);
+      await keep(pool, given.lat, given.lng);
       return res.json({ lat: given.lat, lng: given.lng, formatted: address });
     } catch (err) { console.error(err); return res.status(500).json({ error: 'Geocode failed' }); }
   }
@@ -186,9 +193,7 @@ router.post('/geocode', requireRole('admin', 'office'), async (req, res) => {
     if (!data[0]) return res.status(404).json({ error: 'Address not found' });
     const lat = parseFloat(data[0].lat);
     const lng = parseFloat(data[0].lon);
-    if (site_id) {
-      await pool.query('UPDATE customer_sites SET lat=$1, lng=$2 WHERE id=$3', [lat, lng, site_id]);
-    }
+    await keep(pool, lat, lng);
     res.json({ lat, lng, formatted: data[0].display_name });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Geocode failed' }); }
 });
