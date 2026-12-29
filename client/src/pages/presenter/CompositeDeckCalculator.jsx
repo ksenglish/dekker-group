@@ -224,7 +224,7 @@ export default function CompositeDeckCalculator({
           points={points}
           closed={closed}
           onChange={drawn}
-          shapes={shapes}
+          shapes={shapes} separateLines={false}
           activeId={activeId}
           onShapes={setShapes}
           colour="#111827"
