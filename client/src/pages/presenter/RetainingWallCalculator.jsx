@@ -9,8 +9,12 @@ import { deckSvgToPng } from './deckDrawing';
 import {
   readWallSpec, wallTakeOff, priceWall, wallWording, wallOrder, wallLineProduct,
   wallDemolishLine, wallBins, wallDisposalLine, wallPaintLine, wallSculptLine, wallLawnLine,
-  SURCHARGES, CONSENT_WARNING, postFor, postLengthFor,
+  wallExcavationLine, wallSpoilLine, SURCHARGES, CONSENT_WARNING, heightWords, capFor,
 } from './retainingWall';
+import MapMeasure from './MapMeasure';
+import { MeasureGlyph } from './palingArt';
+import { getMapsKey } from '../../lib/googleMaps';
+import { WallDrawPane, DrawnWall, TypedWall, ExistingWall, WallHeights } from './RetainingWallMeasure';
 import { wallDrawingSvg } from './retainingDrawing';
 import wiz from './PalingFenceWizard.module.css';
 import css from './DeckCalculator.module.css';
@@ -20,6 +24,11 @@ import css from './DeckCalculator.module.css';
 // drawing beside it. Its length and height pick the post, the post length
 // and the rails; drainage behind it follows. Taking an old wall out, a skip
 // bin, painting, land sculpting and new lawn are each their own line.
+//
+// Kyle, 31/12/2026: measured typed, drawn over the site's satellite picture,
+// on the map, or off a job drawing, in runs (an L, a U), each with its own
+// height at each end; a top cap if wanted; digging out behind the wall for
+// the drainage and taking that spoil away, each its own line.
 //
 // Over 1.5m, or with a driveway, building or slope above it, it says the
 // wall may need council consent and an engineered design.
@@ -43,6 +52,21 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
   const [made, setMade] = useState(null);
   const quoteCtx = usePresenterQuote();
   const quoteTarget = useRef(null);
+  const [mapsKey, setMapsKey] = useState(null);
+  const [site, setSite] = useState(null);
+  const [drawing, setDrawing] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    getMapsKey().then(k => { if (live) setMapsKey(k); }).catch(() => {});
+    if (jobId) {
+      api.get(`/jobs/${jobId}`).then(r => {
+        if (live) setSite({ lat: r.data?.site_lat, lng: r.data?.site_lng, address: r.data?.site_address || '' });
+      }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, [jobId]);
 
   useEffect(() => {
     Promise.all([
@@ -61,8 +85,14 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
     setMade(null);
     setAnswers(a => {
       const next = { ...a, [id]: value };
-      // A new height asks the post again.
-      if (id === 'height' && a.height !== value) delete next.post;
+      // A new way of measuring measures again; new runs ask their heights again.
+      if (id === 'measure' && a.measure !== value) { delete next.runs; delete next.heights; delete next.post; }
+      if (id === 'runs' && JSON.stringify(a.runs?.runs) !== JSON.stringify(value?.runs)) {
+        if ((a.runs?.runs || []).length !== (value?.runs || []).length) delete next.heights;
+        delete next.post;
+      }
+      if (id === 'heights' && JSON.stringify(a.heights) !== JSON.stringify(value)) delete next.post;
+      if (id === 'excavate' && !value) delete next.spoil;
       if (id === 'demolish' && !value) { delete next.oldWall; delete next.dispose; }
       if (id === 'oldWall') delete next.dispose;
       if (id === 'sculpt' && !value) delete next.sculptM2;
@@ -71,10 +101,14 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
     });
   }, []);
 
-  const lengthM = Number(answers.length) || 0;
-  const heightMm = Number(answers.height) || 0;
-  const faceM2 = r2(lengthM * heightMm / 1000);
-  const consent = (heightMm > spec.rules.consentOverMm) || (answers.surcharge && answers.surcharge !== 'none');
+  // The runs with their heights, as far as they're answered.
+  const runList = useMemo(() => answers.runs?.runs || [], [answers.runs]);
+  const runs = useMemo(() => (answers.heights && answers.heights.length === runList.length
+    ? runList.map((r, i) => ({ ...r, ...answers.heights[i] })) : []), [runList, answers.heights]);
+  const lengthM = r2(runList.reduce((t, r) => t + r.lengthM, 0));
+  const tallestMm = Math.max(0, ...runs.flatMap(r => [r.startMm, r.endMm]));
+  const faceM2 = r2(runs.reduce((t, r) => t + r.lengthM * (r.startMm + r.endMm) / 2000, 0));
+  const consent = (tallestMm > spec.rules.consentOverMm) || (answers.surcharge && answers.surcharge !== 'none');
 
   const steps = useMemo(() => {
     const oldM2 = Number(answers.oldWall?.m2) || 0;
@@ -85,19 +119,39 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
         : `Its own line on the quote. Set the rate or pick a product in Presenter Setup.`);
     return [
       {
-        id: 'length',
-        question: 'How long is the wall?',
-        hint: 'Along the face, in metres.',
-        kind: 'custom',
-        render: ({ value, set }) => <NumberAsk value={value} set={set} unit="m" label="Wall length" step="0.1" />,
+        id: 'measure',
+        question: 'Enter the measurements, draw, or use an existing drawing?',
+        hint: 'A wall can be more than one run: an L, a U, or a wall with returns at the ends.',
+        kind: 'choice',
+        options: [
+          { value: 'type', label: 'Enter the measurements', sub: 'One run at a time, in metres', node: <MeasureGlyph kind="type" /> },
+          { value: 'draw', label: 'Draw the wall', sub: site && Number(site.lat) && mapsKey ? 'Over the satellite picture of the site' : 'Press and drag out each run', node: <MeasureGlyph kind="draw" /> },
+          ...(mapsKey ? [{ value: 'map', label: 'Measure on the map', sub: 'Find the address and tap along the wall', node: <MeasureGlyph kind="draw" /> }] : []),
+          ...(jobId ? [{ value: 'existing', label: 'Use an existing drawing', sub: 'A wall sketched in the job\u2019s drawing tool', node: <MeasureGlyph kind="existing" /> }] : []),
+        ],
       },
       {
-        id: 'height',
-        question: 'How high is the wall?',
-        hint: `From the ground in front to the top of the wall, at its highest. Up to ${spec.rules.consentOverMm}mm is what we build without consent.`,
+        id: 'runs',
+        question: answers.measure === 'draw' ? 'Draw the wall' : answers.measure === 'map' ? 'Measure it on the map'
+          : answers.measure === 'existing' ? 'Which drawing?' : 'How long is each run?',
+        hint: answers.measure === 'draw' ? 'Drag each run out, carrying on from the end of the last for a corner.'
+          : answers.measure === 'map' ? 'Find the address on the satellite map, then tap along where the wall goes.'
+            : answers.measure === 'existing' ? 'The drawings saved on this job. Pick the one with the wall on it.'
+              : 'A run is a straight length between corners. Add one for each: a U is three.',
         kind: 'custom',
-        render: ({ value, set }) => <NumberAsk value={value} set={set} unit="mm" label="Wall height" step="50" whole
-          warn={v => (v > spec.rules.consentOverMm ? CONSENT_WARNING : '')} />,
+        render: ({ value, set }) => (answers.measure === 'draw' || answers.measure === 'map'
+          ? <DrawnWall value={value} onOpen={() => (answers.measure === 'map' ? setMapOpen(true) : setDrawing(true))}
+            openLabel={answers.measure === 'map' ? 'Open the map' : null} />
+          : answers.measure === 'existing'
+            ? <ExistingWall jobId={jobId} value={value} set={set} />
+            : <TypedWall value={value} set={set} />),
+      },
+      {
+        id: 'heights',
+        question: runList.length > 1 ? 'How high is each run?' : 'How high is the wall?',
+        hint: `From the ground in front to the top of the wall, at each end. Up to ${spec.rules.consentOverMm}mm is what we build without consent.`,
+        kind: 'custom',
+        render: ({ value, set }) => <WallHeights key={runList.map(r => r.lengthM).join('-')} runs={runList} value={value} set={set} consentOverMm={spec.rules.consentOverMm} />,
       },
       {
         id: 'surcharge',
@@ -111,7 +165,17 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
         question: 'Posts and rails',
         hint: 'Worked out from the height. Check it and carry on, or pick another post.',
         kind: 'custom',
-        render: ({ value, set }) => <PostAsk value={value} set={set} spec={spec} lengthM={lengthM} heightMm={heightMm} />,
+        render: ({ value, set }) => <PostAsk value={value} set={set} spec={spec} runs={runs} />,
+      },
+      {
+        id: 'cap',
+        question: 'A top cap?',
+        hint: `Along the top, covering the post and the rail behind it: ${spec.caps.map(c => `${c.label} on ${c.posts.map(k => spec.posts.find(p => p.key === k)?.short || k).join(' and ')}`).join(', ')}.`,
+        kind: 'choice',
+        options: [
+          { value: false, label: 'No cap', sub: 'Posts and rails finish at the top', node: <WallGlyph /> },
+          { value: true, label: 'Yes, a top cap', sub: runs.length ? [...new Set(runs.map(r => capFor(spec, spec.posts.find(p => p.key === answers.post?.post) || postForRun(spec, r))?.label))].join(' and ') : 'On top of the wall', node: <WallGlyph cap /> },
+        ],
       },
       {
         id: 'paint',
@@ -139,7 +203,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
         question: 'How big is the old wall?',
         hint: 'Its length and height. It starts at the new wall\u2019s size.',
         kind: 'custom',
-        render: ({ value, set }) => <OldWallSize value={value} set={set} startL={lengthM} startH={heightMm} />,
+        render: ({ value, set }) => <OldWallSize value={value} set={set} startL={lengthM} startH={tallestMm} />,
       },
       {
         id: 'dispose',
@@ -153,6 +217,27 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
             sub: bins && bins.bin.price > 0 ? `$${money(Math.round(bins.bin.price * 100) * bins.count)} + GST` : 'Its own line on the quote',
             node: <BinGlyph /> },
           { value: false, label: 'No', sub: 'It goes another way', node: <WallGlyph none /> },
+        ],
+      },
+      {
+        id: 'excavate',
+        question: 'Excavating behind the wall?',
+        hint: `Digging out ${spec.rules.drainageDepthMm}mm behind the wall for the coil drain and drainage metal: about ${r3(faceM2 * spec.rules.drainageDepthMm / 1000)}m³. ${m3Hint(spec.excavation, 'excavation')}`,
+        kind: 'choice',
+        options: [
+          { value: true, label: 'Yes', sub: faceM2 ? `About ${r3(faceM2 * spec.rules.drainageDepthMm / 1000)}m³ of spoil` : 'Dig out behind the wall', node: <GroundGlyph dug /> },
+          { value: false, label: 'No', sub: 'Already dug, or not needed', node: <WallGlyph none /> },
+        ],
+      },
+      {
+        id: 'spoil',
+        when: a => a.excavate === true,
+        question: 'Removing the spoil?',
+        hint: `Taking the dug-out spoil away. ${m3Hint(spec.spoil, 'spoil removal')}`,
+        kind: 'choice',
+        options: [
+          { value: true, label: 'Yes', sub: 'Taken away from site', node: <BinGlyph /> },
+          { value: false, label: 'No', sub: 'It stays on site', node: <GroundGlyph shaped /> },
         ],
       },
       {
@@ -192,7 +277,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
         render: ({ value, set }) => <NumberAsk value={value} set={set} unit="m²" label="Lawn area" step="1" />,
       },
     ];
-  }, [spec, answers.oldWall, lengthM, heightMm, faceM2]);
+  }, [spec, answers.oldWall, answers.measure, answers.post, runList, runs, lengthM, tallestMm, faceM2, mapsKey, jobId, site]);
 
   const done = useMemo(() => {
     const shown = visibleSteps(steps, answers);
@@ -200,13 +285,13 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
   }, [steps, answers]);
 
   // The wall as far as it's answered: the drawing shows from length and height.
-  const shown = useMemo(() => (lengthM > 0 && heightMm > 0
-    ? wallTakeOff({ lengthM, heightMm, surcharge: answers.surcharge || 'none', spec, products, postKey: answers.post?.post || null })
-    : null), [lengthM, heightMm, answers.surcharge, answers.post, spec, products]);
+  const shown = useMemo(() => (runs.length
+    ? wallTakeOff({ runs, surcharge: answers.surcharge || 'none', cap: !!answers.cap, spec, products, postKey: answers.post?.post || null })
+    : null), [runs, answers.surcharge, answers.cap, answers.post, spec, products]);
   const shownPrice = useMemo(() => (shown ? priceWall({ take: shown, products }) : null), [shown, products]);
   const take = done ? shown : null;
   const priced = take ? shownPrice : null;
-  const name = take ? `Retaining wall, ${take.lengthM}m × ${take.heightMm}mm, ${take.post.label}s` : 'Retaining wall';
+  const name = take ? `Retaining wall, ${take.lengthM}m${take.runs.length > 1 ? ` in ${take.runs.length} runs` : ''}, ${heightWords(take.minMm, take.maxMm)}` : 'Retaining wall';
 
   useEffect(() => { onQuantityChange?.(take ? take.lengthM : 0); }, [take, onQuantityChange]);
 
@@ -219,6 +304,14 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
       if (answers.dispose) {
         const b = wallDisposalLine({ m2, spec, products });
         if (b) out.push({ ...b, key: 'dispose', name: `Disposal — ${b.count > 1 ? `${b.count} × ` : ''}${b.name}` });
+      }
+    }
+    if (answers.excavate && take.excavationM3 > 0) {
+      const e = wallExcavationLine({ m3: take.excavationM3, spec, products });
+      if (e) out.push({ ...e, key: 'excavate', name: `Excavation behind the wall — ${take.excavationM3}m³` });
+      if (answers.spoil) {
+        const sp = wallSpoilLine({ m3: take.excavationM3, spec, products });
+        if (sp) out.push({ ...sp, key: 'spoil', name: `Spoil removal — ${take.excavationM3}m³` });
       }
     }
     if (answers.paint) {
@@ -234,7 +327,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
       if (l) out.push({ ...l, key: 'lawn', name: `New lawn seed — ${answers.lawnM2}m²` });
     }
     return out;
-  }, [take, spec, products, answers.demolish, answers.oldWall, answers.dispose, answers.paint, answers.sculpt, answers.sculptM2, answers.lawn, answers.lawnM2]);
+  }, [take, spec, products, answers.demolish, answers.oldWall, answers.dispose, answers.excavate, answers.spoil, answers.paint, answers.sculpt, answers.sculptM2, answers.lawn, answers.lawnM2]);
   const pricedExtras = extras.filter(x => !x.unpriced);
   const unpricedExtras = extras.filter(x => x.unpriced);
 
@@ -242,8 +335,9 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
   const total = priced ? { ...priced, labour } : null;
   const grand = total ? total.incGst + pricedExtras.reduce((t, x) => t + Math.round(x.exGst * 1.15), 0) : null;
 
-  const svgFor = t => wallDrawingSvg(t, { logo, title: `Retaining wall, ${t.lengthM}m × ${t.heightMm}mm`, company: 'Dekker Group' });
-  const sideSvg = useMemo(() => (shown ? wallDrawingSvg(shown, { title: `Retaining wall, ${shown.lengthM}m × ${shown.heightMm}mm` }) : null), [shown]);
+  const lines = answers.runs?.lines || null;
+  const svgFor = t => wallDrawingSvg(t, { logo, lines, company: 'Dekker Group' });
+  const sideSvg = useMemo(() => (shown ? wallDrawingSvg(shown, { lines }) : null), [shown, lines]);
 
   function startAgain() {
     setAnswers({});
@@ -290,15 +384,17 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
   }
 
   const readBack = take ? [
-    { label: 'Wall', value: `${take.lengthM}m long, ${take.heightMm}mm high (${take.faceM2}m² of face)` },
+    { label: 'Wall', value: `${take.lengthM}m long, ${heightWords(take.minMm, take.maxMm)} high (${take.faceM2}m² of face)` },
+    ...(take.runs.length > 1 ? take.runs.map(r => ({ label: `Run ${r.n}`, value: `${r.lengthM}m, ${heightWords(r.startMm, r.endMm)}, ${r.post.label}s at ${r.spacingMm}mm centres` })) : []),
     { label: 'Above it', value: SURCHARGES.find(s => s.key === take.surcharge)?.label || 'Nothing' },
-    { label: 'Posts', value: `${take.posts.count} × ${take.post.label}, ${(take.posts.lengthMm / 1000).toFixed(1)}m long, at ${take.posts.spacingMm}mm centres, ${take.posts.embedMm}mm in the ground` },
-    { label: 'Rails', value: `${take.rails.courses} rows, ${take.rails.metres}m: ${take.rails.cut.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(' + ')}` },
+    { label: 'Posts', value: `${take.posts.groups.map(g => `${g.count} × ${g.post.label} ${(g.lengthMm / 1000).toFixed(1)}m`).join(', ')}${take.posts.corners ? ` (${take.posts.corners} shared at corners)` : ''}` },
+    { label: 'Rails', value: `${take.rails.metres}m: ${take.rails.cut.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(' + ')}` },
+    ...take.caps.map(c => ({ label: 'Top cap', value: `${c.cap.label}, ${c.metres}m: ${c.cut.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(' + ')}` })),
     { label: 'Screws', value: `${take.screws} (${spec.rules.screwsPerRailPerPost} per rail at each post)` },
     { label: 'Concrete', value: `${take.concreteBags} bags` },
     { label: 'Drainage', value: `${take.drainage.clothM2}m² filter cloth, ${take.drainage.drainM}m coil drain, ${take.drainage.metalM3}m³ drainage metal, ${take.drainage.topsoilM3}m³ topsoil` },
     ...extras.map(x => ({
-      label: { demolish: 'Demolition', dispose: 'Disposal', paint: 'Painting', sculpt: 'Sculpting', lawn: 'Lawn' }[x.key],
+      label: { demolish: 'Demolition', dispose: 'Disposal', excavate: 'Excavation', spoil: 'Spoil', paint: 'Painting', sculpt: 'Sculpting', lawn: 'Lawn' }[x.key],
       value: x.unpriced
         ? `${x.name}: no rate or product set in Presenter Setup, so it is left off the quote`
         : `${x.name}: $${money(Math.round(x.exGst * 1.15))} incl. GST, its own line`,
@@ -328,7 +424,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
                 <div>
                   <h3 style={{ margin: '0 0 2px', fontSize: 15 }}>Your retaining wall</h3>
                   <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 12 }}>
-                    {shown.lengthM}m × {shown.heightMm}mm · {shown.posts.count} {shown.post.short} posts · {shown.rails.courses} rows of rails
+                    {shown.lengthM}m{shown.runs.length > 1 ? ` in ${shown.runs.length} runs` : ''} · {heightWords(shown.minMm, shown.maxMm)} · {shown.posts.count} posts{shown.cap ? ' · top cap' : ''}
                   </p>
                 </div>
                 <button type="button" className={wiz.ghost} onClick={() => setSheet(svgFor(shown))}>Technical drawing</button>
@@ -376,6 +472,15 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
         </StepFlow>
       </div>
 
+      {drawing && (
+        <WallDrawPane site={site} mapsKey={mapsKey} onCancel={() => setDrawing(false)}
+          onUse={got => { setAnswer('runs', got); setDrawing(false); }} />
+      )}
+      {mapOpen && mapsKey && (
+        <MapMeasure mapsKey={mapsKey} initialAddress={site?.address || ''} onCancel={() => setMapOpen(false)}
+          onUse={list => { setAnswer('runs', { runs: list.filter(m => m > 0).map(m => ({ lengthM: r2(m), line: 0 })), lines: null }); setMapOpen(false); }} />
+      )}
+
       {sheet && (
         <div className={css.sheetOverlay} role="dialog" aria-label="Technical drawing sheet" onClick={() => setSheet(null)}>
           <div className={css.sheet} onClick={e => e.stopPropagation()}>
@@ -415,35 +520,34 @@ function NumberAsk({ value, set, unit, label, step = '1', whole = false, warn })
   );
 }
 
-function PostAsk({ value, set, spec, lengthM, heightMm }) {
+function PostAsk({ value, set, spec, runs }) {
   const [post, setPost] = useState(value?.post || null);
-  if (!(lengthM > 0) || !(heightMm > 0)) return <div className={wiz.runsBlock}><p style={{ color: '#64748b' }}>Answer the length and height first.</p></div>;
-  const auto = postFor(spec, heightMm);
-  const pick = spec.posts.find(p => p.key === post) || auto;
-  const take = wallTakeOff({ lengthM, heightMm, spec, postKey: pick.key });
+  if (!runs.length) return <div className={wiz.runsBlock}><p style={{ color: '#64748b' }}>Answer the runs and heights first.</p></div>;
+  const take = wallTakeOff({ runs, spec, postKey: post });
+  const auto = wallTakeOff({ runs, spec });
   const row = { display: 'flex', gap: 10, alignItems: 'baseline', padding: '6px 0', borderBottom: '1px solid #e2e8f0', fontSize: 15 };
   return (
     <div className={wiz.runsBlock} data-testid="post-check">
-      <div style={row}><strong style={{ minWidth: 80 }}>Posts</strong>
-        <span>{take.posts.count} × {pick.label}, {(take.posts.lengthMm / 1000).toFixed(1)}m long ({take.posts.embedMm}mm in the ground), at {take.posts.spacingMm}mm centres
-          {pick.key === auto.key && <em style={{ color: '#64748b' }}> · walls up to {auto.upToMm}mm</em>}</span></div>
+      {take.runs.map(r => (
+        <div key={r.n} style={row}><strong style={{ minWidth: 80 }}>{take.runs.length > 1 ? `Run ${r.n}` : 'Posts'}</strong>
+          <span>{r.post.label}s at {r.spacingMm}mm centres, {heightWords(r.startMm, r.endMm)} high
+            {!post && <em style={{ color: '#64748b' }}> · {r.post.short} for walls up to {r.post.upToMm}mm</em>}</span></div>
+      ))}
+      <div style={row}><strong style={{ minWidth: 80 }}>Lengths</strong>
+        <span>{take.posts.groups.map(g => `${g.count} × ${(g.lengthMm / 1000).toFixed(1)}m ${g.post.short}`).join(', ')}, {spec.rules.embedPerHeight} × the height in the ground</span></div>
       <div style={row}><strong style={{ minWidth: 80 }}>Rails</strong>
-        <span>{take.rails.courses} rows of {spec.rail.label.replace(/ rail$/, '')} behind the posts, {take.rails.metres}m: {take.rails.cut.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(' + ')}</span></div>
+        <span>{spec.rail.label.replace(/ rail$/, '')} behind the posts, {take.rails.metres}m: {take.rails.cut.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(' + ')}</span></div>
       <div role="radiogroup" aria-label="Post" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-        {spec.posts.map(p => {
-          const l = postLengthFor({ post: p, heightMm, rules: spec.rules });
-          return (
-            <button key={p.key} type="button" role="radio" aria-checked={pick.key === p.key}
-              onClick={() => setPost(p.key === auto.key ? null : p.key)}
-              style={{
-                border: pick.key === p.key ? '2px solid #1d4ed8' : '1px solid #cbd5e1', background: pick.key === p.key ? '#eff6ff' : '#fff',
-                borderRadius: 8, padding: '6px 10px', cursor: 'pointer', textAlign: 'left',
-              }}>
-              <strong style={{ display: 'block' }}>{p.label}{p.key === auto.key ? ' (picked)' : ''}</strong>
-              <span style={{ fontSize: 12, color: '#64748b' }}>{l.tooShort ? 'No length long enough' : `${(l.lengthMm / 1000).toFixed(1)}m at ${p.spacingMm}mm`}</span>
-            </button>
-          );
-        })}
+        <button type="button" role="radio" aria-checked={!post} onClick={() => setPost(null)} style={chip(!post)}>
+          <strong style={{ display: 'block' }}>By height (picked)</strong>
+          <span style={{ fontSize: 12, color: '#64748b' }}>{[...new Set(auto.runs.map(r => r.post.short))].join(' and ')}</span>
+        </button>
+        {spec.posts.map(p => (
+          <button key={p.key} type="button" role="radio" aria-checked={post === p.key} onClick={() => setPost(p.key)} style={chip(post === p.key)}>
+            <strong style={{ display: 'block' }}>{p.label}</strong>
+            <span style={{ fontSize: 12, color: '#64748b' }}>Every run, walls up to {p.upToMm}mm</span>
+          </button>
+        ))}
       </div>
       <div className={wiz.runActions}>
         <button type="button" className={wiz.go} onClick={() => set({ post })}>Next</button>
@@ -451,6 +555,17 @@ function PostAsk({ value, set, spec, lengthM, heightMm }) {
     </div>
   );
 }
+
+const chip = on => ({
+  border: on ? '2px solid #1d4ed8' : '1px solid #cbd5e1', background: on ? '#eff6ff' : '#fff',
+  borderRadius: 8, padding: '6px 10px', cursor: 'pointer', textAlign: 'left',
+});
+
+const r3 = v => Math.round(v * 1000) / 1000;
+const postForRun = (spec, r) => spec.posts.find(p => Math.max(r.startMm, r.endMm) <= p.upToMm) || spec.posts[spec.posts.length - 1];
+const m3Hint = (cfg, what) => (cfg.productId ? `Its own line, priced from the Price List product set up for ${what}.`
+  : cfg.perM3 > 0 ? `$${money(Math.round(cfg.perM3 * 100))} a m³, its own line on the quote.`
+    : 'Its own line on the quote. Set the rate or pick a product in Presenter Setup.');
 
 function OldWallSize({ value, set, startL, startH }) {
   const [len, setLen] = useState(value?.length ?? (startL || ''));
@@ -479,7 +594,7 @@ function OldWallSize({ value, set, startL, startH }) {
   );
 }
 
-function WallGlyph({ above = null, stained = false, old = false, none = false }) {
+function WallGlyph({ above = null, stained = false, old = false, none = false, cap = false }) {
   const rail = stained ? '#7c3f1d' : '#c8a27a';
   return (
     <svg viewBox="0 0 120 96" role="img" aria-hidden="true">
@@ -496,6 +611,7 @@ function WallGlyph({ above = null, stained = false, old = false, none = false })
             <>
               {[0, 1, 2].map(i => <rect key={i} x="44" y={46 + i * 10.5} width="10" height="9.5" fill={rail} stroke="#8b5e34" strokeWidth="0.8" />)}
               {[0].map(i => <rect key={i} x="36" y="42" width="8" height="36" fill="#8b5e34" />)}
+              {cap && <rect x="32" y="36" width="26" height="6" fill="#6b4423" />}
             </>
           )}
           {above === 'driveway' && <g><rect x="66" y="30" width="30" height="10" rx="3" fill="#475569" /><circle cx="72" cy="41" r="3" fill="#111827" /><circle cx="90" cy="41" r="3" fill="#111827" /></g>}
@@ -507,11 +623,13 @@ function WallGlyph({ above = null, stained = false, old = false, none = false })
   );
 }
 
-function GroundGlyph({ shaped = false, lawn = false }) {
+function GroundGlyph({ shaped = false, lawn = false, dug = false }) {
   return (
     <svg viewBox="0 0 120 96" role="img" aria-hidden="true">
       <rect x="6" y="6" width="108" height="84" rx="6" fill="#fff" stroke="#e2e8f0" strokeWidth="2" />
       <path d={shaped ? 'M12 70 Q40 40 60 56 T108 46 L108 82 L12 82 Z' : 'M12 60 L108 60 L108 82 L12 82 Z'} fill={lawn ? '#86efac' : '#e7d3b0'} />
+      {dug && <path d="M54 60 L54 82 L74 82 L74 60 Z" fill="#fff" stroke="#a16207" strokeWidth="2" strokeDasharray="4 3" />}
+      {dug && <rect x="44" y="34" width="8" height="48" fill="#8b5e34" />}
       {lawn && <path d="M20 60 l2 -6 l2 6 M40 60 l2 -6 l2 6 M60 60 l2 -6 l2 6 M80 60 l2 -6 l2 6 M98 60 l2 -6 l2 6" stroke="#15803d" strokeWidth="2" fill="none" />}
     </svg>
   );

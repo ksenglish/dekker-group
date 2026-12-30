@@ -723,9 +723,9 @@ router.put('/deck', authenticate, requireRole('admin', 'office'), async (req, re
 
 // ── How we build a retaining wall (Kyle, 30/12/2026) ───────────────────────
 //
-// Which post for which height and how far apart, how deep posts go, the
-// rails and drainage, labour and extras, and which Price List item each part
-// is. Edited in Presenter Setup › Retaining Wall Calculator.
+// Which post for which height and how far apart (by height, Kyle 31/12),
+// how deep posts go, the rails, top caps and drainage, labour and extras, and
+// which Price List item each part is. Edited in Presenter Setup › Retaining Wall Calculator.
 router.get('/retaining-wall', authenticate, async (req, res) => {
   try {
     const { rows } = await pool.query(`SELECT value FROM settings WHERE key = 'retaining_wall_spec'`);
@@ -747,8 +747,17 @@ router.put('/retaining-wall', authenticate, requireRole('admin', 'office'), asyn
   if (!above(r.consentOverMm)) return res.status(400).json({ error: 'The height to warn about consent over has to be above zero' });
   const posts = Array.isArray(spec.posts) ? spec.posts : [];
   if (!posts.length) return res.status(400).json({ error: 'Keep at least one post' });
-  if (posts.some(p => !String(p?.label || '').trim() || !above(p?.upToMm) || !above(p?.spacingMm))) {
-    return res.status(400).json({ error: 'Every post needs a name, the height it\u2019s for, and its spacing' });
+  if (posts.some(p => !String(p?.label || '').trim() || !above(p?.upToMm))) {
+    return res.status(400).json({ error: 'Every post needs a name and the height it\u2019s for' });
+  }
+  // Post centres go by the wall's height (Kyle, 31/12/2026).
+  const spacing = Array.isArray(spec.spacing) ? spec.spacing : [];
+  if (!spacing.length || spacing.some(b => !above(b?.upToMm) || !above(b?.mm))) {
+    return res.status(400).json({ error: 'Every post centre needs the height it\u2019s for and a distance' });
+  }
+  if (spec.caps !== undefined && (!Array.isArray(spec.caps)
+    || spec.caps.some(c => !above(c?.widthMm) || !Array.isArray(c?.lengths) || !c.lengths.some(l => above(l?.mm))))) {
+    return res.status(400).json({ error: 'Every top cap needs a width and at least one length' });
   }
   if (posts.some(p => !Array.isArray(p.lengths) || !p.lengths.some(l => above(l?.mm)))) {
     return res.status(400).json({ error: 'Every post needs at least one length' });

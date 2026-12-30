@@ -10,6 +10,9 @@ import own from './DeckSetup.module.css';
 // post for which height and how far apart, how deep they go, the rails and
 // their lengths, the drainage, labour, the extras, and which Price List
 // product each part is.
+//
+// Kyle, 31/12/2026: post centres go by the wall's height, not the post; the
+// top caps; digging out behind the wall and taking the spoil away.
 
 const RULES = [
   ['embedPerHeight', 'Posts go into the ground', '× the height out of it', 'Added to the height to choose the post length', 0.1],
@@ -27,6 +30,7 @@ const LABOUR = [
   ['perPost', 'costPerPost', 'Each post', 'per post', 'Digging, setting and concreting'],
   ['perRailMetre', 'costPerRailMetre', 'Rails', 'per metre of rail', 'Cutting and screwing on'],
   ['perDrainMetre', 'costPerDrainMetre', 'Drainage', 'per metre of wall', 'Filter cloth, coil drain, metal and topsoil'],
+  ['perCapMetre', 'costPerCapMetre', 'Top cap', 'per metre of cap', 'When a top cap is asked for'],
   ['perM2', 'costPerM2', 'Anything else', 'per m² of wall face', ''],
 ];
 
@@ -57,6 +61,8 @@ export default function RetainingWallSetup() {
   const set = patch => { setMsg(''); setSpec(s => ({ ...s, ...patch })); };
   const rule = (k, v) => set({ rules: { ...spec.rules, [k]: v } });
   const postRow = (i, patch) => set({ posts: spec.posts.map((p, n) => (n === i ? { ...p, ...patch } : p)) });
+  const bandRow = (i, patch) => set({ spacing: spec.spacing.map((b, n) => (n === i ? { ...b, ...patch } : b)) });
+  const capRow = (i, patch) => set({ caps: spec.caps.map((c, n) => (n === i ? { ...c, ...patch } : c)) });
 
   async function save() {
     setSaving(true); setError(''); setMsg('');
@@ -81,7 +87,7 @@ export default function RetainingWallSetup() {
       <button type="button" className={styles.head} onClick={() => setOpen(o => !o)}>
         <span>
           <strong>Retaining Wall Calculator</strong>
-          <em>Timber pole walls: posts by height, rails, drainage, labour and extras, and which Price List item each part is</em>
+          <em>Timber pole walls: posts and centres by height, rails, top caps, drainage, labour and extras, and which Price List item each part is</em>
         </span>
         <span className={styles.chev}>{open ? '▾' : '▸'}</span>
       </button>
@@ -123,9 +129,6 @@ export default function RetainingWallSetup() {
                 <label>For walls up to
                   <span className={styles.numField}>{num(p.upToMm, v => postRow(i, { upToMm: v }), `${p.label} up to`)}<em>mm high</em></span>
                 </label>
-                <label>At
-                  <span className={styles.numField}>{num(p.spacingMm, v => postRow(i, { spacingMm: v }), `${p.label} spacing`)}<em>mm centres</em></span>
-                </label>
                 <label>Size
                   <span className={styles.numField}>{num(p.sizeMm, v => postRow(i, { sizeMm: v }), `${p.label} size`)}<em>mm, {p.shape === 'square' ? 'square' : 'small end diameter'}</em></span>
                 </label>
@@ -150,6 +153,20 @@ export default function RetainingWallSetup() {
             </div>
           ))}
 
+          <h4 className={styles.sub}>Post centres by height</h4>
+          <p className={styles.note}>How far apart the posts go, by how high the run is, whichever post it is. The first row it&rsquo;s within is used.</p>
+          <div className={own.table} data-testid="wall-spacing">
+            <div className={own.headRow}><div>Walls up to (mm)</div><div>Centres (mm)</div><div /></div>
+            {spec.spacing.map((b, i) => (
+              <div key={i} className={own.rowPile}>
+                {num(b.upToMm, v => bandRow(i, { upToMm: v }), 'Centres for walls up to')}
+                {num(b.mm, v => bandRow(i, { mm: v }), 'Post centres')}
+                <button type="button" className={own.x} aria-label="Remove" disabled={spec.spacing.length < 2} onClick={() => set({ spacing: spec.spacing.filter((_, n) => n !== i) })}>✕</button>
+              </div>
+            ))}
+          </div>
+          <button type="button" className={styles.reset} onClick={() => set({ spacing: [...spec.spacing, { upToMm: 0, mm: 1000 }] })}>+ A height</button>
+
           <h4 className={styles.sub}>Rails</h4>
           <div className={styles.rules}>
             <label>Called
@@ -168,6 +185,46 @@ export default function RetainingWallSetup() {
             ))}
           </div>
           <button type="button" className={styles.reset} onClick={() => set({ rail: { ...spec.rail, lengths: [...spec.rail.lengths, { mm: 0, productId: null }] } })}>+ A rail length</button>
+
+          <h4 className={styles.sub}>Top caps</h4>
+          <p className={styles.note}>When a top cap is asked for: wide enough to cover the post and the rail behind it. Each covers the posts ticked, cut from its lengths with the joints on a post.</p>
+          {spec.caps.map((c, i) => (
+            <div key={c.key} className={own.boardBlock} data-testid={`wall-cap-${c.key}`}>
+              <div className={styles.rules}>
+                <label>Called
+                  <input aria-label="Cap name" value={c.label} onChange={e => capRow(i, { label: e.target.value })} />
+                </label>
+                <label>Width
+                  <span className={styles.numField}>{num(c.widthMm, v => capRow(i, { widthMm: v }), `${c.label} width`)}<em>mm</em></span>
+                </label>
+                <label>Thickness
+                  <span className={styles.numField}>{num(c.thickMm, v => capRow(i, { thickMm: v }), `${c.label} thickness`)}<em>mm</em></span>
+                </label>
+                <label>On
+                  <span style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    {spec.posts.map(p => (
+                      <span key={p.key} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                        <input type="checkbox" aria-label={`${c.label} on ${p.label}`} checked={c.posts.includes(p.key)}
+                          onChange={e => capRow(i, { posts: e.target.checked ? [...c.posts, p.key] : c.posts.filter(k => k !== p.key) })} />
+                        {p.short}
+                      </span>
+                    ))}
+                  </span>
+                </label>
+              </div>
+              <div className={own.table}>
+                <div className={own.headRow}><div>Length (mm)</div><div>Product</div><div /></div>
+                {c.lengths.map((l, n) => (
+                  <div key={n} className={own.rowPile}>
+                    {num(l.mm, v => capRow(i, { lengths: c.lengths.map((x, k) => (k === n ? { ...x, mm: v } : x)) }), `${c.label} length`)}
+                    {pick(l.productId, id => capRow(i, { lengths: c.lengths.map((x, k) => (k === n ? { ...x, productId: id } : x)) }))}
+                    <button type="button" className={own.x} aria-label="Remove" onClick={() => capRow(i, { lengths: c.lengths.filter((_, k) => k !== n) })}>✕</button>
+                  </div>
+                ))}
+              </div>
+              <button type="button" className={styles.reset} onClick={() => capRow(i, { lengths: [...c.lengths, { mm: 0, productId: null }] })}>+ A length</button>
+            </div>
+          ))}
 
           <h4 className={styles.sub}>Screws, concrete and drainage</h4>
           <div className={styles.parts}>
@@ -239,6 +296,26 @@ export default function RetainingWallSetup() {
                     onClick={() => set({ disposal: { ...spec.disposal, bins: [...spec.disposal.bins, { id: `bin-${Date.now().toString(36)}`, m3: 0, price: 0, cost: 0, productId: null }] } })}>+ A bin size</button>
                 </>
               )}
+            </div>
+          ))}
+
+          {[['excavation', 'Excavating behind the wall', 'Digging out for the coil drain and drainage metal: the wall\u2019s face × the drainage depth'],
+            ['spoil', 'Removing the spoil', 'Taking what was dug out away']].map(([k, title, why]) => (
+            <div key={k}>
+              <h4 className={styles.sub}>{title}</h4>
+              <div className={styles.rules}>
+                <label>Charged
+                  <span className={styles.numField}>{num(spec[k].perM3, v => set({ [k]: { ...spec[k], perM3: v } }), `${title} charged`, 0.01)}<em>$ per m³</em></span>
+                  <em>{why}</em>
+                </label>
+                <label>Costs us
+                  <span className={styles.numField}>{num(spec[k].costPerM3, v => set({ [k]: { ...spec[k], costPerM3: v } }), `${title} costs us`, 0.01)}<em>$ per m³</em></span>
+                </label>
+                <label data-testid={`wall-${k}-product`}>Or a Price List product
+                  {pick(spec[k].productId, id => set({ [k]: { ...spec[k], productId: id } }))}
+                  <em>Its price per m³, cost and picture go on the quote line in place of the rates</em>
+                </label>
+              </div>
             </div>
           ))}
 
