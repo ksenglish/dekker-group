@@ -10,6 +10,7 @@ import styles from './SalesPresenter.module.css';
 import { overlayClose } from '../../lib/overlayClose';
 import CompositeDeckCalculator from './CompositeDeckCalculator';
 import DeckCalculator from './DeckCalculator';
+import RetainingWallCalculator from './RetainingWallCalculator';
 import UrbanFenceCalculator from './UrbanFenceCalculator';
 import PalingFenceTakeoff from './PalingFenceTakeoff';
 import PublicFenceBuilder from '../public/PublicFenceBuilder';
@@ -1199,7 +1200,7 @@ const SELF_PICK_CALCULATORS = new Set([
 // lay a boundary out in.
 const FULL_PAGE_CALCULATORS = new Set([
   'urban_fence', 'paling_fence_takeoff', 'composite_deck', 'paling_fence_guided',
-  'heatpump_guided', 'fence_online_trial', 'deck_build',
+  'heatpump_guided', 'fence_online_trial', 'deck_build', 'retaining_wall',
 ]);
 
 function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange, onRecommend, fullPage }) {
@@ -1214,6 +1215,8 @@ function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange,
   if (type === 'bdvair_positive_pressure') return <BDVAirPositivePressureCalculator onRecommend={onRecommend} onPick={onPick} onQuantityChange={onQuantityChange} />;
   // The whole deck: any decking, joists, bearers and piles (Kyle, 29/12/2026).
   if (type === 'deck_build') return <DeckCalculator jobId={jobId} onPick={onPick} onQuantityChange={onQuantityChange} />;
+  // A timber pole retaining wall (Kyle, 30/12/2026).
+  if (type === 'retaining_wall') return <RetainingWallCalculator jobId={jobId} onPick={onPick} onQuantityChange={onQuantityChange} />;
   if (type === 'composite_deck') return <CompositeDeckCalculator onRecommend={onRecommend} onPick={onPick} onQuantityChange={onQuantityChange} fullPage={fullPage} />;
   if (type === 'urban_fence') return <UrbanFenceCalculator onRecommend={onRecommend} onPick={onPick} product={product} onQuantityChange={onQuantityChange} fullPage={fullPage} />;
   if (type === 'paling_fence_takeoff') return <PalingFenceTakeoff onPick={onPick} onQuantityChange={onQuantityChange} fullPage={fullPage} />;

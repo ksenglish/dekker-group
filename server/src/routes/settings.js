@@ -721,6 +721,51 @@ router.put('/deck', authenticate, requireRole('admin', 'office'), async (req, re
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
+// ── How we build a retaining wall (Kyle, 30/12/2026) ───────────────────────
+//
+// Which post for which height and how far apart, how deep posts go, the
+// rails and drainage, labour and extras, and which Price List item each part
+// is. Edited in Presenter Setup › Retaining Wall Calculator.
+router.get('/retaining-wall', authenticate, async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT value FROM settings WHERE key = 'retaining_wall_spec'`);
+    res.json(rows[0]?.value || {});
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/retaining-wall', authenticate, requireRole('admin', 'office'), async (req, res) => {
+  const spec = req.body;
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    return res.status(400).json({ error: 'Send the whole specification' });
+  }
+  // What would make a take-off nonsense: posts no distance apart, rails
+  // covering no height, a post with no length to buy.
+  const above = v => Number.isFinite(Number(v)) && Number(v) > 0;
+  const r = spec.rules || {};
+  if (!above(r.embedPerHeight)) return res.status(400).json({ error: 'How far posts go into the ground has to be above zero' });
+  if (!above(r.railDepthMm)) return res.status(400).json({ error: 'How much height each rail covers has to be above zero' });
+  if (!above(r.consentOverMm)) return res.status(400).json({ error: 'The height to warn about consent over has to be above zero' });
+  const posts = Array.isArray(spec.posts) ? spec.posts : [];
+  if (!posts.length) return res.status(400).json({ error: 'Keep at least one post' });
+  if (posts.some(p => !String(p?.label || '').trim() || !above(p?.upToMm) || !above(p?.spacingMm))) {
+    return res.status(400).json({ error: 'Every post needs a name, the height it\u2019s for, and its spacing' });
+  }
+  if (posts.some(p => !Array.isArray(p.lengths) || !p.lengths.some(l => above(l?.mm)))) {
+    return res.status(400).json({ error: 'Every post needs at least one length' });
+  }
+  if (!Array.isArray(spec.rail?.lengths) || !spec.rail.lengths.some(l => above(l?.mm))) {
+    return res.status(400).json({ error: 'Keep at least one rail length' });
+  }
+  try {
+    await pool.query(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('retaining_wall_spec', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+      [JSON.stringify(spec)]
+    );
+    res.json(spec);
+  } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
 // ── Google Maps (Kyle, 28/12/2026) ──────────────────────────────────────────
 //
 // In place of OpenStreetMap for address search, the map and the online fence
