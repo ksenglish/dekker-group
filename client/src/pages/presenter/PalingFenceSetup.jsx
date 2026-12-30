@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import api from '../../lib/api';
 import { readSpec, DEFAULT_SPEC, newGate, STYLE_KEYS } from './palingFence';
+import InstallPhotoPreview from '../../components/calc/InstallPhotoPreview';
 import ProductPick from '../../components/calc/ProductPick';
 import styles from './PalingFenceSetup.module.css';
 
@@ -66,6 +67,9 @@ export default function PalingFenceSetup() {
   // drawing (its brochure), kept on a product of their own that's off the
   // Price List, so the quote shows them the way it shows any product's.
   const [uploading, setUploading] = useState('');
+  // Photos uploaded since the page opened, shown in their slot's preview
+  // (Kyle, 31/12/2026).
+  const [previews, setPreviews] = useState({});
   const readFile = file => new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result);
@@ -96,6 +100,7 @@ export default function PalingFenceSetup() {
       }
       const flag = field === 'mediaProductId' ? '' : field.replace('MediaProductId', '');
       const patch = { [field]: id, ...(kind === 'photo' ? { [flag ? `${flag}HasPhoto` : 'hasPhoto']: true } : { hasDrawing: true }) };
+      if (kind === 'photo') setPreviews(v => ({ ...v, [`${styleKey || ''}${field}${h.mm}`]: data }));
       if (styleKey) styleHeight(styleKey, h.mm, patch);
       else height(h.mm, patch);
       setMsg('Uploaded. Save to keep it with the calculator.');
@@ -321,15 +326,18 @@ export default function PalingFenceSetup() {
                     onChange={id => height(h.mm, { battenProductId: id })} />
                 </div>
               </div>
-              <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, margin: '2px 0 8px' }}>
+              <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', fontSize: 13, margin: '2px 0 8px' }} data-testid={`fence-photos-${h.mm}`}>
+                <InstallPhotoPreview productId={h.mediaProductId} local={previews[`mediaProductId${h.mm}`]} label={`Paling install photo, ${h.mm}mm`} />
                 <label style={{ cursor: 'pointer' }}>
                   📷 {uploading === `mediaProductId${h.mm}-photo` ? 'Uploading…' : h.hasPhoto ? 'Paling install photo ✓ (replace)' : 'Add the paling install photo'}
                   <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0])} />
                 </label>
+                <InstallPhotoPreview productId={h.battenMediaProductId} local={previews[`battenMediaProductId${h.mm}`]} label={`Batten install photo, ${h.mm}mm`} />
                 <label style={{ cursor: 'pointer' }}>
                   📷 {uploading === `battenMediaProductId${h.mm}-photo` ? 'Uploading…' : h.battenHasPhoto ? 'Batten install photo ✓ (replace)' : 'Add the batten install photo'}
                   <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0], null, 'battenMediaProductId')} />
                 </label>
+                <InstallPhotoPreview productId={h.slatMediaProductId} local={previews[`slatMediaProductId${h.mm}`]} label={`Slat install photo, ${h.mm}mm`} />
                 <label style={{ cursor: 'pointer' }}>
                   📷 {uploading === `slatMediaProductId${h.mm}-photo` ? 'Uploading…' : h.slatHasPhoto ? 'Slat install photo ✓ (replace)' : 'Add the slat install photo'}
                   <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0], null, 'slatMediaProductId')} />
@@ -528,6 +536,7 @@ export default function PalingFenceSetup() {
                 {st.heights.map(h => (
                   <div key={h.mm} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, marginTop: 4 }}>
                     <strong style={{ width: 70 }}>{h.mm}mm</strong>
+                    <InstallPhotoPreview productId={h.mediaProductId} local={previews[`${k}mediaProductId${h.mm}`]} label={`${st.label} install photo, ${h.mm}mm`} />
                     <label style={{ cursor: 'pointer' }}>
                       📷 {uploading === `${k}mediaProductId${h.mm}-photo` ? 'Uploading…' : h.hasPhoto ? 'Install photo ✓' : 'Install photo'}
                       <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0], k)} />

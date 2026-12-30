@@ -3,6 +3,12 @@
 // elevation along the top, the section through the wall below it (post,
 // rails, filter cloth, coil drain, drainage metal and topsoil), the
 // schedule, notes and the title block.
+//
+// Kyle, 31/12/2026: every run is drawn, in a plan from above and an
+// elevation with the runs unfolded at the corners, each at its own heights,
+// and the top cap where there is one.
+
+import { heightWords } from './retainingWall';
 
 export const W = 1400;
 export const H = 990;
@@ -46,42 +52,122 @@ function dim(x1, y1, x2, y2, label, side = 'above') {
 const hatch = id => `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="${SOIL}" stroke-width="1" opacity="0.45"/></pattern>`;
 const dots = id => `<pattern id="${id}" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.3" fill="#6b7280"/><circle cx="5.5" cy="5" r="1" fill="#6b7280"/></pattern>`;
 
-/** The wall seen from the front, at one scale both ways, within the box. */
-function elevation(take, bx, by, bw, bh) {
+/**
+ * Where each run lies on the ground, in metres: from the drawing it was
+ * drawn on, or, typed in, each run turning a right angle from the last
+ * (so three runs make a U: a return, the wall, a return).
+ */
+export function runGeometry(take, lines = null) {
+  const out = [];
+  if (Array.isArray(lines) && lines.length) {
+    for (const pts of lines) {
+      for (let i = 1; i < pts.length; i++) out.push({ a: pts[i - 1], b: pts[i] });
+    }
+    if (out.length === take.runs.length) return out;
+    out.length = 0;
+  }
+  let at = { x: 0, y: 0 }; let dir = 0; let lineNo = null; let offset = 0;
+  const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  for (const r of take.runs) {
+    if (lineNo !== null && r.line !== lineNo) { offset += 4; at = { x: 0, y: offset + 8 }; dir = 0; }
+    else if (lineNo !== null) dir = (dir + 1) % 4;
+    lineNo = r.line;
+    const [dx, dy] = dirs[dir];
+    const b = { x: at.x + dx * r.lengthM, y: at.y + dy * r.lengthM };
+    out.push({ a: at, b });
+    at = b;
+  }
+  // Typed: the first run is the return, so turn the U the right way up.
+  return out;
+}
+
+/** The runs from above, each named, with its length and its heights. */
+function planView(take, geo, bx, by, bw, bh) {
   const parts = [];
-  const { lengthMm, heightMm } = take;
-  const embed = take.posts.embedMm;
-  const totalH = heightMm + embed;
-  const s = Math.min((bw - 130) / lengthMm, (bh - 50) / totalH);
-  const wallW = lengthMm * s;
-  const x0 = bx + (bw - wallW) / 2;
-  const ground = by + 20 + heightMm * s;
-  const postW = Math.max(3, take.post.sizeMm * s);
-  // Ground, and below it the post depth dashed.
+  const xs = geo.flatMap(g => [g.a.x, g.b.x]); const ys = geo.flatMap(g => [g.a.y, g.b.y]);
+  const minX = Math.min(...xs); const maxX = Math.max(...xs); const minY = Math.min(...ys); const maxY = Math.max(...ys);
+  const s = Math.min((bw - 120) / Math.max(1, maxX - minX), (bh - 70) / Math.max(1, maxY - minY));
+  const ox = bx + (bw - (maxX - minX) * s) / 2 - minX * s;
+  const oy = by + 30 + (bh - 70 - (maxY - minY) * s) / 2 - minY * s;
+  const P = p => ({ x: ox + p.x * s, y: oy + p.y * s });
+  take.runs.forEach((r, i) => {
+    const g = geo[i]; if (!g) return;
+    const a = P(g.a); const b = P(g.b);
+    parts.push(line(a.x, a.y, b.x, b.y, `stroke="${TIMBER}" stroke-width="5" stroke-linecap="round"`));
+    // Posts along it.
+    for (let t = 0; t <= r.bays.length; t++) {
+      const f = t / r.bays.length;
+      parts.push(`<circle cx="${n(a.x + (b.x - a.x) * f)}" cy="${n(a.y + (b.y - a.y) * f)}" r="3.2" fill="${INK}"/>`);
+    }
+    const mx = (a.x + b.x) / 2; const my = (a.y + b.y) / 2;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    // Labels on the side away from the middle of the drawing.
+    let nx = -(b.y - a.y) / len; let ny = (b.x - a.x) / len;
+    const cx = ox + ((minX + maxX) / 2) * s; const cy = oy + ((minY + maxY) / 2) * s;
+    if ((mx - cx) * nx + (my - cy) * ny < 0) { nx = -nx; ny = -ny; }
+    const lx = mx + nx * 22; const ly = my + ny * 22;
+    const anchor = Math.abs(nx) > 0.6 ? (nx > 0 ? 'start' : 'end') : 'middle';
+    parts.push(text(lx, ly - 2, `Run ${r.n}: ${r.lengthM}m`, { size: 11.5, weight: 'bold', anchor }));
+    parts.push(text(lx, ly + 12, heightWords(r.startMm, r.endMm), { size: 10.5, fill: MUTED, anchor }));
+  });
+  return parts.join('');
+}
+
+/**
+ * Every run seen from the low side, laid end to end (unfolded at the
+ * corners), at one scale both ways: posts, rails, the cap, the heights at
+ * each end and the depth in the ground.
+ */
+function elevationView(take, bx, by, bw, bh) {
+  const parts = [];
+  const R = take.spec.rules;
+  const total = take.runs.reduce((t, r) => t + r.lengthMm, 0);
+  const deepest = Math.max(...take.posts.list.map(p => p.embedMm || 0));
+  const capT = take.cap ? Math.max(...take.runs.map(r => r.cap?.thickMm || 0)) : 0;
+  const tall = take.maxMm + capT + deepest;
+  const s = Math.min((bw - 80) / total, (bh - 60) / tall);
+  const x0 = bx + 40 + (bw - 80 - total * s) / 2;
+  const ground = by + 22 + (take.maxMm + capT) * s;
   parts.push(line(bx, ground, bx + bw, ground, `stroke="${SOIL}" stroke-width="2"`));
-  // Rails behind the posts, one row per 150.
-  const railH = take.spec.rules.railDepthMm * s;
-  for (let i = 0; i < take.rails.courses; i++) {
-    const top = ground - (i + 1) * railH;
-    const y = Math.max(top, ground - heightMm * s);
-    parts.push(rect(x0, y, wallW, ground - i * railH - y, RAIL, `stroke-width="${railH > 4 ? 0.6 : 0.3}"`));
+  let at = x0;
+  for (const [i, r] of take.runs.entries()) {
+    const prev = take.runs[i - 1]; const next = take.runs[i + 1];
+    const w = r.lengthMm * s;
+    const yAt = f => ground - (r.startMm + (r.endMm - r.startMm) * f) * s;
+    // Rails: the face, clipped to the run's top line.
+    const id = `rwrun${r.n}`;
+    parts.push(`<clipPath id="${id}"><path d="M${n(at)} ${n(ground)} L${n(at)} ${n(yAt(0))} L${n(at + w)} ${n(yAt(1))} L${n(at + w)} ${n(ground)} Z"/></clipPath>`);
+    parts.push(`<g clip-path="url(#${id})">`);
+    for (let k = 0; k < r.courses; k++) {
+      parts.push(rect(at, ground - (k + 1) * R.railDepthMm * s, w, R.railDepthMm * s, RAIL, `stroke-width="${R.railDepthMm * s > 4 ? 0.6 : 0.3}"`));
+    }
+    parts.push('</g>');
+    // The cap along the top.
+    if (take.cap && r.cap) {
+      const t = r.cap.thickMm * s;
+      parts.push(`<path d="M${n(at)} ${n(yAt(0))} L${n(at + w)} ${n(yAt(1))} L${n(at + w)} ${n(yAt(1) - t)} L${n(at)} ${n(yAt(0) - t)} Z" fill="#6b4423" stroke="${INK}" stroke-width="0.6"/>`);
+    }
+    // Posts, each as tall as the wall where it stands.
+    r.posts.forEach((p, t) => {
+      const x = at + (t / r.bays.length) * w;
+      const pw = Math.max(3, p.post.sizeMm * s);
+      parts.push(rect(x - pw / 2, ground - p.heightMm * s, pw, p.heightMm * s, TIMBER, 'stroke-width="0.6"'));
+      parts.push(rect(x - pw / 2, ground, pw, p.embedMm * s, 'none', 'stroke-width="0.6" stroke-dasharray="3 3"'));
+    });
+    // Corners, the run's name, its length and end heights.
+    parts.push(line(at, ground + 4, at, ground + deepest * s + 6, `stroke="${MUTED}" stroke-width="0.8" stroke-dasharray="2 3"`));
+    parts.push(dim(at, ground + deepest * s + 22, at + w, ground + deepest * s + 22, `Run ${r.n}: ${r.lengthMm}`, 'below'));
+    // Each end's height, once: a corner where both runs match is one figure.
+    const shared = prev && prev.line === r.line && prev.endMm === r.startMm;
+    if (!shared) parts.push(text(at + 4, yAt(0) - capT * s - 6, `${r.startMm}`, { size: 10.5, fill: MUTED }));
+    else parts.push(text(at, yAt(0) - capT * s - 6, `${r.startMm}`, { size: 10.5, fill: MUTED, anchor: 'middle' }));
+    const nextShares = next && next.line === r.line && next.startMm === r.endMm;
+    if (!nextShares) parts.push(text(at + w - 4, yAt(1) - capT * s - 6, `${r.endMm}`, { size: 10.5, fill: MUTED, anchor: 'end' }));
+    at += w;
   }
-  const bayMm = take.posts.spacingMm;
-  // Posts.
-  for (let i = 0; i < take.posts.count; i++) {
-    const cx = x0 + Math.min(lengthMm, i * bayMm) * s;
-    parts.push(rect(cx - postW / 2, ground - heightMm * s, postW, heightMm * s, TIMBER, 'stroke-width="0.6"'));
-    parts.push(rect(cx - postW / 2, ground, postW, embed * s, 'none', 'stroke-width="0.6" stroke-dasharray="3 3"'));
-  }
-  // Dimensions.
-  parts.push(dim(x0, ground + embed * s + 22, x0 + wallW, ground + embed * s + 22, `${lengthMm} (${take.lengthM}m)`, 'below'));
-  if (take.posts.count > 1) {
-    const x1 = x0; const x2 = x0 + bayMm * s;
-    parts.push(dim(x1, ground - heightMm * s - 10, x2, ground - heightMm * s - 10, `${bayMm} crs`));
-  }
-  parts.push(dim(x0 - 18, ground - heightMm * s, x0 - 18, ground, `${heightMm}`));
-  parts.push(dim(x0 - 18, ground, x0 - 18, ground + embed * s, `${embed}`));
-  parts.push(text(x0 + wallW + 8, ground - 4, 'Ground', { size: 10.5, fill: SOIL }));
+  parts.push(line(at, ground + 4, at, ground + deepest * s + 6, `stroke="${MUTED}" stroke-width="0.8" stroke-dasharray="2 3"`));
+  if (take.runs.length > 1) parts.push(text(x0, by + 8, 'Runs unfolded at the corners, left to right in order', { size: 10, fill: MUTED }));
+  parts.push(text(at + 8, ground - 4, 'Ground', { size: 10.5, fill: SOIL }));
   return parts.join('');
 }
 
@@ -89,12 +175,18 @@ function elevation(take, bx, by, bw, bh) {
 function section(take, x, y, boxW, boxH) {
   const parts = [];
   const R = take.spec.rules;
-  const { heightMm } = take;
-  const embed = take.posts.embedMm;
+  // At the tallest post.
+  const P = take.tallest;
+  const heightMm = P.heightMm;
+  const embed = P.embedMm;
+  const run = take.runs.find(r => r.n === P.run) || take.runs[0];
+  const cap = take.cap ? run.cap : null;
+  const capT = cap ? cap.thickMm : 0;
   const drainDepth = take.drainage.depthMm;
-  const s = Math.min((boxH - 70) / (heightMm + embed), (boxW - 330) / (take.post.sizeMm + R.railThickMm + drainDepth + 500));
-  const ground = y + 20 + heightMm * s;
-  const postW = take.post.sizeMm * s;
+  const metalHeightMm = Math.max(0, heightMm - R.railDepthMm);
+  const s = Math.min((boxH - 70) / (heightMm + capT + embed), (boxW - 330) / (Math.max(P.post.sizeMm + R.railThickMm, cap?.widthMm || 0) + drainDepth + 500));
+  const ground = y + 20 + (heightMm + capT) * s;
+  const postW = P.post.sizeMm * s;
   const px = x + 120;
   const railX = px + postW;
   const railW = R.railThickMm * s;
@@ -102,7 +194,7 @@ function section(take, x, y, boxW, boxH) {
   const drainW = drainDepth * s;
   const backX = clothX + drainW;
   const top = ground - heightMm * s;
-  const metalTop = ground - take.drainage.metalHeightMm * s;
+  const metalTop = ground - metalHeightMm * s;
   const soilTop = top;
   const right = backX + 120;
 
@@ -121,10 +213,16 @@ function section(take, x, y, boxW, boxH) {
   parts.push(rect(clothX, top, drainW, metalTop - top, '#7c5a2b', 'stroke-width="0.6" fill-opacity="0.55"'));
   // Post, and rails on its back face.
   parts.push(rect(px, top, postW, heightMm * s + embed * s, TIMBER, 'stroke-width="1"'));
-  for (let i = 0; i < take.rails.courses; i++) {
+  const courses = Math.ceil(heightMm / R.railDepthMm - 1e-9);
+  for (let i = 0; i < courses; i++) {
     const yb = ground - i * R.railDepthMm * s;
     const yt = Math.max(top, ground - (i + 1) * R.railDepthMm * s);
     parts.push(rect(railX, yt, railW, yb - yt, RAIL, 'stroke-width="0.8"'));
+  }
+  // The cap, over the post and the rail behind it.
+  if (cap) {
+    const cw = cap.widthMm * s;
+    parts.push(rect(px - (cw - postW - railW) / 2, top - capT * s, cw, capT * s, '#6b4423', 'stroke-width="1"'));
   }
   // Filter cloth: up the back of the rails and under the metal.
   parts.push(`<path d="M${n(clothX + 1.5)} ${n(top)} L${n(clothX + 1.5)} ${n(ground + 2)} L${n(backX)} ${n(ground + 2)}" fill="none" stroke="#1d4ed8" stroke-width="2" stroke-dasharray="6 3"/>`);
@@ -135,6 +233,7 @@ function section(take, x, y, boxW, boxH) {
 
   // Dimensions.
   parts.push(dim(px - 40, top, px - 40, ground, `${heightMm}`));
+  if (cap) parts.push(dim(px - 40, top - capT * s, px - 40, top, ''));
   parts.push(dim(px - 40, ground, px - 40, ground + embed * s, `${embed}`));
   parts.push(dim(clothX, top - 14, backX, top - 14, `${drainDepth}`));
 
@@ -146,10 +245,12 @@ function section(take, x, y, boxW, boxH) {
     out.push(line(lx - 4, yy - 4, toX, toY, `stroke="${MUTED}" stroke-width="0.7"`));
     return out.join('');
   };
-  const len = (take.posts.lengthMm / 1000).toFixed(1);
-  parts.push(label(top + 4, `${take.spec.components.topsoil.label.replace(/ \(m³\)/, '')} ${take.drainage.topsoilMm}mm`, 'Over the drainage metal', clothX + drainW * 0.7, top + (metalTop - top) / 2));
-  parts.push(label(top + 40, `${take.post.short} post, ${len}m`, `${take.posts.spacingMm} centres, concreted`, px + postW / 2, top + 30));
-  parts.push(label(top + 76, `${take.spec.rail.label.replace(/ rail$/, '')} rails`, `${take.rails.courses} high, ${take.spec.components.screw.label.toLowerCase()}`, railX + railW / 2, top + (ground - top) * 0.35));
+  const len = (P.lengthMm / 1000).toFixed(1);
+  const ly0 = cap ? top - 32 : top + 4;
+  if (cap) parts.push(label(ly0, cap.label, `${capT}mm, over the post and rail`, px + postW / 2, top - capT * s / 2));
+  parts.push(label(ly0 + (cap ? 36 : 0), `${take.spec.components.topsoil.label.replace(/ \(m³\)/, '')} ${take.drainage.topsoilMm}mm`, 'Over the drainage metal', clothX + drainW * 0.7, top + (metalTop - top) / 2));
+  parts.push(label(top + 40, `${P.post.short} post, ${len}m`, `${run.spacingMm} centres, concreted`, px + postW / 2, top + 30));
+  parts.push(label(top + 76, `${take.spec.rail.label.replace(/ rail$/, '')} rails`, `${courses} high, ${take.spec.components.screw.label.toLowerCase()}`, railX + railW / 2, top + (ground - top) * 0.35));
   parts.push(label(top + 112, 'Drainage metal', `To the underside of the top rail`, clothX + drainW * 0.6, metalTop + (ground - metalTop) * 0.45));
   parts.push(label(top + 148, 'Filter cloth', 'Behind the rails and under the metal', clothX + 1.5, top + (ground - top) * 0.75, '#1d4ed8'));
   parts.push(label(top + 184, take.spec.components.drain.label, 'Along the bottom of the wall', clothX + dr * 2 + 6, ground - dr - 2));
@@ -161,43 +262,57 @@ function section(take, x, y, boxW, boxH) {
 
 function scheduleRows(take) {
   const d = take.drainage;
-  return [
-    ['Wall', `${take.lengthM}m long × ${take.heightMm}mm high (${take.faceM2}m²)`],
-    ['Posts', `${take.posts.count} × ${take.post.label}, ${(take.posts.lengthMm / 1000).toFixed(1)}m`],
-    ['Centres', `${take.posts.spacingMm}mm, ${take.posts.embedMm}mm in the ground`],
-    ['Rails', `${take.rails.courses} rows, ${take.rails.metres}m: ${take.rails.cut.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(' + ') || 'by the metre'}`],
+  const len = mm => `${(mm / 1000).toFixed(1)}m`;
+  const rows = [
+    ['Wall', `${take.lengthM}m in ${take.runs.length} run${take.runs.length === 1 ? '' : 's'}, ${heightWords(take.minMm, take.maxMm)} high (${take.faceM2}m²)`],
+    ['Posts', take.posts.groups.map(g => `${g.count} × ${g.post.short} ${len(g.lengthMm)}`).join(', ')],
+    ['Centres', [...new Set(take.runs.map(r => r.setSpacingMm))].map(x => `${x}mm`).join(' / ') + `${take.posts.corners ? `, ${take.posts.corners} corner post${take.posts.corners === 1 ? '' : 's'} shared` : ''}`],
+    ['Rails', `${take.rails.metres}m: ${take.rails.cut.byLength.map(l => `${l.count} × ${len(l.mm)}`).join(' + ') || 'by the metre'}`],
+  ];
+  for (const c of take.caps) rows.push(['Cap', `${c.cap.label}, ${c.metres}m: ${c.cut.byLength.map(l => `${l.count} × ${len(l.mm)}`).join(' + ')}`]);
+  rows.push(
     ['Screws', `${take.screws} (${take.spec.rules.screwsPerRailPerPost} per rail at each post)`],
     ['Concrete', `${take.concreteBags} bags`],
-    ['Cloth', `${d.clothM2}m²`],
-    ['Drain', `${d.drainM}m coil drain`],
-    ['Metal', `${d.metalM3}m³ drainage metal`],
-    ['Topsoil', `${d.topsoilM3}m³`],
-  ];
+    ['Drainage', `${d.clothM2}m² cloth, ${d.drainM}m coil drain`],
+    ['Metal', `${d.metalM3}m³ drainage metal, ${d.topsoilM3}m³ topsoil`],
+  );
+  return rows;
 }
 
 /** The same wall gets the same number. */
 export function wallDrawingNumber(take) {
-  return `RW-${take.post.key.toUpperCase()}-${take.heightMm}-${Math.round(take.lengthM * 10)}`;
+  return `RW-${take.post.key.toUpperCase()}-${take.maxMm}-${Math.round(take.lengthM * 10)}-R${take.runs.length}${take.cap ? '-C' : ''}`;
 }
 
-/** The whole sheet. opts: { logo, company, date, title } */
+/** The whole sheet. opts: { logo, company, date, title, lines } (lines: the runs as drawn, in metres) */
 export function wallDrawingSvg(take, opts = {}) {
   const parts = [];
   const date = opts.date || new Date().toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' });
   parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`);
   parts.push(rect(20, 20, W - 40, H - 40, 'none', 'stroke-width="2"'));
-  parts.push(viewTitle(40, 52, 'ELEVATION', `From the low side. ${take.posts.count} posts, ${take.rails.courses} rows of rails behind them, every rail joint on a post`));
-  parts.push(elevation(take, 30, 92, W - 60, 318));
+  parts.push(viewTitle(40, 52, 'PLAN', `${take.runs.length} run${take.runs.length === 1 ? '' : 's'}, ${take.lengthM}m`));
+  parts.push(planView(take, runGeometry(take, opts.lines), 30, 70, 420, 340));
+  parts.push(line(460, 40, 460, 410, `stroke="${MUTED}" stroke-dasharray="2 4"`));
+  parts.push(viewTitle(480, 52, 'ELEVATION', `From the low side. ${take.posts.count} posts, rails behind them${take.cap ? ', top cap' : ''}; every joint on a post`));
+  parts.push(elevationView(take, 470, 86, W - 500, 324));
   parts.push(line(30, 420, W - 30, 420, `stroke="${MUTED}" stroke-dasharray="2 4"`));
-  parts.push(viewTitle(40, 448, 'SECTION', 'Through a post'));
+  parts.push(viewTitle(40, 448, 'SECTION', `Through the tallest post (run ${take.tallest.run})`));
   parts.push(section(take, 40, 470, 600, 490));
 
   let sy = 448;
   const sx = 680;
   parts.push(text(sx, sy, 'SCHEDULE', { size: 13, weight: 'bold' }));
   for (const [k, v] of scheduleRows(take)) {
-    sy += 19;
-    parts.push(text(sx, sy, k, { size: 11, fill: MUTED }) + text(sx + 64, sy, v, { size: 11.5 }));
+    // Long rows wrap at their commas.
+    const rows = [''];
+    for (const bit of v.split(', ')) {
+      const cur = rows[rows.length - 1];
+      if (cur && `${cur}, ${bit}`.length > 58) rows.push(bit); else rows[rows.length - 1] = cur ? `${cur}, ${bit}` : bit;
+    }
+    rows.forEach((r, j) => {
+      sy += j ? 15 : 19;
+      parts.push((j ? '' : text(sx, sy, k, { size: 11, fill: MUTED })) + text(sx + 64, sy, r, { size: 11.5 }));
+    });
   }
   const notes = [
     `Posts ${take.spec.rules.embedPerHeight} × the exposed height into the ground (at least ${take.spec.rules.minEmbedMm}mm). Check on site.`,
@@ -219,7 +334,7 @@ export function wallDrawingSvg(take, opts = {}) {
   const tx = 1060; const ty = 640; const tw = W - 20 - tx; const th = H - 20 - ty;
   parts.push(rect(tx, ty, tw, th, '#ffffff', 'stroke-width="1.5"'));
   parts.push(text(tx + 12, ty + 22, 'DRAWING', { size: 10, fill: MUTED }));
-  const title = opts.title || `Retaining wall, ${take.lengthM}m × ${take.heightMm}mm`;
+  const title = opts.title || `Retaining wall, ${take.lengthM}m, ${heightWords(take.minMm, take.maxMm)}`;
   parts.push(text(tx + 12, ty + 44, title, { size: title.length > 34 ? 12.5 : 15, weight: 'bold' }));
   parts.push(line(tx, ty + 62, tx + tw, ty + 62));
   const row = (label, value, x, yy, size = 12.5) => text(x, yy, label, { size: 10, fill: MUTED }) + text(x, yy + 18, value, { size, weight: 'bold' });
