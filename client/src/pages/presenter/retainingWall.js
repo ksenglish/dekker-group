@@ -93,6 +93,9 @@ export const DEFAULT_WALL_SPEC = {
     concreteBagsPerPost: 2,
     drainageDepthMm: 400,     // the drainage metal, from the back of the wall
     topsoilMm: 150,
+    // A slope cut back behind the wall: the face left at the back is battered
+    // back this far across for each unit up, to tie into the slope (1:1).
+    batterRatio: 1,
   },
   rail: {
     label: '150 x 50 H4 rail',
@@ -312,6 +315,31 @@ export function railCut({ lengthMm, spacingMm, courses, stock }) {
 
 const bigger = (spec, a, b) => (spec.posts.indexOf(a) >= spec.posts.indexOf(b) ? a : b);
 
+/**
+ * The dig-out for a slope cut back, per run, in m³. The ground rises evenly
+ * from the top of the wall: `riseMm` above it at the run's height back.
+ * Cut flat to that distance: a wedge, ½ × back × rise. The face left at the
+ * back, `rise` high, battered back at `batter` across for 1 up until it
+ * meets the slope, which keeps rising: a triangle, ½ × rise × how far back
+ * the batter meets the slope.
+ */
+export function cutBackVolume({ plan, riseMm, batter = 1 }) {
+  const rise = riseMm / 1000;
+  let flat = 0; let bat = 0; let steep = false;
+  for (const r of plan) {
+    const back = (r.startMm + r.endMm) / 2 / 1000;
+    if (!(back > 0)) continue;
+    flat += 0.5 * back * rise * r.lengthM;
+    const slope = rise / back;          // up for 1 across
+    const up = batter > 0 ? 1 / batter : Infinity;
+    let reach;                          // across, from the back of the cut to where the batter meets the slope
+    if (up > slope * 1.05) reach = rise / (up - slope);
+    else { reach = rise * batter; steep = true; }
+    bat += 0.5 * rise * reach * r.lengthM;
+  }
+  return { flatM3: r3(flat), batterM3: r3(bat), m3: r3(flat + bat), riseMm, steep };
+}
+
 /** Runs as the calculator is given them: { lengthM, startMm, endMm, line }. */
 export function readRuns(runs) {
   return (Array.isArray(runs) ? runs : []).map((r, i) => {
@@ -328,7 +356,7 @@ export function readRuns(runs) {
  * every run in place of the one each run's height calls for. cap: true for
  * a top cap.
  */
-export function wallTakeOff({ runs: given, surcharge = 'none', slopeCut = false, cap = false, spec: stored, products = [], postKey = null }) {
+export function wallTakeOff({ runs: given, surcharge = 'none', slopeCut = false, cutRiseMm = 0, cap = false, spec: stored, products = [], postKey = null }) {
   const spec = readWallSpec(stored);
   const runs = readRuns(given);
   if (!runs.length) return null;
@@ -438,6 +466,12 @@ export function wallTakeOff({ runs: given, surcharge = 'none', slopeCut = false,
   const over = plan.filter(r => r.maxMm > r.post.upToMm);
   if (over.length) warnings.push(`${over[0].post.label}s are set up for walls up to ${over[0].post.upToMm}mm.`);
 
+  // A slope cut back (Kyle, 31/12/2026): dug flat behind each run back as
+  // far as the run is high, then the face left at the back battered back to
+  // tie into the slope. Both go on the excavation and spoil allowance.
+  const cutBack = surcharge === 'slope' && slopeCut && cutRiseMm > 0 ? cutBackVolume({ plan, riseMm: cutRiseMm, batter: R.batterRatio }) : null;
+  if (cutBack?.steep) warnings.push('The slope behind is steeper than the batter set up, so the cut-back can\u2019t tie into it as drawn. Check the dig-out on site.');
+
   const tallest = posts.reduce((a, b) => (b.heightMm > a.heightMm ? b : a));
   return {
     runs: plan, lengthM, faceM2, maxMm, minMm: Math.min(...plan.map(r => r.minMm)), heightMm: maxMm, surcharge, slopeCut: !!slopeCut, consent, cap: !!cap,
@@ -448,7 +482,9 @@ export function wallTakeOff({ runs: given, surcharge = 'none', slopeCut = false,
     caps,
     screws, concreteBags: posts.length * R.concreteBagsPerPost,
     drainage: { clothM2: faceM2, drainM: lengthM, metalM3, topsoilM3, depthMm: R.drainageDepthMm, topsoilMm: R.topsoilMm },
-    excavationM3: r3(faceM2 * (R.drainageDepthMm / 1000)),
+    cutBack,
+    drainDigM3: r3(faceM2 * (R.drainageDepthMm / 1000)),
+    excavationM3: r3(faceM2 * (R.drainageDepthMm / 1000) + (cutBack ? cutBack.m3 : 0)),
     warnings,
     spec,
   };
@@ -699,13 +735,15 @@ function m3Line({ cfg, products, qty, key, label, wording }) {
 }
 
 /** Digging out behind the wall for the coil drain and drainage metal. */
-export function wallExcavationLine({ m3, spec, products = [] }) {
+export function wallExcavationLine({ m3, cutBack = null, spec, products = [] }) {
   const s = readWallSpec(spec);
   return m3Line({
     cfg: s.excavation, products, qty: m3, key: 'excavate',
-    label: 'Dig out behind the wall for the drainage',
+    label: cutBack ? 'Dig out behind the wall for the drainage, and cut back the slope' : 'Dig out behind the wall for the drainage',
     wording: {
-      main: `Excavate about ${r3(m3)}m³ of spoil behind the wall, ${s.rules.drainageDepthMm}mm deep, for the coil drain and drainage metal.`,
+      main: cutBack
+        ? `Excavate about ${r3(m3)}m³ of spoil behind the wall: ${s.rules.drainageDepthMm}mm deep for the coil drain and drainage metal, and cutting the slope back flat behind the wall as far as it is high, battered back to tie into the slope (about ${cutBack.m3}m³ of it).`
+        : `Excavate about ${r3(m3)}m³ of spoil behind the wall, ${s.rules.drainageDepthMm}mm deep, for the coil drain and drainage metal.`,
       inclusions: [],
       exclusions: [],
     },

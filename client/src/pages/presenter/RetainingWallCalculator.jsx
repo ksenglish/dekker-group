@@ -9,7 +9,7 @@ import { deckSvgToPng } from './deckDrawing';
 import {
   readWallSpec, wallTakeOff, priceWall, wallWording, wallOrder, wallLineProduct,
   wallDemolishLine, wallBins, wallDisposalLine, wallPaintLine, wallSculptLine, wallLawnLine,
-  wallExcavationLine, wallSpoilLine, SURCHARGES, CONSENT_WARNING, heightWords, capFor, wallSurcharged,
+  wallExcavationLine, wallSpoilLine, SURCHARGES, CONSENT_WARNING, heightWords, capFor, wallSurcharged, cutBackVolume,
 } from './retainingWall';
 import MapMeasure from './MapMeasure';
 import { MeasureGlyph } from './palingArt';
@@ -93,7 +93,8 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
       }
       if (id === 'heights' && JSON.stringify(a.heights) !== JSON.stringify(value)) delete next.post;
       if (id === 'excavate' && !value) delete next.spoil;
-      if (id === 'surcharge' && value !== 'slope') delete next.slopeCut;
+      if (id === 'surcharge' && value !== 'slope') { delete next.slopeCut; delete next.cutRise; }
+      if (id === 'slopeCut' && !value) delete next.cutRise;
       if (id === 'demolish' && !value) { delete next.oldWall; delete next.dispose; }
       if (id === 'oldWall') delete next.dispose;
       if (id === 'sculpt' && !value) delete next.sculptM2;
@@ -110,6 +111,10 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
   const tallestMm = Math.max(0, ...runs.flatMap(r => [r.startMm, r.endMm]));
   const faceM2 = r2(runs.reduce((t, r) => t + r.lengthM * (r.startMm + r.endMm) / 2000, 0));
   const consent = (tallestMm > spec.rules.consentOverMm) || wallSurcharged(answers.surcharge, answers.slopeCut === true);
+
+  const shownCut = useMemo(() => (answers.surcharge === 'slope' && answers.slopeCut === true && Number(answers.cutRise) > 0 && runs.length
+    ? cutBackVolume({ plan: runs, riseMm: Number(answers.cutRise), batter: spec.rules.batterRatio }) : null),
+  [answers.surcharge, answers.slopeCut, answers.cutRise, runs, spec]);
 
   const steps = useMemo(() => {
     const oldM2 = Number(answers.oldWall?.m2) || 0;
@@ -175,6 +180,14 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
         ],
       },
       {
+        id: 'cutRise',
+        when: a => a.surcharge === 'slope' && a.slopeCut === true,
+        question: 'How much does the ground rise behind the wall?',
+        hint: `Above the top of the wall, as far back as the wall is high: how deep the cut-back is at its back. It\u2019s dug out flat, then battered back ${spec.rules.batterRatio}:1 to tie into the slope, and goes on the excavation.`,
+        kind: 'custom',
+        render: ({ value, set }) => <NumberAsk value={value} set={set} unit="mm" label="Ground rise" step="50" whole />,
+      },
+      {
         id: 'post',
         question: 'Posts and rails',
         hint: 'Worked out from the height. Check it and carry on, or pick another post.',
@@ -236,10 +249,10 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
       {
         id: 'excavate',
         question: 'Excavating behind the wall?',
-        hint: `Digging out ${spec.rules.drainageDepthMm}mm behind the wall for the coil drain and drainage metal: about ${r3(faceM2 * spec.rules.drainageDepthMm / 1000)}m³. ${m3Hint(spec.excavation, 'excavation')}`,
+        hint: `Digging out ${spec.rules.drainageDepthMm}mm behind the wall for the coil drain and drainage metal: about ${r3(faceM2 * spec.rules.drainageDepthMm / 1000)}m³${shownCut ? `, and ${shownCut.m3}m³ cutting back the slope` : ''}. ${m3Hint(spec.excavation, 'excavation')}`,
         kind: 'choice',
         options: [
-          { value: true, label: 'Yes', sub: faceM2 ? `About ${r3(faceM2 * spec.rules.drainageDepthMm / 1000)}m³ of spoil` : 'Dig out behind the wall', node: <GroundGlyph dug /> },
+          { value: true, label: 'Yes', sub: faceM2 ? `About ${r3(faceM2 * spec.rules.drainageDepthMm / 1000 + (shownCut?.m3 || 0))}m³ of spoil` : 'Dig out behind the wall', node: <GroundGlyph dug /> },
           { value: false, label: 'No', sub: 'Already dug, or not needed', node: <WallGlyph none /> },
         ],
       },
@@ -291,7 +304,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
         render: ({ value, set }) => <NumberAsk value={value} set={set} unit="m²" label="Lawn area" step="1" />,
       },
     ];
-  }, [spec, answers.oldWall, answers.measure, answers.post, runList, runs, lengthM, tallestMm, faceM2, mapsKey, jobId, site]);
+  }, [spec, answers.oldWall, answers.measure, answers.post, runList, runs, lengthM, tallestMm, faceM2, mapsKey, jobId, site, shownCut]);
 
   const done = useMemo(() => {
     const shown = visibleSteps(steps, answers);
@@ -300,8 +313,8 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
 
   // The wall as far as it's answered: the drawing shows from length and height.
   const shown = useMemo(() => (runs.length
-    ? wallTakeOff({ runs, surcharge: answers.surcharge || 'none', slopeCut: answers.slopeCut === true, cap: !!answers.cap, spec, products, postKey: answers.post?.post || null })
-    : null), [runs, answers.surcharge, answers.slopeCut, answers.cap, answers.post, spec, products]);
+    ? wallTakeOff({ runs, surcharge: answers.surcharge || 'none', slopeCut: answers.slopeCut === true, cutRiseMm: Number(answers.cutRise) || 0, cap: !!answers.cap, spec, products, postKey: answers.post?.post || null })
+    : null), [runs, answers.surcharge, answers.slopeCut, answers.cutRise, answers.cap, answers.post, spec, products]);
   const shownPrice = useMemo(() => (shown ? priceWall({ take: shown, products }) : null), [shown, products]);
   const take = done ? shown : null;
   const priced = take ? shownPrice : null;
@@ -321,7 +334,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
       }
     }
     if (answers.excavate && take.excavationM3 > 0) {
-      const e = wallExcavationLine({ m3: take.excavationM3, spec, products });
+      const e = wallExcavationLine({ m3: take.excavationM3, cutBack: take.cutBack, spec, products });
       if (e) out.push({ ...e, key: 'excavate', name: `Excavation behind the wall — ${take.excavationM3}m³` });
       if (answers.spoil) {
         const sp = wallSpoilLine({ m3: take.excavationM3, spec, products });

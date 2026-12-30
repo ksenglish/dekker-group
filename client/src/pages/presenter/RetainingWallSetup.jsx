@@ -25,6 +25,7 @@ const RULES = [
   ['concreteBagsPerPost', 'Concrete', 'bags per post'],
   ['drainageDepthMm', 'Drainage metal', 'mm deep behind the wall', 'From the bottom up to the underside of the top rail'],
   ['topsoilMm', 'Topsoil', 'mm over the metal'],
+  ['batterRatio', 'A slope cut back is battered', 'across for 1 up', 'The face left at the back of the cut-back, to tie into the slope. Goes on the excavation', 0.1],
 ];
 
 const LABOUR = [
