@@ -9,7 +9,7 @@ import { deckSvgToPng } from './deckDrawing';
 import {
   readWallSpec, wallTakeOff, priceWall, wallWording, wallOrder, wallLineProduct,
   wallDemolishLine, wallBins, wallDisposalLine, wallPaintLine, wallSculptLine, wallLawnLine,
-  wallExcavationLine, wallSpoilLine, SURCHARGES, CONSENT_WARNING, heightWords, capFor,
+  wallExcavationLine, wallSpoilLine, SURCHARGES, CONSENT_WARNING, heightWords, capFor, wallSurcharged,
 } from './retainingWall';
 import MapMeasure from './MapMeasure';
 import { MeasureGlyph } from './palingArt';
@@ -93,6 +93,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
       }
       if (id === 'heights' && JSON.stringify(a.heights) !== JSON.stringify(value)) delete next.post;
       if (id === 'excavate' && !value) delete next.spoil;
+      if (id === 'surcharge' && value !== 'slope') delete next.slopeCut;
       if (id === 'demolish' && !value) { delete next.oldWall; delete next.dispose; }
       if (id === 'oldWall') delete next.dispose;
       if (id === 'sculpt' && !value) delete next.sculptM2;
@@ -108,7 +109,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
   const lengthM = r2(runList.reduce((t, r) => t + r.lengthM, 0));
   const tallestMm = Math.max(0, ...runs.flatMap(r => [r.startMm, r.endMm]));
   const faceM2 = r2(runs.reduce((t, r) => t + r.lengthM * (r.startMm + r.endMm) / 2000, 0));
-  const consent = (tallestMm > spec.rules.consentOverMm) || (answers.surcharge && answers.surcharge !== 'none');
+  const consent = (tallestMm > spec.rules.consentOverMm) || wallSurcharged(answers.surcharge, answers.slopeCut === true);
 
   const steps = useMemo(() => {
     const oldM2 = Number(answers.oldWall?.m2) || 0;
@@ -159,6 +160,19 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
         hint: 'A driveway, a building or a slope above a wall pushes harder on it.',
         kind: 'choice',
         options: SURCHARGES.map(s => ({ value: s.key, label: s.label, sub: s.sub, node: <WallGlyph above={s.key} /> })),
+      },
+      {
+        // A steep slope above (Kyle, 31/12/2026): left as it is it pushes on
+        // the wall; cut back flat behind it for the wall's height, it doesn't.
+        id: 'slopeCut',
+        when: a => a.surcharge === 'slope',
+        question: 'Will the slope stay, or be cut back?',
+        hint: 'Cut back flat behind the wall for as far as the wall is high, then sloping up, the slope no longer pushes on the wall.',
+        kind: 'choice',
+        options: [
+          { value: false, label: 'The slope stays', sub: 'Rising straight up from the top of the wall', node: <SlopeGlyph /> },
+          { value: true, label: 'Cut back flat', sub: 'Flat behind the wall for its height, then the slope', node: <SlopeGlyph cut /> },
+        ],
       },
       {
         id: 'post',
@@ -286,8 +300,8 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
 
   // The wall as far as it's answered: the drawing shows from length and height.
   const shown = useMemo(() => (runs.length
-    ? wallTakeOff({ runs, surcharge: answers.surcharge || 'none', cap: !!answers.cap, spec, products, postKey: answers.post?.post || null })
-    : null), [runs, answers.surcharge, answers.cap, answers.post, spec, products]);
+    ? wallTakeOff({ runs, surcharge: answers.surcharge || 'none', slopeCut: answers.slopeCut === true, cap: !!answers.cap, spec, products, postKey: answers.post?.post || null })
+    : null), [runs, answers.surcharge, answers.slopeCut, answers.cap, answers.post, spec, products]);
   const shownPrice = useMemo(() => (shown ? priceWall({ take: shown, products }) : null), [shown, products]);
   const take = done ? shown : null;
   const priced = take ? shownPrice : null;
@@ -354,7 +368,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
     ]);
     const opts = {
       jobId, name, lines: priced.lines, labour, drawing,
-      mediaProductId: wallLineProduct({ priced, spec, products })?.id || null, quoteWording: worded[0],
+      mediaProductId: wallLineProduct({ priced, take, spec, products })?.id || null, quoteWording: worded[0],
     };
     const more = pricedExtras.map((x, n) => ({
       jobId, name: x.name, lines: x.lines || [], labour: x.labour || [], quoteWording: worded[1 + n], mediaProductId: x.mediaProductId || null,
@@ -386,7 +400,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
   const readBack = take ? [
     { label: 'Wall', value: `${take.lengthM}m long, ${heightWords(take.minMm, take.maxMm)} high (${take.faceM2}m² of face)` },
     ...(take.runs.length > 1 ? take.runs.map(r => ({ label: `Run ${r.n}`, value: `${r.lengthM}m, ${heightWords(r.startMm, r.endMm)}, ${r.post.label}s at ${r.spacingMm}mm centres` })) : []),
-    { label: 'Above it', value: SURCHARGES.find(s => s.key === take.surcharge)?.label || 'Nothing' },
+    { label: 'Above it', value: `${SURCHARGES.find(s => s.key === take.surcharge)?.label || 'Nothing'}${take.surcharge === 'slope' ? (take.slopeCut ? ', cut back flat behind the wall' : ', left as it is') : ''}` },
     { label: 'Posts', value: `${take.posts.groups.map(g => `${g.count} × ${g.post.label} ${(g.lengthMm / 1000).toFixed(1)}m`).join(', ')}${take.posts.corners ? ` (${take.posts.corners} shared at corners)` : ''}` },
     { label: 'Rails', value: `${take.rails.metres}m: ${take.rails.cut.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(' + ')}` },
     ...take.caps.map(c => ({ label: 'Top cap', value: `${c.cap.label}, ${c.metres}m: ${c.cut.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(' + ')}` })),
@@ -619,6 +633,21 @@ function WallGlyph({ above = null, stained = false, old = false, none = false, c
           {above === 'none' && <path d="M64 42 q4 -8 8 0 M80 42 q4 -8 8 0" stroke="#16a34a" strokeWidth="2.5" fill="none" />}
         </>
       )}
+    </svg>
+  );
+}
+
+function SlopeGlyph({ cut = false }) {
+  // The wall on the left, the slope rising behind it: straight off the top,
+  // or flat back as far as the wall is high first.
+  const ground = cut ? 'M44 42 L76 42 L108 14 L108 78 L44 78 Z' : 'M44 42 L108 12 L108 78 L44 78 Z';
+  return (
+    <svg viewBox="0 0 120 96" role="img" aria-hidden="true">
+      <rect x="6" y="6" width="108" height="84" rx="6" fill="#fff" stroke="#e2e8f0" strokeWidth="2" />
+      <path d="M12 78 L108 78" stroke="#a16207" strokeWidth="2.5" />
+      <path d={ground} fill="#e7d3b0" />
+      <rect x="36" y="42" width="8" height="36" fill="#8b5e34" />
+      {cut && <g stroke="#475569" strokeWidth="1" fill="none"><path d="M44 36 L76 36" /><path d="M44 33 L44 39 M76 33 L76 39" /><path d="M30 42 L30 78" strokeDasharray="2 2" /></g>}
     </svg>
   );
 }

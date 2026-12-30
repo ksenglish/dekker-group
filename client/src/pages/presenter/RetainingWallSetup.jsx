@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import api from '../../lib/api';
 import { readWallSpec, DEFAULT_WALL_SPEC, productForLength } from './retainingWall';
+import InstallPhotoPreview from '../../components/calc/InstallPhotoPreview';
 import ProductPick from '../../components/calc/ProductPick';
 import styles from './PalingFenceSetup.module.css';
 import own from './DeckSetup.module.css';
@@ -63,6 +64,41 @@ export default function RetainingWallSetup() {
   const postRow = (i, patch) => set({ posts: spec.posts.map((p, n) => (n === i ? { ...p, ...patch } : p)) });
   const bandRow = (i, patch) => set({ spacing: spec.spacing.map((b, n) => (n === i ? { ...b, ...patch } : b)) });
   const capRow = (i, patch) => set({ caps: spec.caps.map((c, n) => (n === i ? { ...c, ...patch } : c)) });
+
+  // Each post's install photo (Kyle, 31/12/2026): the quote line's thumbnail,
+  // kept on a product of its own off the Price List like the fence's. The
+  // technical drawing goes on the quote from the calculator, so none to upload.
+  const [uploading, setUploading] = useState('');
+  const [previews, setPreviews] = useState({});
+  async function uploadPhoto(i, file) {
+    if (!file) return;
+    const p = spec.posts[i];
+    setUploading(p.key); setError(''); setMsg('');
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(new Error('Could not read that file'));
+        r.readAsDataURL(file);
+      });
+      const fields = {
+        name: `Retaining wall, ${p.label}: calculator pictures`,
+        category: 'Calculator pictures', unit: 'each', unit_price: 0, cost_price: 0, is_active: false, media_base64: data,
+      };
+      let id = p.mediaProductId;
+      if (id) await api.put(`/products/${id}`, fields);
+      else {
+        id = (await api.post('/products', fields)).data.id;
+        // Off the Price List: it's only here for its picture.
+        await api.put(`/products/${id}`, { ...fields, media_base64: undefined });
+      }
+      setPreviews(v => ({ ...v, [p.key]: data }));
+      postRow(i, { mediaProductId: id, hasPhoto: true });
+      setMsg('Uploaded. Save to keep it with the calculator.');
+    } catch (err) {
+      setError(err.response?.data?.error || err.message || 'Could not upload that');
+    } finally { setUploading(''); }
+  }
 
   async function save() {
     setSaving(true); setError(''); setMsg('');
@@ -132,6 +168,14 @@ export default function RetainingWallSetup() {
                 <label>Size
                   <span className={styles.numField}>{num(p.sizeMm, v => postRow(i, { sizeMm: v }), `${p.label} size`)}<em>mm, {p.shape === 'square' ? 'square' : 'small end diameter'}</em></span>
                 </label>
+              </div>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'center', fontSize: 13, margin: '4px 0 8px' }} data-testid={`wall-photo-${p.key}`}>
+                <InstallPhotoPreview productId={p.mediaProductId} local={previews[p.key]} label={`${p.label} install photo`} />
+                <label style={{ cursor: 'pointer' }}>
+                  📷 {uploading === p.key ? 'Uploading…' : p.mediaProductId ? 'Install photo ✓ (replace)' : 'Add the install photo'}
+                  <input type="file" accept="image/*" hidden aria-label={`${p.label} install photo`} onChange={e => uploadPhoto(i, e.target.files?.[0])} />
+                </label>
+                <em style={{ color: '#64748b' }}>The thumbnail on the quote line for walls on this post</em>
               </div>
               <div className={own.table}>
                 <div className={own.headRowBin}><div>Length (mm)</div><div>Bunnings code</div><div /><div>Product</div><div /></div>
@@ -236,8 +280,8 @@ export default function RetainingWallSetup() {
                 {k === 'drain' && <span className={styles.numField}>{num(c.perCoilM, v => set({ components: { ...spec.components, drain: { ...c, perCoilM: v } } }), 'Drain per coil')}<em>m a coil (0: by the metre)</em></span>}
               </label>
             ))}
-            <label>Picture on the quote line
-              <div>{pick(spec.mediaProductId, id => set({ mediaProductId: id }), 'An install photo; left empty, the post')}</div>
+            <label>Picture on the quote line, when the post has no install photo
+              <div>{pick(spec.mediaProductId, id => set({ mediaProductId: id }), 'A product with an install photo; left empty, the post')}</div>
             </label>
           </div>
 

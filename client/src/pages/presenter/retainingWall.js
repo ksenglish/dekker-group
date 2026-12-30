@@ -166,6 +166,10 @@ export function readWallSpec(stored) {
       shape: p?.shape === 'square' || p?.shape === 'round' ? p.shape : d.shape,
       sizeMm: pos(p?.sizeMm, d.sizeMm),
       upToMm: fresh ? d.upToMm : pos(p?.upToMm, d.upToMm),
+      // The install photo for walls on this post (Kyle, 31/12/2026): the
+      // quote line's thumbnail, kept on a product of its own like the fence's.
+      mediaProductId: p?.mediaProductId || null,
+      hasPhoto: !!p?.hasPhoto,
       lengths: readLengths(p?.lengths, d.lengths),
     };
   }).sort((a, b) => a.upToMm - b.upToMm);
@@ -254,6 +258,9 @@ export const SURCHARGES = [
   { key: 'slope', label: 'A steep slope', sub: 'The ground keeps rising behind' },
 ];
 
+/** Whether what's above the wall pushes on it: a slope cut back doesn't. */
+export const wallSurcharged = (surcharge, slopeCut = false) => !!surcharge && surcharge !== 'none' && !(surcharge === 'slope' && slopeCut);
+
 export const CONSENT_WARNING = 'This looks like it may require council consent and an engineered design plan.';
 
 /**
@@ -319,7 +326,7 @@ export function readRuns(runs) {
  * every run in place of the one each run's height calls for. cap: true for
  * a top cap.
  */
-export function wallTakeOff({ runs: given, surcharge = 'none', cap = false, spec: stored, products = [], postKey = null }) {
+export function wallTakeOff({ runs: given, surcharge = 'none', slopeCut = false, cap = false, spec: stored, products = [], postKey = null }) {
   const spec = readWallSpec(stored);
   const runs = readRuns(given);
   if (!runs.length) return null;
@@ -417,7 +424,9 @@ export function wallTakeOff({ runs: given, surcharge = 'none', cap = false, spec
   const topsoilM3 = r3(lengthM * (R.topsoilMm / 1000) * (R.drainageDepthMm / 1000));
 
   const warnings = [];
-  const consent = maxMm > R.consentOverMm || (surcharge && surcharge !== 'none');
+  // A steep slope cut back flat behind the wall for its height no longer
+  // pushes on it (Kyle, 31/12/2026), so it isn't a reason for consent.
+  const consent = maxMm > R.consentOverMm || wallSurcharged(surcharge, slopeCut);
   if (consent) warnings.push(CONSENT_WARNING);
   const tooShort = posts.filter(p => p.tooShort);
   if (tooShort.length) {
@@ -429,7 +438,7 @@ export function wallTakeOff({ runs: given, surcharge = 'none', cap = false, spec
 
   const tallest = posts.reduce((a, b) => (b.heightMm > a.heightMm ? b : a));
   return {
-    runs: plan, lengthM, faceM2, maxMm, minMm: Math.min(...plan.map(r => r.minMm)), heightMm: maxMm, surcharge, consent, cap: !!cap,
+    runs: plan, lengthM, faceM2, maxMm, minMm: Math.min(...plan.map(r => r.minMm)), heightMm: maxMm, surcharge, slopeCut: !!slopeCut, consent, cap: !!cap,
     post: tallest.post, tallest,
     postChoice: spec.posts.map(p => ({ key: p.key, label: p.label, upToMm: p.upToMm })),
     posts: { count: posts.length, list: posts, groups: postGroups, corners: posts.filter(p => p.corner).length },
@@ -533,9 +542,15 @@ export function wallOrder(priced) {
   }));
 }
 
-/** The product the quote line shows: the install photo set up, else the biggest post. */
-export function wallLineProduct({ priced, spec, products = [] }) {
+/**
+ * The product the quote line shows: the install photo for the wall's biggest
+ * post, else the picture picked for every wall, else the biggest post.
+ */
+export function wallLineProduct({ priced, take = null, spec, products = [] }) {
   const s = readWallSpec(spec);
+  const big = take ? [...take.runs].sort((a, b) => s.posts.findIndex(p => p.key === b.post.key) - s.posts.findIndex(p => p.key === a.post.key))[0] : null;
+  const own = big ? s.posts.find(p => p.key === big.post.key)?.mediaProductId : null;
+  if (own) return products.find(x => x.id === own) || { id: own };
   if (s.mediaProductId) {
     const p = products.find(x => x.id === s.mediaProductId);
     if (p) return p;
