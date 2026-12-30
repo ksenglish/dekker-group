@@ -38,7 +38,7 @@ const c = n => Math.max(0, Math.round(Number(n) || 0));
  *
  * Returns the created quote.
  */
-export async function proposalFromBom(api, { jobId, name, lines, labour = [], quotePrice = null, quoteWording = null, mediaProductId = null, drawing = null }) {
+export async function proposalFromBom(api, { jobId, name, lines, labour = [], quotePrice = null, quoteWording = null, mediaProductId = null, drawing = null, moreDrawings = null }) {
   const products = lines
     .filter(l => l.product && Number(l.qty) > 0)
     .map(l => ({
@@ -86,6 +86,9 @@ export async function proposalFromBom(api, { jobId, name, lines, labour = [], qu
     // A technical drawing drawn for this line (a PNG data URL), e.g. the
     // Fence calculator's. On the quote it comes before any brochure.
     ...(drawing ? { drawing } : {}),
+    // Drawings after the first, [{ title, png }]: the Deck calculator's
+    // joists, and bearers and piles views (Kyle, 30/12/2026).
+    ...(drawing && moreDrawings?.length ? { more_drawings: moreDrawings } : {}),
   });
   return filled || proposal;
 }

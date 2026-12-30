@@ -959,8 +959,12 @@ async function enrichItemsWithImages(items) {
   const drawings = {};
   if (drawingIds.length) {
     const { rows: d } = await pool.query(
-      'SELECT id, drawing_base64 FROM job_proposals WHERE id = ANY($1)', [drawingIds]);
-    d.forEach(r => { drawings[r.id] = r.drawing_base64; });
+      'SELECT id, drawing_base64, more_drawings FROM job_proposals WHERE id = ANY($1)', [drawingIds]);
+    // The first drawing, then any more (the Deck calculator's views).
+    d.forEach(r => {
+      drawings[r.id] = [r.drawing_base64, ...(Array.isArray(r.more_drawings) ? r.more_drawings.map(x => x.png) : [])]
+        .filter(Boolean);
+    });
   }
 
   // The PDF builder wants data URLs, so bucket-stored media is fetched back
@@ -985,7 +989,7 @@ async function enrichItemsWithImages(items) {
   return items.map((i, k) => {
     const r = resolved[k];
     const urls = [
-      ...(r.drawing && drawings[r.drawing] ? [drawings[r.drawing]] : []),
+      ...(r.drawing && drawings[r.drawing] ? drawings[r.drawing] : []),
       ...r.brochures.filter(id => brochure[id]).map(id => brochure[id]),
     ];
     const [first, ...rest] = urls;
@@ -1077,17 +1081,26 @@ async function enrichItemsForPublic(rawItems, token) {
     brochure_title: id === line.product_id ? null : (map[id]?.name || null),
   });
 
-  // The line's own drawing (the Fence calculator's), served as a PNG.
-  const drawingOf = proposalId => ({
-    brochure_url: `/api/quotes/public/${token}/drawings/proposal/${proposalId}`,
-    brochure_hash: `drawing-${proposalId}`,
+  // The line's own drawings (the Fence and Deck calculators'), served as
+  // PNGs: the first, then each of the rest by its place (?n=1, 2...).
+  const drawnIds = [...new Set(resolved.map(r => r.drawing).filter(Boolean))];
+  const moreTitles = {};
+  if (drawnIds.length) {
+    const { rows: d } = await pool.query(
+      `SELECT id, COALESCE((SELECT json_agg(x->>'title') FROM jsonb_array_elements(more_drawings) x), '[]'::json) AS titles
+         FROM job_proposals WHERE id = ANY($1)`, [drawnIds]);
+    d.forEach(r => { moreTitles[r.id] = r.titles || []; });
+  }
+  const drawingOf = (proposalId, n = 0, title = 'Technical drawing') => ({
+    brochure_url: `/api/quotes/public/${token}/drawings/proposal/${proposalId}${n ? `?n=${n}` : ''}`,
+    brochure_hash: `drawing-${proposalId}-${n}`,
     brochure_mime: 'image/png',
-    brochure_title: 'Technical drawing',
+    brochure_title: title,
   });
   return items.map((i, k) => {
     const r = resolved[k];
     const all = [
-      ...(r.drawing ? [drawingOf(r.drawing)] : []),
+      ...(r.drawing ? [drawingOf(r.drawing), ...(moreTitles[r.drawing] || []).map((t, n) => drawingOf(r.drawing, n + 1, t))] : []),
       ...r.brochures.filter(id => map[id]?.brochure_url).map(id => brochureOf(id, i)),
     ];
     const [first, ...rest] = all;
@@ -1144,12 +1157,19 @@ async function publicProposalDrawing(req, res) {
       return res.status(404).json({ error: 'Not found' });
     }
     const { rows: [row] } = await pool.query(
-      `SELECT jp.drawing_base64 FROM quotes q
+      `SELECT jp.drawing_base64, jp.more_drawings FROM quotes q
          JOIN line_items li ON li.quote_id = q.id AND li.proposal_id = $2
          JOIN job_proposals jp ON jp.id = li.proposal_id
         WHERE q.public_token = $1 AND jp.drawing_base64 IS NOT NULL LIMIT 1`,
       [req.params.token, req.params.proposalId]);
     if (!row) return res.status(404).json({ error: 'Not found' });
+    // ?n=1 and on: the drawings after the first (the Deck calculator's views).
+    const n = Number.parseInt(req.query.n, 10) || 0;
+    if (n > 0) {
+      const more = Array.isArray(row.more_drawings) ? row.more_drawings[n - 1] : null;
+      if (!more?.png) return res.status(404).json({ error: 'Not found' });
+      row.drawing_base64 = more.png;
+    }
     res.set('Content-Type', 'image/png');
     res.set('Content-Disposition', 'inline; filename="technical-drawing.png"');
     res.set('Cache-Control', 'private, max-age=3600');

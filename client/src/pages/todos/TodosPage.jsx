@@ -268,6 +268,13 @@ export default function TodosPage() {
                     ) : (
                       <span className={styles.noDue}>Reminder — no date</span>
                     )}
+                    {/* Who gave it (Kyle, 30/12/2026): a to-do from Claudia or
+                        anybody else says so, so it's clear where it came from. */}
+                    <span className={styles.assignedBy} data-testid="assigned-by">
+                      {todo.created_by && todo.created_by === user?.id
+                        ? 'Added by you'
+                        : `Assigned by ${todo.created_by_name || 'the app'}`}
+                    </span>
                     {(todo.assignees || []).length > 1 && (
                       <span className={styles.sharedBadge}>Shared</span>
                     )}

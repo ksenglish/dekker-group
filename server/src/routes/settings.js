@@ -670,11 +670,24 @@ router.put('/deck', authenticate, requireRole('admin', 'office'), async (req, re
   const r = spec.rules || {};
   if (!above(r.joistSpacingMm)) return res.status(400).json({ error: 'Joist spacing has to be above zero' });
   if (!above(r.maxPileSpacingMm)) return res.status(400).json({ error: 'Pile spacing has to be above zero' });
-  for (const [list, name] of [[spec.joists, 'joist'], [spec.bearers, 'bearer']]) {
-    if (!Array.isArray(list) || !list.length) return res.status(400).json({ error: `Keep at least one ${name} size` });
-    if (list.some(m => !String(m?.size || '').trim() || !above(m?.maxSpanMm) || !above(m?.depthMm))) {
-      return res.status(400).json({ error: `Every ${name} needs a size, a depth and how far it can span` });
-    }
+  // Kyle's rules from 30/12/2026: framing timber in sizes with the lengths
+  // each comes in, one joist size, and the bearers the calculator chooses
+  // between, each cut from one of those sizes.
+  if (r.thickJoistSpacingMm !== undefined && !above(r.thickJoistSpacingMm)) {
+    return res.status(400).json({ error: 'The joist spacing under thick decking has to be above zero' });
+  }
+  const timber = Array.isArray(spec.timber) ? spec.timber : [];
+  if (!timber.length) return res.status(400).json({ error: 'Keep at least one framing timber size' });
+  if (timber.some(t => !String(t?.size || '').trim() || !above(t?.depthMm) || !above(t?.widthMm))) {
+    return res.status(400).json({ error: 'Every timber size needs a name, a depth and a width' });
+  }
+  const sizes = new Set(timber.map(t => String(t.size).trim()));
+  if (!spec.joist || !sizes.has(String(spec.joist.size || '').trim()) || !above(spec.joist.maxSpanMm)) {
+    return res.status(400).json({ error: 'The joist needs a timber size from the list and how far it can span' });
+  }
+  if (!Array.isArray(spec.bearers) || !spec.bearers.length) return res.status(400).json({ error: 'Keep at least one bearer' });
+  if (spec.bearers.some(b => !sizes.has(String(b?.size || '').trim()) || !above(b?.maxSpanMm))) {
+    return res.status(400).json({ error: 'Every bearer needs a timber size from the list and how far apart its piles can go' });
   }
   if (!Array.isArray(spec.boards) || !spec.boards.length) return res.status(400).json({ error: 'Keep at least one kind of decking' });
   if (spec.boards.some(b => !above(b?.widthMm) || !above(b?.lengthMm))) {

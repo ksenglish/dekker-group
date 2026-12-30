@@ -1,7 +1,15 @@
-// The deck's technical drawing for the quote (Kyle, 29/12/2026): the decking
-// and joists on one plan, the bearers and piles on another, a section through
-// it at its height, and the schedule of what it's built from. Drawn from the
-// same take-off that priced it, so the drawing and the order can't disagree.
+// The deck's technical drawings for the quote (Kyle, 29/12/2026; three views
+// 30/12/2026): the decking on its own, the joists, and the bearers and piles,
+// each a sheet with a section through the deck at its height and the schedule
+// of what it's built from. Drawn from the same take-off that priced it, so the
+// drawings and the order can't disagree.
+
+/** The three views, in the order they go on the quote. */
+export const DECK_VIEWS = [
+  { key: 'boards', label: 'Decking', title: 'DECKING PLAN' },
+  { key: 'joists', label: 'Joists', title: 'JOIST PLAN' },
+  { key: 'frame', label: 'Bearers and piles', title: 'BEARERS & PILES' },
+];
 
 export const W = 1400;
 export const H = 990;   // A4 landscape, like the fence drawings
@@ -37,7 +45,7 @@ function dim(x1, y1, x2, y2, label, offset = 18) {
   return line(a.x, a.y, b.x, b.y, 'stroke-width="0.8"') + tick(a) + tick(b) + t;
 }
 
-/** A plan of the deck fitted into a box: 'deck' or 'frame' view. */
+/** A plan of the deck fitted into a box: 'boards', 'joists' or 'frame'. */
 function planView(take, view, bx, by, bw, bh) {
   const L = take.deck.layout;
   const F = take.frame;
@@ -54,8 +62,9 @@ function planView(take, view, bx, by, bw, bh) {
   const bar = (at, from, to, widthM, style) => (ax
     ? `<rect x="${n(X(at - widthM / 2))}" y="${n(Y(from))}" width="${n(widthM * k)}" height="${n((to - from) * k)}" ${style}/>`
     : `<rect x="${n(X(from))}" y="${n(Y(at - widthM / 2))}" width="${n((to - from) * k)}" height="${n(widthM * k)}" ${style}/>`);
-  if (view === 'deck') {
-    // Boards, thin; the frame if there is one.
+  const joistW = Math.max(F.joistWidthM || L.joistWidthM, 0.04);
+  if (view === 'boards' || view === 'deck') {
+    // Boards, thin; the frame if there is one. Just the top of the deck.
     const half = L.boardWidthM / 2;
     for (const b of L.boards) {
       out.push(ax
@@ -66,13 +75,23 @@ function planView(take, view, bx, by, bw, bh) {
       out.push(`<polygon points="${poly(L.field)}" fill="none" stroke="${INK}" stroke-width="0.8"/>`);
       L.outline.forEach((p, i) => out.push(line(X(p.x), Y(p.y), X(L.field[i].x), Y(L.field[i].y), 'stroke-width="0.8"')));
     }
-    // Joists over the boards, the way Ekodeck draw them.
+  } else if (view === 'joists') {
+    // The joists, and the boundary joist round the edge.
+    out.push(`<polygon points="${poly(L.outline)}" fill="none" stroke="${TIMBER}" stroke-width="${n(Math.max(joistW * k, 2.5))}"/>`);
     for (const j of L.joists) {
-      for (const s of j.spans) out.push(bar(j.at, s.from, s.to, Math.max(L.joistWidthM, 0.05), 'fill="#727272" fill-opacity="0.55" stroke="none"'));
+      for (const s of j.spans) out.push(bar(j.at, s.from, s.to, joistW, `fill="${TIMBER}" stroke="none"`));
+    }
+    if (L.joists.length > 1) {
+      const a = L.joists[0].at; const b = L.joists[1].at;
+      const gap = Math.round((b - a) * 1000);
+      const y = L.joists[0].spans[0]?.from ?? 0;
+      out.push(ax
+        ? dim(X(a), Y(y), X(b), Y(y), `${gap} crs`, -16)
+        : dim(X(y), Y(a), X(y), Y(b), `${gap} crs`, -16));
     }
   } else {
     for (const j of L.joists) {
-      for (const s of j.spans) out.push(bar(j.at, s.from, s.to, Math.max(L.joistWidthM, 0.04), 'fill="#cbd5e1" stroke="none"'));
+      for (const s of j.spans) out.push(bar(j.at, s.from, s.to, joistW, 'fill="#e2e8f0" stroke="none"'));
     }
     // Bearers run the other way: along the boards' axis.
     for (const b of F.bearers) {
@@ -129,7 +148,7 @@ function section(take, x, y) {
   top += joist * k;
   const bx = left + width / 2 - (take.bearer.widthMm * k) / 2;
   out.push(rect(bx - 30, top, take.bearer.widthMm * k + 60, bearer * k, TIMBER, 'stroke-width="1" fill-opacity="0.75"'));
-  out.push(text(left + width + 10, top + bearer * k / 2 + 4, `Bearer ${take.bearer.size}`, { size: 10.5 }));
+  out.push(text(left + width + 10, top + bearer * k / 2 + 4, `Bearer ${take.bearer.label}`, { size: 10.5 }));
   top += bearer * k;
   const pw = 125 * k;
   out.push(rect(left + width / 2 - pw / 2, top, pw, above * k + embed * k, '#d6c3a5', 'stroke-width="1"'));
@@ -149,7 +168,8 @@ function scheduleRows(take) {
     ['Deck', `${take.areaM2}m², ${take.perimeterM}m round`],
     ['Decking', `${take.board.label}, ${take.deck.stockLengths} × ${(take.board.lengthMm / 1000).toFixed(1)}m${take.design === 'frame' ? ', picture frame' : ''}`],
     ['Joists', `${take.joist.size} at ${take.joistSpacingMm} crs, ${take.joists.count} + ${take.joists.rims} boundary`],
-    ['Bearers', `${take.bearer.size}, ${take.bearers.count} lines`],
+    ['Timber', (take.timberCut || []).map(c => `${c.size}: ${c.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(', ')}`).join('; ')],
+    ['Bearers', `${take.bearer.label}, ${take.bearers.count} lines, piles at ${take.piles.spacingMm}`],
     ['Piles', `${take.piles.count} (${pile}), at up to ${take.piles.spacingMm} crs`],
     ...(take.piles.braces ? [['Bracing', `${take.piles.braces} braces, ${take.piles.braced} piles over ${take.bracedOverMm}mm`]] : []),
     ['Height', take.heightNearMm === take.heightFarMm ? `${take.heightNearMm}mm above ground` : `${take.heightNearMm} to ${take.heightFarMm}mm above ground`],
@@ -157,28 +177,37 @@ function scheduleRows(take) {
 }
 
 /**
- * The sheet as SVG.
- * opts: { logo, company, date, title }
+ * One plan on its own, for the drawing kept beside the questions: 'boards',
+ * 'joists' or 'frame'.
  */
-/**
- * One plan on its own (Kyle, 29/12/2026): decking and joists, or bearers and
- * piles, for the drawing kept beside the questions.
- */
-export function deckPlanSvg(take, view = 'deck', w = 720, h = 540) {
+export function deckPlanSvg(take, view = 'boards', w = 720, h = 540) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="Inter, Arial, sans-serif">`
     + `<rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff"/>${planView(take, view, 0, 0, w - 10, h - 10)}</svg>`;
 }
 
+function viewSub(take, view) {
+  if (view === 'joists') {
+    return `Joists ${take.joist.size} at ${take.joistSpacingMm} crs, ${take.joists.count} joists and ${take.joists.rims} boundary, spanning up to ${take.joists.maxSpanMm}mm between bearers`;
+  }
+  if (view === 'frame') {
+    return `Bearers ${take.bearer.label}, ${take.bearers.count} lines; piles ${take.pileLabel} at up to ${take.piles.spacingMm} crs${take.piles.braced ? '; red piles braced' : ''}`;
+  }
+  return `${take.board.label}${take.design === 'frame' ? ' with a picture frame' : ''}, ${take.deck.stockLengths} lengths of ${(take.board.lengthMm / 1000).toFixed(1)}m`;
+}
+
+/**
+ * One sheet: the plan in `opts.view` ('boards', 'joists' or 'frame'), the
+ * section, the schedule and the title block.
+ * opts: { view, logo, company, date, title, dwgNo }
+ */
 export function deckDrawingSvg(take, opts = {}) {
   const parts = [];
+  const view = DECK_VIEWS.find(v => v.key === opts.view) || DECK_VIEWS[0];
   const date = opts.date || new Date().toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' });
   parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`);
   parts.push(rect(20, 20, W - 40, H - 40, 'none', 'stroke-width="2"'));
-  parts.push(viewTitle(40, 52, 'DECKING & JOISTS', `${take.board.label}, joists ${take.joist.size} at ${take.joistSpacingMm} crs`));
-  parts.push(planView(take, 'deck', 30, 60, 660, 520));
-  parts.push(line(700, 30, 700, 590, `stroke="${MUTED}" stroke-dasharray="2 4"`));
-  parts.push(viewTitle(720, 52, 'BEARERS & PILES', `Bearers ${take.bearer.size}, piles ${take.pileLabel}${take.piles.braced ? '; red piles braced' : ''}`));
-  parts.push(planView(take, 'frame', 710, 60, 660, 520));
+  parts.push(viewTitle(40, 52, view.title, viewSub(take, view.key)));
+  parts.push(planView(take, view.key, 30, 60, W - 60, 530));
   parts.push(line(30, 600, W - 30, 600, `stroke="${MUTED}" stroke-dasharray="2 4"`));
   parts.push(viewTitle(40, 628, 'SECTION', 'At the tallest pile'));
   parts.push(section(take, 40, 640));
@@ -220,7 +249,7 @@ export function deckDrawingSvg(take, opts = {}) {
   parts.push(row('UNITS', 'mm', tx + 150, ty + 82));
   parts.push(row('SCALE', 'NTS', tx + 205, ty + 82));
   parts.push(line(tx, ty + 112, tx + tw, ty + 112));
-  parts.push(row('DWG NO.', opts.dwgNo || deckDrawingNumber(take), tx + 12, ty + 132));
+  parts.push(row('DWG NO.', opts.dwgNo || `${deckDrawingNumber(take)}-${DECK_VIEWS.indexOf(view) + 1}`, tx + 12, ty + 132));
   parts.push(row('DATE', date, tx + 205, ty + 132));
   parts.push(line(tx, ty + 162, tx + tw, ty + 162));
   parts.push(text(tx + 12, ty + 184, opts.company || 'Dekker Group', { size: 12, weight: 'bold' }));

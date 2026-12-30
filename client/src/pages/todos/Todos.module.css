@@ -360,3 +360,6 @@
   .row { flex-wrap: wrap; }
   .rowActions { width: 100%; justify-content: flex-end; }
 }
+
+/* Who gave the to-do (Kyle, 30/12/2026). */
+.assignedBy { color: var(--color-text-muted); font-size: 12px; }

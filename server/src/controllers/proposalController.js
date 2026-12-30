@@ -243,6 +243,22 @@ async function update(req, res) {
       await client.query('UPDATE job_proposals SET drawing_base64 = $1 WHERE id = $2', [d, id]);
     }
 
+    // The drawings after the first (Kyle, 30/12/2026): the Deck calculator
+    // sends its decking, joists, and bearers and piles views. Up to four,
+    // each a titled PNG under 3MB. An empty list takes them off.
+    if ('more_drawings' in b) {
+      const list = Array.isArray(b.more_drawings) ? b.more_drawings : [];
+      const ok = list.length <= 4 && list.every(x => x && typeof x.png === 'string'
+        && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(x.png) && x.png.length < 4 * 1024 * 1024);
+      if (!ok) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Each drawing has to be a PNG under 3MB, four at most.' });
+      }
+      const clean = list.map(x => ({ title: String(x.title || 'Technical drawing').slice(0, 80), png: x.png }));
+      await client.query('UPDATE job_proposals SET more_drawings = $1 WHERE id = $2',
+        [clean.length ? JSON.stringify(clean) : null, id]);
+    }
+
     // How many people the job needs (1 to 6; empty: the default of 2). It sets
     // how many days the customer's installation booking takes
     // (services/quoteAcceptance.js).

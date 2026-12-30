@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../../lib/api';
-import { readDeckSpec, DEFAULT_DECK_SPEC } from './deckBuild';
+import { readDeckSpec, DEFAULT_DECK_SPEC, DECK_GROUPS } from './deckBuild';
 import ProductPick from '../../components/calc/ProductPick';
 import styles from './PalingFenceSetup.module.css';
 import own from './DeckSetup.module.css';
@@ -14,7 +14,9 @@ import own from './DeckSetup.module.css';
 // calculator works on day one. They're for Kyle to check and change.
 
 const RULES = [
-  ['joistSpacingMm', 'Joists at most', 'mm apart', 'A decking that needs closer joists uses its own spacing'],
+  ['joistSpacingMm', 'Joists at', 'mm centres', 'Under decking thinner than the next figure'],
+  ['thickBoardMm', 'Decking this thick or more', 'mm', 'Gets joists at the wider spacing'],
+  ['thickJoistSpacingMm', 'Joists under thick decking at', 'mm centres'],
   ['maxPileSpacingMm', 'Piles at most', 'mm apart along a bearer', 'Never further than the bearer can span either'],
   ['pileEmbedMm', 'Piles go', 'mm into the ground', 'Added to the height to choose the pile length'],
   ['concreteBagsPerPile', 'Concrete', 'bags per pile'],
@@ -23,6 +25,7 @@ const RULES = [
   ['hangersPerJoist', 'Joist hangers', 'per joist'],
   ['fixingsPerCrossing', 'Joist to bearer', 'fixings where they cross'],
   ['fixingsPerPile', 'Bearer to pile', 'fixings per pile'],
+  ['frameScrewEveryMm', 'Picture frame boards screwed every', 'mm', 'Where a frame board lies along a joist rather than across them'],
   ['timberWastePct', 'Timber bought by the metre', '% over-order'],
   ['barrierOverMm', 'Warn a barrier is needed over', 'mm'],
   ['consentOverMm', 'Warn consent is likely over', 'mm'],
@@ -68,29 +71,8 @@ export default function DeckSetup() {
     <ProductPick value={value} products={products} onChange={p => onChange(p?.id || p || null)} placeholder="Pick from the Price List" />
   );
 
-  const members = (list, title, spanLabel) => (
-    <>
-      <h4 className={styles.sub}>{title}</h4>
-      <div className={own.table}>
-        <div className={own.headRow}><div>Size</div><div>Depth</div><div>Width</div><div>{spanLabel}</div><div>Length (0 = per m)</div><div>Product</div><div /></div>
-        {spec[list].map((m, i) => (
-          <div key={i} className={own.row}>
-            <input aria-label={`${title} size`} value={m.size} onChange={e => row(list, i, { size: e.target.value })} />
-            {num(m.depthMm, v => row(list, i, { depthMm: v }), 'Depth mm')}
-            {num(m.widthMm, v => row(list, i, { widthMm: v }), 'Width mm')}
-            {num(m.maxSpanMm, v => row(list, i, { maxSpanMm: v }), 'Span mm')}
-            {num(m.stockLengthMm, v => row(list, i, { stockLengthMm: v }), 'Length mm')}
-            {pick(m.productId, id => row(list, i, { productId: id }))}
-            <button type="button" className={own.x} aria-label="Remove" onClick={() => drop(list, i)}>✕</button>
-          </div>
-        ))}
-      </div>
-      <button type="button" className={styles.reset}
-        onClick={() => set({ [list]: [...spec[list], { size: '', depthMm: 140, widthMm: 45, maxSpanMm: 1500, stockLengthMm: 4800, productId: null }] })}>
-        + A size
-      </button>
-    </>
-  );
+  const timberRow = (i, patch) => set({ timber: spec.timber.map((t, n) => (n === i ? { ...t, ...patch } : t)) });
+  const bearerRow = (i, patch) => set({ bearers: spec.bearers.map((b, n) => (n === i ? { ...b, ...patch } : b)) });
 
   return (
     <div className={styles.card}>
@@ -124,22 +106,76 @@ export default function DeckSetup() {
             ))}
           </div>
 
-          {members('joists', 'Joists', 'Spans (mm)')}
-          <p className={styles.note}>How far each joist size spans at {spec.rules.joistSpacingMm}mm centres. Bearers are spaced so no joist goes further.</p>
-          {members('bearers', 'Bearers', 'Pile spacing (mm)')}
-          <p className={styles.note}>How far each bearer size spans between piles. Piles go no further apart than this, or {spec.rules.maxPileSpacingMm}mm.</p>
+          <h4 className={styles.sub}>Framing timber</h4>
+          <p className={styles.note}>
+            The sizes joists and bearers are cut from, and the lengths each comes in. The cutting list buys whichever
+            mix of lengths costs least for the pieces a deck needs, by the Price List products here.
+          </p>
+          <div className={own.table}>
+            <div className={own.headRowTimber}><div>Size</div><div>Depth</div><div>Width</div><div>Lengths (mm) and their products</div><div /></div>
+            {spec.timber.map((t, i) => (
+              <div key={i} className={own.rowTimber}>
+                <input aria-label="Timber size" value={t.size} onChange={e => timberRow(i, { size: e.target.value })} />
+                {num(t.depthMm, v => timberRow(i, { depthMm: v }), 'Depth mm')}
+                {num(t.widthMm, v => timberRow(i, { widthMm: v }), 'Width mm')}
+                <div>
+                  {t.lengths.map((l, n) => (
+                    <div key={n} className={own.rowPile}>
+                      {num(l.mm, v => timberRow(i, { lengths: t.lengths.map((x, k) => (k === n ? { ...x, mm: v } : x)) }), `${t.size} length`)}
+                      {pick(l.productId, id => timberRow(i, { lengths: t.lengths.map((x, k) => (k === n ? { ...x, productId: id } : x)) }))}
+                      <button type="button" className={own.x} aria-label="Remove length" onClick={() => timberRow(i, { lengths: t.lengths.filter((_, k) => k !== n) })}>✕</button>
+                    </div>
+                  ))}
+                  <button type="button" className={styles.reset} onClick={() => timberRow(i, { lengths: [...t.lengths, { mm: 0, productId: null }] })}>+ A length</button>
+                </div>
+                <button type="button" className={own.x} aria-label="Remove" onClick={() => drop('timber', i)}>✕</button>
+              </div>
+            ))}
+          </div>
+          <button type="button" className={styles.reset}
+            onClick={() => set({ timber: [...spec.timber, { size: '', depthMm: 150, widthMm: 50, lengths: [{ mm: 4800, productId: null }, { mm: 6000, productId: null }] }] })}>
+            + A size
+          </button>
+
+          <h4 className={styles.sub}>Joists</h4>
           <div className={styles.rules}>
-            <label>Joist to use unless changed
-              <select value={spec.defaultJoist} onChange={e => set({ defaultJoist: e.target.value })}>
-                {spec.joists.map(j => <option key={j.size} value={j.size}>{j.size}</option>)}
+            <label>Joists are
+              <select value={spec.joist.size} onChange={e => set({ joist: { ...spec.joist, size: e.target.value } })}>
+                {spec.timber.map(t => <option key={t.size} value={t.size}>{t.size}</option>)}
               </select>
             </label>
-            <label>Bearer to use unless changed
-              <select value={spec.defaultBearer} onChange={e => set({ defaultBearer: e.target.value })}>
-                {spec.bearers.map(b => <option key={b.size} value={b.size}>{b.size}</option>)}
-              </select>
+            <label>Spanning up to
+              <span className={styles.numField}>{num(spec.joist.maxSpanMm, v => set({ joist: { ...spec.joist, maxSpanMm: v } }), 'Joist span')}<em>mm at {spec.rules.joistSpacingMm} centres</em></span>
+            </label>
+            <label>And up to
+              <span className={styles.numField}>{num(spec.joist.maxSpanWideMm, v => set({ joist: { ...spec.joist, maxSpanWideMm: v } }), 'Joist span wide')}<em>mm at {spec.rules.thickJoistSpacingMm} centres</em></span>
             </label>
           </div>
+
+          <h4 className={styles.sub}>Bearers</h4>
+          <p className={styles.note}>
+            The calculator tries each of these on every deck and uses the one that costs least (timber, piles, concrete
+            and pile labour) of those that fit under the deck at its height. The salesperson can pick another.
+          </p>
+          <div className={own.table}>
+            <div className={own.headRowBearer}><div>Called</div><div>Timber</div><div>Pieces side by side</div><div>Piles up to (mm apart)</div><div /></div>
+            {spec.bearers.map((b, i) => (
+              <div key={b.key} className={own.rowBearer}>
+                <input aria-label="Bearer name" value={b.label} onChange={e => bearerRow(i, { label: e.target.value })} />
+                <select aria-label="Bearer timber" value={b.size} onChange={e => bearerRow(i, { size: e.target.value })}>
+                  {spec.timber.map(t => <option key={t.size} value={t.size}>{t.size}</option>)}
+                </select>
+                {num(b.ply, v => bearerRow(i, { ply: v }), 'Bearer ply')}
+                {num(b.maxSpanMm, v => bearerRow(i, { maxSpanMm: v }), 'Bearer span')}
+                <button type="button" className={own.x} aria-label="Remove" onClick={() => drop('bearers', i)}>✕</button>
+              </div>
+            ))}
+          </div>
+          <button type="button" className={styles.reset}
+            onClick={() => set({ bearers: [...spec.bearers, { key: `bearer-${Date.now().toString(36)}`, label: 'New bearer', size: spec.timber[0]?.size || '', ply: 1, maxSpanMm: 1200 }] })}>
+            + A bearer
+          </button>
+          <p className={styles.note}>Piles also go no further apart than {spec.rules.maxPileSpacingMm}mm, whatever the bearer.</p>
 
           <h4 className={styles.sub}>Piles</h4>
           <div className={styles.rules}>
@@ -174,11 +210,13 @@ export default function DeckSetup() {
 
           <h4 className={styles.sub}>Decking</h4>
           <p className={styles.note}>
-            Ekodeck is priced off the colour picked, matched by name on the Price List, unless a product is picked here.
-            The others: the board as bought in its length, and screws so many to a joist.
+            Asked as composite, pine or hardwood first, then which. Ekodeck is priced off the colour picked, matched by
+            name on the Price List, unless a product is picked here. The others: the board as bought in its length, and
+            screws so many a board at each joist. Joist spacing follows the thickness. The picture on each answer is the
+            Sales Presenter category under Landscaping › Decking with the <em>Picture</em> word in its name.
           </p>
           <div className={own.table}>
-            <div className={own.headRowBoard}><div>Name</div><div>Width</div><div>Gap</div><div>Thick</div><div>Length</div><div>Joists</div><div>Screws/joist</div><div>Per pack</div><div /></div>
+            <div className={own.headRowBoard}><div>Name</div><div>Width</div><div>Gap</div><div>Thick</div><div>Length</div><div>Group</div><div>Screws/joist</div><div>Per box</div><div /></div>
             {spec.boards.map((b, i) => (
               <div key={b.key} className={own.boardBlock}>
                 <div className={own.rowBoard}>
@@ -187,13 +225,16 @@ export default function DeckSetup() {
                   {num(b.gapMm, v => row('boards', i, { gapMm: v }), 'Gap')}
                   {num(b.thicknessMm, v => row('boards', i, { thicknessMm: v }), 'Thickness')}
                   {num(b.lengthMm, v => row('boards', i, { lengthMm: v }), 'Length')}
-                  {num(b.joistSpacingMm, v => row('boards', i, { joistSpacingMm: v }), 'Joist spacing')}
+                  <select aria-label="Decking group" value={b.group} onChange={e => row('boards', i, { group: e.target.value })}>
+                    {DECK_GROUPS.map(g => <option key={g.key} value={g.key}>{g.label.replace(' decking', '')}</option>)}
+                  </select>
                   {num(b.screwsPerCrossing, v => row('boards', i, { screwsPerCrossing: v }), 'Screws per joist')}
                   {num(b.screwsPerPack, v => row('boards', i, { screwsPerPack: v }), 'Screws per pack')}
                   <button type="button" className={own.x} aria-label="Remove" onClick={() => drop('boards', i)}>✕</button>
                 </div>
                 <div className={own.boardProducts}>
                   <input aria-label="Decking description" placeholder="Short description" value={b.sub} onChange={e => row('boards', i, { sub: e.target.value })} />
+                  <input aria-label="Picture word" placeholder="Picture: e.g. kwila" value={b.match} onChange={e => row('boards', i, { match: e.target.value })} />
                   <div>{pick(b.productId, id => row('boards', i, { productId: id }))}</div>
                   <div>{pick(b.fixingProductId, id => row('boards', i, { fixingProductId: id }))}</div>
                 </div>
@@ -201,7 +242,7 @@ export default function DeckSetup() {
             ))}
           </div>
           <button type="button" className={styles.reset}
-            onClick={() => set({ boards: [...spec.boards, { key: `board-${Date.now().toString(36)}`, label: 'New decking', sub: '', kind: 'timber', widthMm: 140, gapMm: 4, thicknessMm: 32, lengthMm: 4800, joistSpacingMm: 450, productId: null, fixingProductId: null, screwsPerCrossing: 2, screwsPerPack: 500 }] })}>
+            onClick={() => set({ boards: [...spec.boards, { key: `board-${Date.now().toString(36)}`, group: 'hardwood', label: 'New decking', sub: '', kind: 'timber', widthMm: 140, gapMm: 5, thicknessMm: 19, lengthMm: 5400, match: '', productId: null, fixingProductId: null, screwsPerCrossing: 2, screwsPerPack: 500 }] })}>
             + A decking
           </button>
 
