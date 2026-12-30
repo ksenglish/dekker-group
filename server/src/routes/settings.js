@@ -636,6 +636,21 @@ router.put('/paling-fence', authenticate, requireRole('admin', 'office'), async 
   if (!Array.isArray(spec.heights) || !spec.heights.length) {
     return res.status(400).json({ error: 'Keep at least one fence height' });
   }
+  // Battens and slats (Kyle, 30/12/2026): the gaps offered are a list of
+  // millimetres, and a slat fence's posts have to be some distance apart.
+  for (const [key, name] of [['battenGapsMm', 'batten'], ['slatGapsMm', 'slat']]) {
+    if (r[key] === undefined) continue;
+    if (!Array.isArray(r[key]) || !r[key].length || r[key].length > 8
+      || r[key].some(g => !Number.isFinite(Number(g)) || Number(g) < 0 || Number(g) > 500)) {
+      return res.status(400).json({ error: `The ${name} gaps have to be a list of millimetres, from one to eight of them` });
+    }
+  }
+  for (const [key, name] of [['slatMaxSpacingMm', 'The most a slat fence post can be from the next one'],
+    ['battenWidthMm', 'A batten\'s width'], ['slatWidthMm', 'A slat\'s width'], ['slatLengthMm', 'The length a slat comes in']]) {
+    if (r[key] === undefined || r[key] === null || r[key] === '') continue;
+    const bad = positive(r[key], name);
+    if (bad) return res.status(400).json({ error: bad });
+  }
   try {
     await pool.query(
       `INSERT INTO settings (key, value, updated_at) VALUES ('paling_fence_spec', $1, NOW())

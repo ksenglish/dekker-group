@@ -1,4 +1,5 @@
 import { planDeckShape, spansAt, areaOfPoly, perimeterOfPoly, COLOURS } from './deckPlan';
+import { productExtra } from './palingFence.js';
 
 // A whole deck, not just its boards (Kyle, 29/12/2026): the decking of any
 // kind, the joists it sits on, the bearers under those, and the piles the
@@ -131,7 +132,9 @@ export const DEFAULT_DECK_SPEC = {
   // Taking an old deck out, a skip bin for it, and staining or oiling a
   // timber deck (Kyle, 29/12/2026): each its own line on the quote, like the
   // fence's. Dollars; nothing until Kyle sets them.
-  demolition: { perM2: 0, costPerM2: 0 },
+  // productId (Kyle, 30/12/2026): a Price List product in place of the rate,
+  // whose price, cost and picture the quote line takes, like a skip bin's.
+  demolition: { perM2: 0, costPerM2: 0, productId: null },
   // About 0.2m³ of broken-up deck, frame and all, per square metre.
   disposal: {
     wastePerM2: 0.2,
@@ -141,7 +144,7 @@ export const DEFAULT_DECK_SPEC = {
       { id: 'bin9', m3: 9, price: 0, cost: 0, productId: null },
     ],
   },
-  painting: { perM2: 0, costPerM2: 0 },
+  painting: { perM2: 0, costPerM2: 0, productId: null },
 };
 
 const pos = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
@@ -237,7 +240,8 @@ export function readDeckSpec(stored) {
       .map(k => [k, { ...D.components[k], productId: s.components?.[k]?.productId || null }])),
     boards: list(s.boards, D.boards).map(b => readBoard(b, D.boards.find(d => d.key === b?.key))),
     labour: Object.fromEntries(Object.entries(D.labour).map(([k, v]) => [k, nonNeg(s.labour?.[k], v)])),
-    demolition: Object.fromEntries(Object.entries(D.demolition).map(([k, v]) => [k, nonNeg(s.demolition?.[k], v)])),
+    demolition: { ...Object.fromEntries(Object.entries(D.demolition).filter(([k]) => k !== 'productId').map(([k, v]) => [k, nonNeg(s.demolition?.[k], v)])),
+      productId: s.demolition?.productId || null },
     disposal: {
       wastePerM2: nonNeg(s.disposal?.wastePerM2, D.disposal.wastePerM2),
       bins: (Array.isArray(s.disposal?.bins) ? s.disposal.bins : D.disposal.bins)
@@ -245,7 +249,8 @@ export function readDeckSpec(stored) {
           cost: nonNeg(b?.cost, 0), productId: b?.productId || null }))
         .filter(b => b.m3 > 0).sort((a, b) => a.m3 - b.m3),
     },
-    painting: Object.fromEntries(Object.entries(D.painting).map(([k, v]) => [k, nonNeg(s.painting?.[k], v)])),
+    painting: { ...Object.fromEntries(Object.entries(D.painting).filter(([k]) => k !== 'productId').map(([k, v]) => [k, nonNeg(s.painting?.[k], v)])),
+      productId: s.painting?.productId || null },
   };
 }
 
@@ -288,9 +293,20 @@ export function pictureFor(item, categories = []) {
 
 const r2 = v => Math.round(v * 100) / 100;
 
-export function demolishDeckLine({ m2, spec }) {
+export function demolishDeckLine({ m2, spec, products = [] }) {
   if (!(m2 > 0)) return null;
   const d = readDeckSpec(spec).demolition;
+  const own = productExtra({ productId: d.productId, products, qty: m2, key: 'demolish' });
+  if (own) {
+    return {
+      ...own, m2, mediaProductId: own.product.id, unpriced: own.exGst <= 0,
+      wording: {
+        main: `Demolish and remove the existing deck, about ${r2(m2)}m², frame and piles included.`,
+        inclusions: ['Old piles pulled or cut below ground level'],
+        exclusions: [],
+      },
+    };
+  }
   return {
     m2,
     labour: [{ label: 'Demolish and remove the existing deck', quantity: r2(m2),
@@ -341,9 +357,20 @@ export function deckDisposalLine({ m2, spec, products = [] }) {
 }
 
 /** Staining or oiling a timber deck's surface. */
-export function deckPaintLine({ m2, spec }) {
+export function deckPaintLine({ m2, spec, products = [] }) {
   if (!(m2 > 0)) return null;
   const p = readDeckSpec(spec).painting;
+  const own = productExtra({ productId: p.productId, products, qty: m2, key: 'paint' });
+  if (own) {
+    return {
+      ...own, m2: r2(m2), mediaProductId: own.product.id, unpriced: own.exGst <= 0,
+      wording: {
+        main: `Stain or oil the new decking (${r2(m2)}m²).`,
+        inclusions: ['Two coats of stain or decking oil'],
+        exclusions: ['Colour is the customer\'s choice, confirmed before we start', 'Recoating in later years'],
+      },
+    };
+  }
   return {
     m2: r2(m2),
     labour: [{ label: 'Stain or oil the decking', quantity: r2(m2),

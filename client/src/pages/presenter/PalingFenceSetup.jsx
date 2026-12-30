@@ -4,6 +4,20 @@ import { readSpec, DEFAULT_SPEC, newGate, STYLE_KEYS } from './palingFence';
 import ProductPick from '../../components/calc/ProductPick';
 import styles from './PalingFenceSetup.module.css';
 
+// A timber fence's labour rows (Kyle, 30/12/2026): what each is charged by,
+// and which are worked out from another when left blank.
+const LABOUR_ROWS = [
+  { key: 'perPost', cost: 'costPerPost', label: 'Each post', per: 'per post', note: 'Digging, bracing and concreting' },
+  { key: 'railFace', cost: 'railFaceCost', label: 'Rails fixed to the face of the posts', per: 'per metre of rail' },
+  { key: 'railBetween', cost: 'railBetweenCost', label: 'Rails cut and fitted between the posts', per: 'per metre of rail', factor: 'betweenFactor', factorOf: 'railFace' },
+  { key: 'paling', cost: 'palingCost', label: 'Palings', per: 'per metre of fence' },
+  { key: 'batten', cost: 'battenCost', label: 'Battens, nailed', per: 'per metre of fence' },
+  { key: 'battenScrewed', cost: 'battenScrewedCost', label: 'Battens, screwed', per: 'per metre of fence', factor: 'screwFactor', factorOf: 'batten' },
+  { key: 'slat', cost: 'slatCost', label: 'Slats, nailed', per: 'per metre of fence' },
+  { key: 'slatScrewed', cost: 'slatScrewedCost', label: 'Slats, screwed', per: 'per metre of fence', factor: 'screwFactor', factorOf: 'slat' },
+  { key: 'perMetre', cost: 'costPerMetre', label: 'Anything else', per: 'per metre of fence', note: 'The one install rate from before the split: set it to nothing once the rates above are in' },
+];
+
 // How we build a fence, written down where it can be changed. The Fence
 // Calculator (Kyle, 27/12/2026; it was the Timber Paling Fence Calculator):
 // timber paling below, then the other styles, taking an old fence out, skip
@@ -59,17 +73,20 @@ export default function PalingFenceSetup() {
     r.readAsDataURL(file);
   });
   // styleKey: one of the other styles' heights; left out, a timber height.
-  async function upload(h, kind, file, styleKey = null) {
+  // field: which of the height's picture products, for the batten and slat
+  // fences' own photos (Kyle, 30/12/2026).
+  async function upload(h, kind, file, styleKey = null, field = 'mediaProductId') {
     if (!file) return;
-    setUploading(`${styleKey || ''}${h.mm}-${kind}`); setError('');
+    const word = field === 'battenMediaProductId' ? 'Batten' : field === 'slatMediaProductId' ? 'Slat' : 'Paling';
+    setUploading(`${styleKey || ''}${field}${h.mm}-${kind}`); setError('');
     try {
       const data = await readFile(file);
       const fields = {
-        name: `${styleKey ? spec.styles[styleKey].label : 'Paling'} fence ${(h.mm / 1000).toFixed(1)}m: calculator pictures`,
+        name: `${styleKey ? spec.styles[styleKey].label : word} fence ${(h.mm / 1000).toFixed(1)}m: calculator pictures`,
         category: 'Calculator pictures', unit: 'each', unit_price: 0, cost_price: 0, is_active: false,
         ...(kind === 'photo' ? { media_base64: data } : { brochure_base64: data }),
       };
-      let id = h.mediaProductId;
+      let id = h[field];
       if (id) {
         await api.put(`/products/${id}`, fields);
       } else {
@@ -77,7 +94,8 @@ export default function PalingFenceSetup() {
         // Off the Price List: it's only here for its pictures.
         await api.put(`/products/${id}`, { ...fields, media_base64: undefined, brochure_base64: undefined });
       }
-      const patch = { mediaProductId: id, ...(kind === 'photo' ? { hasPhoto: true } : { hasDrawing: true }) };
+      const flag = field === 'mediaProductId' ? '' : field.replace('MediaProductId', '');
+      const patch = { [field]: id, ...(kind === 'photo' ? { [flag ? `${flag}HasPhoto` : 'hasPhoto']: true } : { hasDrawing: true }) };
       if (styleKey) styleHeight(styleKey, h.mm, patch);
       else height(h.mm, patch);
       setMsg('Uploaded. Save to keep it with the calculator.');
@@ -110,6 +128,21 @@ export default function PalingFenceSetup() {
       setError(err.response?.data?.error || 'Could not save that');
     } finally { setSaving(false); }
   }
+
+  const labour = (key, value) => setSpec(s => ({ ...s, labour: { ...s.labour, [key]: value === '' ? null : value } }));
+  const labourHint = row => {
+    const base = Number(spec.labour[row.factorOf]) || 0;
+    const f = Number(spec.labour[row.factor]) || (row.factor === 'betweenFactor' ? 2 : 3);
+    return base > 0 ? `$${(base * f).toFixed(2)} (${f} × $${base.toFixed(2)})` : `${f} × the rate above`;
+  };
+  // A list of gaps typed as "10, 25, 50".
+  const gapList = (value, onChange, label) => (
+    <span className={styles.numField}>
+      <input type="text" aria-label={label} defaultValue={(value || []).join(', ')}
+        onBlur={e => onChange(e.target.value.split(/[,\s]+/).map(Number).filter(n => Number.isFinite(n) && n >= 0))} />
+      <em>mm</em>
+    </span>
+  );
 
   const num = (value, onChange, suffix) => (
     <span className={styles.numField}>
@@ -201,6 +234,52 @@ export default function PalingFenceSetup() {
             </label>
           </div>
 
+          {/* ── Battens and slats (Kyle, 30/12/2026) ── */}
+          <h4 className={styles.sub}>Battens and slats, in place of palings</h4>
+          <p className={styles.note}>
+            A batten fence is built like the paling fence, battens standing up on the rails. A slat
+            fence has slats laid across the posts, posts closer together, and no rails. Both are
+            nailed (65mm galv) or screwed (65mm stainless), asked in the calculator.
+          </p>
+          <div className={styles.rules} data-testid="cladding-rules">
+            <label>
+              Battens are
+              {num(spec.rules.battenWidthMm, v => rule('battenWidthMm', v), 'mm wide')}
+              {num(spec.rules.battenDepthMm, v => rule('battenDepthMm', v), 'mm thick')}
+            </label>
+            <label>
+              Gaps between battens
+              {gapList(spec.rules.battenGapsMm, v => rule('battenGapsMm', v), 'Batten gaps')}
+              <em>The choices the calculator offers, in mm, commas between</em>
+            </label>
+            <label>
+              Battens get
+              {num(spec.rules.fixingsPerBattenPerRail, v => rule('fixingsPerBattenPerRail', v), 'fixings per rail')}
+            </label>
+            <label>
+              Slats are
+              {num(spec.rules.slatWidthMm, v => rule('slatWidthMm', v), 'mm wide')}
+              {num(spec.rules.slatDepthMm, v => rule('slatDepthMm', v), 'mm thick')}
+            </label>
+            <label>
+              Gaps between slats
+              {gapList(spec.rules.slatGapsMm, v => rule('slatGapsMm', v), 'Slat gaps')}
+              <em>In mm, commas between</em>
+            </label>
+            <label>
+              Slat fence posts no more than
+              {num(spec.rules.slatMaxSpacingMm, v => rule('slatMaxSpacingMm', v), 'mm apart')}
+            </label>
+            <label>
+              Slats come in
+              {num(spec.rules.slatLengthMm, v => rule('slatLengthMm', v), 'mm lengths')}
+            </label>
+            <label>
+              Slats get
+              {num(spec.rules.fixingsPerSlatPerPost, v => rule('fixingsPerSlatPerPost', v), 'fixings per post')}
+            </label>
+          </div>
+
           {/* ── Per height ── */}
           <h4 className={styles.sub}>Each height</h4>
           <p className={styles.note}>
@@ -209,7 +288,7 @@ export default function PalingFenceSetup() {
             {1800 + Number(spec.rules.embedmentMm || 0)}mm long.
           </p>
           <div className={styles.heightHead}>
-            <div>Height</div><div>Rails</div><div>Post</div><div>Paling</div>
+            <div>Height</div><div>Rails</div><div>Post</div><div>Paling, and batten</div>
           </div>
           <p className={styles.note}>
             Each height&rsquo;s install photo is the thumbnail on the quote line. The technical drawing
@@ -236,11 +315,24 @@ export default function PalingFenceSetup() {
                 <ProductPick value={h.palingProductId} products={products}
                   placeholder="Search for the paling…"
                   onChange={id => height(h.mm, { palingProductId: id })} />
+                <div style={{ marginTop: 6 }} data-testid={`batten-product-${h.mm}`}>
+                  <ProductPick value={h.battenProductId} products={products}
+                    placeholder={`Batten fence: the ${spec.rules.battenWidthMm} x ${spec.rules.battenDepthMm} batten…`}
+                    onChange={id => height(h.mm, { battenProductId: id })} />
+                </div>
               </div>
               <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, margin: '2px 0 8px' }}>
                 <label style={{ cursor: 'pointer' }}>
-                  📷 {uploading === `${h.mm}-photo` ? 'Uploading…' : h.hasPhoto ? 'Install photo ✓ (replace)' : 'Add the install photo'}
+                  📷 {uploading === `mediaProductId${h.mm}-photo` ? 'Uploading…' : h.hasPhoto ? 'Paling install photo ✓ (replace)' : 'Add the paling install photo'}
                   <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0])} />
+                </label>
+                <label style={{ cursor: 'pointer' }}>
+                  📷 {uploading === `battenMediaProductId${h.mm}-photo` ? 'Uploading…' : h.battenHasPhoto ? 'Batten install photo ✓ (replace)' : 'Add the batten install photo'}
+                  <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0], null, 'battenMediaProductId')} />
+                </label>
+                <label style={{ cursor: 'pointer' }}>
+                  📷 {uploading === `slatMediaProductId${h.mm}-photo` ? 'Uploading…' : h.slatHasPhoto ? 'Slat install photo ✓ (replace)' : 'Add the slat install photo'}
+                  <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0], null, 'slatMediaProductId')} />
                 </label>
               </div>
             </div>
@@ -281,35 +373,48 @@ export default function PalingFenceSetup() {
               <ProductPick value={spec.components.concrete.productId} products={products}
                 placeholder="Search for the concrete…" onChange={id => part('concrete', id)} />
             </label>
+            <label>
+              65mm stainless screws (battens and slats)
+              <ProductPick value={spec.components.stainlessScrew.productId} products={products}
+                placeholder="Search for the stainless screws…" onChange={id => part('stainlessScrew', id)} />
+              {num(spec.components.stainlessScrew.perPack, v => setSpec(s => ({ ...s, components: { ...s.components, stainlessScrew: { ...s.components.stainlessScrew, perPack: v } } })), 'screws in one')}
+            </label>
+            <label>
+              Slat ({spec.rules.slatWidthMm} x {spec.rules.slatDepthMm}, {spec.rules.slatLengthMm}mm)
+              <ProductPick value={spec.components.slat.productId} products={products}
+                placeholder="Search for the slat…" onChange={id => part('slat', id)} />
+            </label>
           </div>
 
           <h4 className={styles.sub}>Putting it up</h4>
+          <p className={styles.note}>
+            In three parts, so two rails price differently from three and a slat fence (more posts, no
+            rails) prices as what it is: each post, each metre of rail, and each metre of fence clad.
+            A blank screwed or cut-between rate is the one before it times the figure beside it.
+            What it costs us is kept apart from what we charge: left empty, a proposal shows no margin
+            on labour rather than inventing some.
+          </p>
+          <div className={styles.labourHead}><div /><div>Charged</div><div>Costs us</div><div /></div>
+          {LABOUR_ROWS.map(row => (
+            <div key={row.key} className={styles.labourRow} data-testid={`labour-${row.key}`}>
+              <div className={styles.labourName}>{row.label}<em>{row.per}</em></div>
+              <div>{dec(spec.labour[row.key] ?? '', v => labour(row.key, v), '$')}</div>
+              <div>{dec(spec.labour[row.cost] ?? '', v => labour(row.cost, v), '$')}</div>
+              <div className={styles.labourNote}>
+                {row.factor ? <>Blank: {labourHint(row)}</> : row.note || ''}
+              </div>
+            </div>
+          ))}
           <div className={styles.rules}>
             <label>
-              Install
-              {num(spec.labour.perMetre,
-                v => setSpec(s => ({ ...s, labour: { ...s.labour, perMetre: v } })), '$ per metre')}
+              Cut between the posts is
+              {dec(spec.labour.betweenFactor ?? '', v => labour('betweenFactor', v), '× the face-fixed rate', '0.1')}
+              <em>When its own rate is left blank</em>
             </label>
             <label>
-              And
-              {num(spec.labour.perPost,
-                v => setSpec(s => ({ ...s, labour: { ...s.labour, perPost: v } })), '$ per post')}
-              <em>Digging and concreting is charged by the post, not by the metre</em>
-            </label>
-            {/* What it costs us, which is a different number from what we
-                charge and the only thing that makes a margin real. Left
-                empty, a proposal counts labour at cost — no margin on it
-                rather than all of it. */}
-            <label>
-              Costs us
-              {num(spec.labour.costPerMetre,
-                v => setSpec(s => ({ ...s, labour: { ...s.labour, costPerMetre: v } })), '$ per metre')}
-              <em>Left empty, a proposal shows no margin on labour rather than inventing some</em>
-            </label>
-            <label>
-              And
-              {num(spec.labour.costPerPost,
-                v => setSpec(s => ({ ...s, labour: { ...s.labour, costPerPost: v } })), '$ per post')}
+              Screwed battens and slats are
+              {dec(spec.labour.screwFactor ?? '', v => labour('screwFactor', v), '× the nailed rate', '0.1')}
+              <em>When their own rate is left blank</em>
             </label>
           </div>
 
@@ -424,7 +529,7 @@ export default function PalingFenceSetup() {
                   <div key={h.mm} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, marginTop: 4 }}>
                     <strong style={{ width: 70 }}>{h.mm}mm</strong>
                     <label style={{ cursor: 'pointer' }}>
-                      📷 {uploading === `${k}${h.mm}-photo` ? 'Uploading…' : h.hasPhoto ? 'Install photo ✓' : 'Install photo'}
+                      📷 {uploading === `${k}mediaProductId${h.mm}-photo` ? 'Uploading…' : h.hasPhoto ? 'Install photo ✓' : 'Install photo'}
                       <input type="file" accept="image/*" hidden onChange={e => upload(h, 'photo', e.target.files?.[0], k)} />
                     </label>
                     {st.heights.length > 1 && (
@@ -498,6 +603,11 @@ export default function PalingFenceSetup() {
             <label>Costs us
               {dec(spec.demolition.costPerMetre, v => section('demolition', { costPerMetre: v }), '$ per metre')}
             </label>
+            <label data-testid="fence-demolition-product">Or a Price List product
+              <ProductPick value={spec.demolition.productId} products={products} placeholder="Its price per metre, cost and picture…"
+                onChange={id => section('demolition', { productId: id })} />
+              <em>Picked, the quote line takes the product&rsquo;s price, cost and picture in place of the rates here</em>
+            </label>
           </div>
 
           <h4 className={styles.sub}>Skip bins</h4>
@@ -536,6 +646,11 @@ export default function PalingFenceSetup() {
             </label>
             <label>Costs us
               {dec(spec.painting.costPerM2, v => section('painting', { costPerM2: v }), '$ per m²')}
+            </label>
+            <label data-testid="fence-painting-product">Or a Price List product
+              <ProductPick value={spec.painting.productId} products={products} placeholder="Its price per m², cost and picture…"
+                onChange={id => section('painting', { productId: id })} />
+              <em>Picked, the quote line takes the product&rsquo;s price, cost and picture in place of the rates here</em>
             </label>
           </div>
 

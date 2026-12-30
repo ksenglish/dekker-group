@@ -321,7 +321,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
     const out = [];
     const oldM2 = answers.demolish ? Number(answers.oldDeck) || 0 : 0;
     if (oldM2) {
-      const d = demolishDeckLine({ m2: oldM2, spec });
+      const d = demolishDeckLine({ m2: oldM2, spec, products });
       out.push({ ...d, key: 'demolish', name: `Demolish the existing deck — ${oldM2}m²` });
       if (answers.dispose) {
         const b = deckDisposalLine({ m2: oldM2, spec, products });
@@ -329,7 +329,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
       }
     }
     if (answers.paint) {
-      const p = deckPaintLine({ m2: take.areaM2, spec });
+      const p = deckPaintLine({ m2: take.areaM2, spec, products });
       if (p) out.push({ ...p, key: 'paint', name: `Staining or oiling — ${p.m2}m²` });
     }
     return out;
@@ -367,7 +367,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
       mediaProductId: deckLineProduct(priced)?.id || null, quoteWording: worded[0],
     };
     const more = pricedExtras.map((x, n) => ({
-      jobId, name: x.name, lines: x.lines || [], labour: x.labour || [], quoteWording: worded[1 + n],
+      jobId, name: x.name, lines: x.lines || [], labour: x.labour || [], quoteWording: worded[1 + n], mediaProductId: x.mediaProductId || null,
     }));
     try {
       if (!asQuote) {
@@ -492,7 +492,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
           {take && (pricedExtras.length > 0 || unpricedExtras.length > 0 || priced.noLabour) && (
             <p className={css.hint}>
               {pricedExtras.length > 0 && <>{pricedExtras.map(x => x.name).join(', ')} {pricedExtras.length === 1 ? 'goes' : 'go'} on as {pricedExtras.length === 1 ? 'its own line' : 'their own lines'}. </>}
-              {unpricedExtras.length > 0 && <><strong>Not added:</strong> {unpricedExtras.map(x => x.name).join(', ')}: set the rate in Presenter Setup › Deck Calculator. </>}
+              {unpricedExtras.length > 0 && <><strong>Not added:</strong> {unpricedExtras.map(x => x.name).join(', ')}: set the rate or pick a product in Presenter Setup › Deck Calculator. </>}
               {priced.noLabour && <>No labour rates are set for the deck yet (Presenter Setup › Deck Calculator).</>}
             </p>
           )}

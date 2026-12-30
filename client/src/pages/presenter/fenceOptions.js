@@ -54,7 +54,8 @@ const nearest = (list, mm) => (list.length
 /**
  * A take-off and price from answers that may not all be in yet, or null
  * until there's a length and a style. Unanswered: the height is 1.8m (or the
- * nearest there is), no cap, standard panels, butted, no gateways.
+ * nearest there is), palings, no cap, standard panels, butted, rails on the
+ * face of the posts, no gateways; battens or slats at the first gap, nailed.
  */
 export function planFor(a, { spec: rawSpec, products, catalogue }) {
   const spec = readSpec(rawSpec);
@@ -65,7 +66,8 @@ export function planFor(a, { spec: rawSpec, products, catalogue }) {
   if (a.style === 'timber') {
     const heightMm = nearest(spec.heights.map(h => h.mm), Number(a.height) || 1800);
     const plan = takeOff({ runs, heightMm, spec, openings, openingWidthMm,
-      cap: a.cap || 'none', layout: a.layout || 'standard', gap: a.gap || 'butted' });
+      cap: a.cap || 'none', layout: a.layout || 'standard', gap: a.gap || 'butted',
+      cladding: a.cladding || 'paling', cladGap: a.cladGap ?? null, fixing: a.fixing || 'nails', railFix: a.railFix || 'face' });
     return { plan, total: priceUp({ plan, spec, products }), heightMm };
   }
   const model = a.model && a.model !== 'parts' ? catalogue?.models?.find(m => m.range === a.model) : null;
@@ -101,8 +103,8 @@ export function compareOptions(a, ctx) {
     const alu = ctx.catalogue?.models?.find(m => m.sub !== 'Gates' && /alum/i.test(`${m.range} ${m.sub || ''}`) && m.heights.includes(h))
       || ctx.catalogue?.models?.find(m => m.heights.includes(h));
     picks = [
-      { label: 'Good', name: 'Timber paling, no cap', answers: { style: 'timber', cap: 'none', layout: 'standard', gap: 'butted' } },
-      { label: 'Better', name: 'Timber paling, grooved top cap', answers: { style: 'timber', cap: 'grooved', layout: 'standard', gap: 'butted' } },
+      { label: 'Good', name: 'Timber paling, no cap', answers: { style: 'timber', cladding: 'paling', cap: 'none', layout: 'standard', gap: 'butted', railFix: 'face' } },
+      { label: 'Better', name: 'Timber paling, grooved top cap', answers: { style: 'timber', cladding: 'paling', cap: 'grooved', layout: 'standard', gap: 'butted', railFix: 'face' } },
       alu
         ? { label: 'Best', name: `${alu.range} aluminium`, answers: { style: 'aluminium', model: alu.range } }
         : { label: 'Best', name: spec.styles.aluminium ? `${spec.styles.aluminium.label || 'Aluminium'}` : 'Aluminium', answers: { style: 'aluminium', model: 'parts' } },

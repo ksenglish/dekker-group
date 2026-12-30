@@ -262,6 +262,10 @@ export default function DeckSetup() {
                 <span className={styles.numField}>{num(spec.demolition[k], v => set({ demolition: { ...spec.demolition, [k]: v } }), `Demolition ${a}`, 0.01)}<em>{b}</em></span>
               </label>
             ))}
+            <label data-testid="deck-demolition-product">Or a Price List product
+              {pick(spec.demolition.productId, id => set({ demolition: { ...spec.demolition, productId: id } }))}
+              <em>Its price per m², cost and picture go on the quote line in place of the rates above</em>
+            </label>
           </div>
 
           <h4 className={styles.sub}>Skip bins for the old deck</h4>
@@ -296,6 +300,10 @@ export default function DeckSetup() {
                 <span className={styles.numField}>{num(spec.painting[k], v => set({ painting: { ...spec.painting, [k]: v } }), `Staining ${a}`, 0.01)}<em>{b}</em></span>
               </label>
             ))}
+            <label data-testid="deck-painting-product">Or a Price List product
+              {pick(spec.painting.productId, id => set({ painting: { ...spec.painting, productId: id } }))}
+              <em>Its price per m², cost and picture go on the quote line in place of the rates above</em>
+            </label>
           </div>
 
           {error && <p className={styles.error}>{error}</p>}
