@@ -84,7 +84,7 @@ export const DEFAULT_WALL_SPEC = {
       lengths: [{ mm: 4800, productId: null }, { mm: 6000, productId: null }] },
   ],
   rules: {
-    embedPerHeight: 1.4,      // mm in the ground for every mm out of it
+    embedPerHeight: 1,          // mm in the ground for every mm out of it: 1 × the height (Kyle, 31/12/2026)
     minEmbedMm: 600,
     consentOverMm: 1500,
     railDepthMm: 150,         // each rail covers this much of the wall's height
@@ -176,6 +176,8 @@ export function readWallSpec(stored) {
   const rules = {};
   for (const [k, v] of Object.entries(D.rules)) rules[k] = num(s.rules?.[k], v);
   for (const k of ['embedPerHeight', 'railDepthMm', 'consentOverMm']) if (!(rules[k] > 0)) rules[k] = D.rules[k];
+  // Saved before Kyle set 1 × the height: the old starting figure moves too.
+  if (old && rules.embedPerHeight === 1.4) rules.embedPerHeight = D.rules.embedPerHeight;
   const components = {};
   for (const [k, v] of Object.entries(D.components)) components[k] = { ...v, ...(s.components?.[k] || {}), label: s.components?.[k]?.label || v.label };
   const labour = {};
