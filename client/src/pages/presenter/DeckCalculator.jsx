@@ -13,8 +13,10 @@ import { COLOURS, areaOfPoly } from './deckPlan';
 import {
   readDeckSpec, deckTakeOff, priceDeck, deckWording, ekodeckProducts,
   demolishDeckLine, deckBins, deckDisposalLine, deckPaintLine,
+  DECK_GROUPS, pictureFor, deckOrder, deckLineProduct,
 } from './deckBuild';
-import { deckDrawingSvg, deckPlanSvg, deckSvgToPng } from './deckDrawing';
+import { deckDrawingSvg, deckPlanSvg, deckSvgToPng, DECK_VIEWS } from './deckDrawing';
+import { loadDeckingPictures } from './deckPictures';
 import wiz from './PalingFenceWizard.module.css';
 import css from './DeckCalculator.module.css';
 
@@ -32,13 +34,19 @@ import css from './DeckCalculator.module.css';
 //
 // How we build (spans, spacings, sizes, rates, which product is which) is in
 // Presenter Setup › Deck Calculator, not in here.
+//
+// Kyle, 30/12/2026: the decking is asked as composite, pine or hardwood
+// first, then which one, with the Sales Presenter's own decking pictures on
+// the answers. The drawing has three views (decking, joists, bearers and
+// piles), and all three go on the quote. The joists and bearers question is
+// a check: the calculator picks, the screen says what and why, and Next.
 
 const money = cents => (cents / 100).toLocaleString('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const r2 = v => Math.round(v * 100) / 100;
+const one = (unit, n) => (n === 1 ? ({ lengths: 'length', boxes: 'box', kits: 'kit', screws: 'screw' }[unit] || unit) : unit);
 
 // The questions whose options are tried on the drawing before being picked.
-const DRAWN_STEPS = new Set(['board', 'colour', 'design', 'direction']);
-const VIEWS = [['deck', 'Decking & joists'], ['frame', 'Bearers & piles']];
+const DRAWN_STEPS = new Set(['group', 'board', 'colour', 'design', 'direction']);
 
 export default function DeckCalculator({ jobId = null, onPick, onQuantityChange }) {
   const [spec, setSpec] = useState(() => readDeckSpec(null));
@@ -48,7 +56,8 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
   const [answers, setAnswers] = useState({});
   const [trying, setTrying] = useState(null);
   const [drawing, setDrawing] = useState(false);
-  const [view, setView] = useState('deck');
+  const [view, setView] = useState('boards');
+  const [pictures, setPictures] = useState([]);
   const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
@@ -67,6 +76,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
       const t = list.find(x => x.isDefault) || list[0];
       if (t?.logoBase64) setLogo(t.logoBase64);
     }).catch(() => {});
+    loadDeckingPictures(api).then(setPictures);
   }, []);
 
   const setAnswer = useCallback((id, value) => {
@@ -74,16 +84,47 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
     setAnswers(a => {
       const next = { ...a, [id]: value };
       if (id === 'measure' && a.measure !== value) delete next.shape;
-      if (id === 'board' && a.board !== value) { delete next.colour; delete next.paint; }
+      // A group with one decking in it has nothing more to ask.
+      if (id === 'group' && a.group !== value) {
+        const inGroup = spec.boards.filter(b => b.group === value);
+        delete next.colour; delete next.paint; delete next.frame;
+        if (inGroup.length === 1) next.board = inGroup[0].key; else delete next.board;
+      }
+      if (id === 'board' && a.board !== value) { delete next.colour; delete next.paint; delete next.frame; }
+      if (id === 'height') delete next.frame;
       if (id === 'demolish' && !value) { delete next.oldDeck; delete next.dispose; }
       if (id === 'oldDeck') delete next.dispose;
       return next;
     });
-  }, []);
+  }, [spec]);
 
   const boardOf = useCallback(key => spec.boards.find(b => b.key === key), [spec]);
+  const groups = useMemo(() => DECK_GROUPS.filter(g => spec.boards.some(b => b.group === g.key)), [spec]);
+  // A picture for a decking or a group: the Sales Presenter's, or none.
+  const picOf = useCallback(item => {
+    const own = pictureFor(item, pictures);
+    if (own || !item.label || !DECK_GROUPS.includes(item)) return own;
+    // A group with no picture of its own borrows its first decking's.
+    for (const b of spec.boards.filter(x => x.group === item.key)) {
+      const p = pictureFor(b, pictures);
+      if (p) return p;
+    }
+    return null;
+  }, [pictures, spec]);
   const shape = answers.shape || null;
   const areaM2 = shape ? r2(areaOfPoly(shape.points)) : 0;
+
+  // The deck as answered so far, with the calculator's own bearer: what the
+  // joists and bearers check shows.
+  const frameTake = useMemo(() => {
+    if (!answers.shape || !answers.board || !answers.height) return null;
+    const h = answers.height;
+    return deckTakeOff({
+      points: answers.shape.points, closed: true, spec, boardKey: answers.board, products,
+      design: answers.design || 'plain', boardsAcross: (answers.direction || 'across') === 'across',
+      heightNearMm: Number(h.near) || 450, heightFarMm: h.far ? Number(h.far) : null,
+    });
+  }, [answers.shape, answers.board, answers.height, answers.design, answers.direction, spec, products]);
 
   // ── The questions ─────────────────────────────────────────────────────────
   const steps = useMemo(() => {
@@ -119,14 +160,32 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
             : <TypedSize value={value} set={set} />),
       },
       {
-        id: 'board',
+        id: 'group',
         question: 'Which decking?',
-        hint: 'Tap one to see it on the drawing. The boards, their fixings and the joist spacing follow the decking.',
+        hint: 'Tap one to see it on the drawing.',
         kind: 'choice',
-        options: spec.boards.map(b => ({
-          value: b.key, label: b.label, sub: b.sub || `${b.widthMm} x ${b.thicknessMm}`,
-          node: <BoardGlyph board={b} />,
-        })),
+        options: groups.map(g => {
+          const pic = picOf(g);
+          return {
+            value: g.key, label: g.label, sub: g.sub,
+            node: pic ? <img src={pic} alt="" loading="lazy" className={css.swatch} />
+              : <BoardGlyph board={{ kind: g.key === 'composite' ? 'ekodeck' : 'timber', hard: g.key === 'hardwood' }} />,
+          };
+        }),
+      },
+      {
+        id: 'board',
+        when: a => spec.boards.filter(b => b.group === a.group).length > 1,
+        question: `Which ${(DECK_GROUPS.find(g => g.key === answers.group)?.label || 'decking').toLowerCase()}?`,
+        hint: 'The boards, their screws and the joist spacing follow the decking: 600mm centres under 32mm thick boards, 450mm under thinner.',
+        kind: 'choice',
+        options: spec.boards.filter(b => b.group === answers.group).map(b => {
+          const pic = picOf(b);
+          return {
+            value: b.key, label: b.label, sub: b.sub || `${b.widthMm} x ${b.thicknessMm}`,
+            node: pic ? <img src={pic} alt="" loading="lazy" className={css.swatch} /> : <BoardGlyph board={b} />,
+          };
+        }),
       },
       {
         id: 'colour',
@@ -169,9 +228,9 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
       {
         id: 'frame',
         question: 'Joists and bearers',
-        hint: 'Our usual sizes are picked. A bigger joist spans further, so fewer bearers and piles.',
+        hint: 'Worked out from the decking and the height. Check it and carry on, or pick another bearer.',
         kind: 'custom',
-        render: ({ value, set }) => <FrameAsk value={value} set={set} spec={spec} />,
+        render: ({ value, set }) => <FrameAsk value={value} set={set} take={frameTake} />,
       },
       {
         id: 'paint',
@@ -219,7 +278,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
         ],
       },
     ];
-  }, [spec, boardOf, jobId, answers.measure, answers.oldDeck, areaM2]);
+  }, [spec, boardOf, jobId, answers.measure, answers.oldDeck, answers.group, areaM2, groups, picOf, frameTake]);
 
   const done = useMemo(() => {
     const shown = visibleSteps(steps, answers);
@@ -232,15 +291,19 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
   const look = useMemo(() => (trying ? { ...answers, [trying.id]: trying.value } : answers), [answers, trying]);
   const shown = useMemo(() => {
     if (!look.shape) return null;
-    const b = boardOf(look.board) || spec.boards[0];
+    // The decking being looked at: the one picked, unless a group is being
+    // tried (or picked and not narrowed yet), then that group's first.
+    const picked = boardOf(look.board);
+    const b = (look.group && picked?.group !== look.group ? spec.boards.find(x => x.group === look.group) : picked)
+      || spec.boards[0];
     const h = look.height || {};
     return deckTakeOff({
-      points: look.shape.points, closed: true, spec, boardKey: b?.key,
+      points: look.shape.points, closed: true, spec, boardKey: b?.key, products,
       design: look.design || 'plain', boardsAcross: (look.direction || 'across') === 'across',
       heightNearMm: Number(h.near) || 450, heightFarMm: h.far ? Number(h.far) : null,
-      joistSize: look.frame?.joist || null, bearerSize: look.frame?.bearer || null,
+      bearerKey: look.frame?.bearer || null,
     });
-  }, [look, spec, boardOf]);
+  }, [look, spec, boardOf, products]);
   const lookColour = look.colour || COLOURS[2].key;
   const shownPrice = useMemo(() => (shown ? priceDeck({ take: shown, spec, products, colourKey: lookColour }) : null),
     [shown, spec, products, lookColour]);
@@ -258,7 +321,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
     const out = [];
     const oldM2 = answers.demolish ? Number(answers.oldDeck) || 0 : 0;
     if (oldM2) {
-      const d = demolishDeckLine({ m2: oldM2, spec });
+      const d = demolishDeckLine({ m2: oldM2, spec, products });
       out.push({ ...d, key: 'demolish', name: `Demolish the existing deck — ${oldM2}m²` });
       if (answers.dispose) {
         const b = deckDisposalLine({ m2: oldM2, spec, products });
@@ -266,7 +329,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
       }
     }
     if (answers.paint) {
-      const p = deckPaintLine({ m2: take.areaM2, spec });
+      const p = deckPaintLine({ m2: take.areaM2, spec, products });
       if (p) out.push({ ...p, key: 'paint', name: `Staining or oiling — ${p.m2}m²` });
     }
     return out;
@@ -278,7 +341,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
   const total = priced ? { ...priced, labour } : null;
   const grand = total ? total.incGst + pricedExtras.reduce((t, x) => t + Math.round(x.exGst * 1.15), 0) : null;
 
-  const svgFor = t => deckDrawingSvg(t, { logo, title: name, company: 'Dekker Group' });
+  const svgFor = (t, v = 'boards') => deckDrawingSvg(t, { view: v, logo, title: name, company: 'Dekker Group' });
   const sideSvg = useMemo(() => (shown ? deckPlanSvg(shown, view) : null), [shown, view]);
 
   function startAgain() {
@@ -289,14 +352,22 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
   async function raiseQuote(asQuote, another = false) {
     if (!take || !priced || !jobId) return;
     setBusy(another ? 'another' : asQuote ? 'quote' : 'proposal'); setErr('');
-    const drawingPng = await deckSvgToPng(svgFor(take)).catch(() => null);
+    // All three views (Kyle, 30/12/2026): the decking is the line's drawing,
+    // the joists and the bearers and piles follow it.
+    const pngs = await Promise.all(DECK_VIEWS.map(v => deckSvgToPng(svgFor(take, v.key)).catch(() => null)));
+    const drawingPng = pngs[0];
+    const moreDrawings = DECK_VIEWS.slice(1).map((v, n) => ({ title: `${v.label} plan`, png: pngs[n + 1] })).filter(d => d.png);
     const worded = combineWording([
       { wording: deckWording({ take, priced, colourName: eko?.colour.name }) },
       ...pricedExtras.map(x => ({ wording: x.wording })),
     ]);
-    const opts = { jobId, name, lines: priced.lines, labour, drawing: drawingPng, quoteWording: worded[0] };
+    // The decking's picture on the line, and its brochure with it.
+    const opts = {
+      jobId, name, lines: priced.lines, labour, drawing: drawingPng, moreDrawings,
+      mediaProductId: deckLineProduct(priced)?.id || null, quoteWording: worded[0],
+    };
     const more = pricedExtras.map((x, n) => ({
-      jobId, name: x.name, lines: x.lines || [], labour: x.labour || [], quoteWording: worded[1 + n],
+      jobId, name: x.name, lines: x.lines || [], labour: x.labour || [], quoteWording: worded[1 + n], mediaProductId: x.mediaProductId || null,
     }));
     try {
       if (!asQuote) {
@@ -324,11 +395,13 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
 
   const readBack = take ? [
     { label: 'Deck', value: `${take.areaM2}m², ${take.perimeterM}m round${shape?.label ? ` (${shape.label})` : ''}` },
-    { label: 'Decking', value: `${eko ? `Ekodeck ${eko.colour.name}` : board.label}, ${answers.design === 'frame' ? 'picture frame' : 'plain'}` },
+    { label: 'Decking', value: `${eko ? `${board.label}, ${eko.colour.name}` : board.label}, ${answers.design === 'frame' ? 'picture frame' : 'plain'}` },
     { label: 'Height', value: take.heightNearMm === take.heightFarMm ? `${take.heightNearMm}mm` : `${take.heightNearMm} to ${take.heightFarMm}mm` },
     { label: 'Joists', value: `${take.joist.size} at ${take.joistSpacingMm}mm centres` },
-    { label: 'Bearers', value: `${take.bearer.size}, ${take.bearers.count} lines ${take.bearers.spacingMm}mm apart` },
-    { label: 'Piles', value: `${take.piles.count} ${take.pileLabel}${take.piles.braced ? `, ${take.piles.braced} braced` : ''}, ${take.concreteBags} bags of concrete` },
+    { label: 'Bearers', value: `${take.bearer.label}, ${take.bearers.count} lines ${take.bearers.spacingMm}mm apart` },
+    { label: 'Piles', value: `${take.piles.count} ${take.pileLabel} at up to ${take.piles.spacingMm}mm${take.piles.braced ? `, ${take.piles.braced} braced` : ''}, ${take.concreteBags} bags of concrete` },
+    { label: 'Timber', value: take.timberCut.map(c => `${c.size}: ${c.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(' + ')}`).join('; ') },
+    ...(take.screws.total ? [{ label: 'Screws', value: `${take.screws.total.toLocaleString('en-NZ')} (${take.screws.perCrossing} a board at each joist${take.screws.frame ? `, ${take.screws.frame} for the frame` : ''})` }] : []),
     ...extras.map(x => ({
       label: { demolish: 'Demolition', dispose: 'Disposal', paint: 'Staining' }[x.key],
       value: x.unpriced
@@ -336,6 +409,8 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
         : `${x.name}: $${money(Math.round(x.exGst * 1.15))} incl. GST, its own line`,
     })),
   ] : [];
+
+  const toOrder = priced ? deckOrder(priced) : [];
 
   if (loading) return <div className={wiz.loading}>Loading the price list…</div>;
   const priceBar = shownPrice && shownPrice.incGst > 0;
@@ -364,25 +439,30 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
                     {shown.areaM2}m² · {shown.joists.count} joists · {shown.bearers.count} bearers · {shown.piles.count} piles
                   </p>
                 </div>
-                <button type="button" className={wiz.ghost} onClick={() => setSheet(svgFor(shown))}>Technical drawing</button>
+                <button type="button" className={wiz.ghost} onClick={() => setSheet(svgFor(shown, view))}>Technical drawing</button>
               </div>
               <div className={css.views} role="tablist" aria-label="Drawing view">
-                {VIEWS.map(([k, label]) => (
-                  <button key={k} type="button" role="tab" aria-selected={view === k}
-                    className={view === k ? css.viewOn : css.view} onClick={() => setView(k)}>{label}</button>
+                {DECK_VIEWS.map(v => (
+                  <button key={v.key} type="button" role="tab" aria-selected={view === v.key}
+                    className={view === v.key ? css.viewOn : css.view} onClick={() => setView(v.key)}>{v.label}</button>
                 ))}
               </div>
               <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(sideSvg)}`}
-                alt={view === 'deck' ? 'Decking and joists' : 'Bearers and piles'} data-testid="side-drawing" className={wiz.sideImg} />
+                alt={DECK_VIEWS.find(v => v.key === view)?.label} data-testid="side-drawing" className={wiz.sideImg} />
+              {view === 'joists' && (
+                <p className={css.legend}>
+                  <span className={css.keyBearer} /> Joist {shown.joist.size} at {shown.joistSpacingMm} centres, with a boundary joist round the edge
+                </p>
+              )}
               {view === 'frame' && (
                 <p className={css.legend}>
-                  <span className={css.keyBearer} /> Bearer {shown.bearer.size}
+                  <span className={css.keyBearer} /> Bearer {shown.bearer.label}
                   <span className={css.keyPile} /> Pile
                   {shown.piles.braced > 0 && <><span className={css.keyBraced} /> Braced</>}
                 </p>
               )}
               {shown.warnings.map(w => <p key={w} className={css.warn} role="note">{w}</p>)}
-              <p className={wiz.asideFoot}>Drawn from what&rsquo;s picked. The full drawing goes on the quote with the deck.</p>
+              <p className={wiz.asideFoot}>Drawn from what&rsquo;s picked. All three drawings go on the quote with the deck.</p>
             </section>
           )}>
           <CalcResult
@@ -395,10 +475,24 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
               for (const l of priced.lines) if (l.product && l.qty > 0) onPick({ ...l.product, quantity: l.qty });
             })}
           />
+          {toOrder.length > 0 && (
+            <div className={css.order} data-testid="deck-order">
+              <strong>To order</strong>
+              <span>The job is costed for what it uses. Whole boxes and lengths are bought, and what&rsquo;s left over can go to another job.</span>
+              <ul>
+                {toOrder.map(o => (
+                  <li key={o.key}>
+                    {o.name}: order {o.order} {one(o.unit, o.order)}, uses {o.key === 'fixings' && o.unit === 'boxes' ? `${o.used.toLocaleString('en-NZ')} screws` : o.used},{' '}
+                    {o.key === 'fixings' && o.unit === 'boxes' ? `${o.leftover} screw${o.leftover === 1 ? '' : 's'}` : `${o.leftover} ${one(o.unit, o.leftover)}`} left over
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {take && (pricedExtras.length > 0 || unpricedExtras.length > 0 || priced.noLabour) && (
             <p className={css.hint}>
               {pricedExtras.length > 0 && <>{pricedExtras.map(x => x.name).join(', ')} {pricedExtras.length === 1 ? 'goes' : 'go'} on as {pricedExtras.length === 1 ? 'its own line' : 'their own lines'}. </>}
-              {unpricedExtras.length > 0 && <><strong>Not added:</strong> {unpricedExtras.map(x => x.name).join(', ')}: set the rate in Presenter Setup › Deck Calculator. </>}
+              {unpricedExtras.length > 0 && <><strong>Not added:</strong> {unpricedExtras.map(x => x.name).join(', ')}: set the rate or pick a product in Presenter Setup › Deck Calculator. </>}
               {priced.noLabour && <>No labour rates are set for the deck yet (Presenter Setup › Deck Calculator).</>}
             </p>
           )}
@@ -613,28 +707,38 @@ function HeightAsk({ value, set }) {
   );
 }
 
-function FrameAsk({ value, set, spec }) {
-  const [joist, setJoist] = useState(value?.joist || spec.defaultJoist);
-  const [bearer, setBearer] = useState(value?.bearer || spec.defaultBearer);
-  const sel = { padding: '10px 12px', fontSize: 15, borderRadius: 8, border: '1px solid #cbd5e1', minWidth: 240 };
+// A check, not a question (Kyle, 30/12/2026): the joists are 150x50 at the
+// decking's spacing, and the bearer is the one that costs least at this
+// height. The screen says so, and why; another bearer can be picked.
+function FrameAsk({ value, set, take }) {
+  const [bearer, setBearer] = useState(value?.bearer || null);
+  if (!take) return <div className={wiz.runsBlock}><p style={{ color: '#64748b' }}>Answer the questions above first.</p></div>;
+  const auto = take.bearerChoice.auto;
+  const pick = bearer || auto;
+  const opt = take.bearerChoice.options.find(o => o.key === pick);
+  const row = { display: 'flex', gap: 10, alignItems: 'baseline', padding: '6px 0', borderBottom: '1px solid #e2e8f0', fontSize: 15 };
   return (
-    <div className={wiz.runsBlock}>
-      <div className={wiz.typed}>
-        <label className={wiz.typedRow}>
-          <span>Joists</span>
-          <select aria-label="Joists" style={sel} value={joist} onChange={e => setJoist(e.target.value)}>
-            {spec.joists.map(j => <option key={j.size} value={j.size}>{j.size}, spans up to {(j.maxSpanMm / 1000).toFixed(1)}m{j.size === spec.defaultJoist ? ' (usual)' : ''}</option>)}
-          </select>
-        </label>
-        <label className={wiz.typedRow}>
-          <span>Bearers</span>
-          <select aria-label="Bearers" style={sel} value={bearer} onChange={e => setBearer(e.target.value)}>
-            {spec.bearers.map(b => <option key={b.size} value={b.size}>{b.size}, piles up to {(b.maxSpanMm / 1000).toFixed(1)}m apart{b.size === spec.defaultBearer ? ' (usual)' : ''}</option>)}
-          </select>
-        </label>
+    <div className={wiz.runsBlock} data-testid="frame-check">
+      <div style={row}><strong style={{ minWidth: 80 }}>Joists</strong>
+        <span>{take.joist.size} at {take.joistSpacingMm}mm centres, spanning up to {(take.joists.maxSpanMm / 1000).toFixed(1)}m between bearers</span></div>
+      <div style={row}><strong style={{ minWidth: 80 }}>Bearers</strong>
+        <span>{opt?.label}, {take.bearers.count} lines about {(take.bearers.spacingMm / 1000).toFixed(2)}m apart, piles every {((opt?.pileSpacingMm || 0) / 1000).toFixed(1)}m ({opt?.piles} piles)
+          {pick === auto && <em style={{ color: '#64748b' }}> · {take.bearerChoice.why.toLowerCase()}</em>}</span></div>
+      <div role="radiogroup" aria-label="Bearer" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+        {take.bearerChoice.options.map(o => (
+          <button key={o.key} type="button" role="radio" aria-checked={pick === o.key} disabled={!o.fits}
+            onClick={() => setBearer(o.key === auto ? null : o.key)}
+            style={{
+              border: pick === o.key ? '2px solid #1d4ed8' : '1px solid #cbd5e1', background: pick === o.key ? '#eff6ff' : '#fff',
+              borderRadius: 8, padding: '6px 10px', cursor: o.fits ? 'pointer' : 'not-allowed', opacity: o.fits ? 1 : 0.5, textAlign: 'left',
+            }}>
+            <strong style={{ display: 'block' }}>{o.label}{o.key === auto ? ' (picked)' : ''}</strong>
+            <span style={{ fontSize: 12, color: '#64748b' }}>{o.fits ? `${o.piles} piles at ${(o.pileSpacingMm / 1000).toFixed(1)}m` : 'Too deep for this height'}</span>
+          </button>
+        ))}
       </div>
       <div className={wiz.runActions}>
-        <button type="button" className={wiz.go} onClick={() => set({ joist, bearer })}>Next</button>
+        <button type="button" className={wiz.go} onClick={() => set({ bearer })}>Next</button>
       </div>
     </div>
   );
@@ -662,7 +766,7 @@ function OldDeckSize({ value, set, startM2 }) {
 // ── The pictures on the answers ─────────────────────────────────────────────
 
 function BoardGlyph({ board, stained = false }) {
-  const fill = board.kind === 'ekodeck' ? '#6b5a4a' : stained ? '#8b4513' : '#d6b58a';
+  const fill = board.kind === 'ekodeck' ? '#6b5a4a' : stained || board.hard ? '#8b4513' : '#d6b58a';
   const n = board.widthMm && board.widthMm < 120 ? 7 : 5;
   const h = 64 / n;
   return (

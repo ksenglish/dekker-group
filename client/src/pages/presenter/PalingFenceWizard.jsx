@@ -11,6 +11,7 @@ import {
   STYLE_KEYS, styleTakeOff, priceStyle, styleWording, combineWording,
   oldFence, demolitionLine, pickBins, disposalLine, paintingLine,
   urbanModels, modelTakeOff, priceModel, modelFinishes,
+  timberLabour, claddingGaps, CLADDING_WORDS, FIXING_WORDS,
 } from './palingFence';
 import { fenceDrawingSvg, drawingNumber, svgToPng } from './fenceDrawing';
 import { planFor, compareOptions, coloursFor, finishColour } from './fenceOptions';
@@ -66,7 +67,7 @@ const NEW_RUN_M = 0;
 // showPrices }) instead of loading the signed-in app's; it ends with "email it
 // to me" and "book a pre-inspection" (PublicFinish) instead of the quote.
 // The questions whose options are tried on the drawing before being picked.
-const DRAWN_STEPS = new Set(['style', 'cap', 'layout', 'gap', 'height', 'finish', 'colour']);
+const DRAWN_STEPS = new Set(['style', 'cladding', 'cap', 'layout', 'gap', 'cladGap', 'fixing', 'railFix', 'height', 'finish', 'colour']);
 
 // inHouse: Build Your Fence in the Sales Presenter (Kyle, 28/12/2026), the
 // customer's page used on a job: the Price List's own products and costs, and
@@ -147,7 +148,16 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       if (id === 'style' && a.style !== value) {
         delete next.height; delete next.cap; delete next.gatePicks; delete next.paint;
         delete next.layout; delete next.gap; delete next.model; delete next.finish; delete next.colour;
+        delete next.cladding; delete next.cladGap; delete next.fixing; delete next.railFix;
       }
+      // Palings, battens or slats (Kyle, 30/12/2026): each asks its own
+      // questions. The grooved cap and alternating bays are a paling fence's.
+      if (id === 'cladding' && a.cladding !== value) {
+        delete next.cladGap; delete next.fixing; delete next.gap; delete next.layout; delete next.railFix;
+        if (value !== 'paling' && a.cap === 'grooved') delete next.cap;
+      }
+      // Alternating bays are always built with the rails between the posts.
+      if (id === 'layout' && value === 'alternating') delete next.railFix;
       // Alternating panels always have the 100 x 50 cap; another cap is a
       // standard fence. Overlapping palings can't go under a cap.
       if (id === 'layout' && value === 'alternating') { next.cap = 'flat'; if (a.gap === 'overlap') delete next.gap; }
@@ -232,7 +242,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
         hint: 'Timber paling is built from posts, rails and palings. The others are priced off the parts set up for them in Presenter Setup.',
         kind: 'choice',
         options: [
-          { value: 'timber', label: 'Timber paling', sub: 'Posts, rails and palings',
+          { value: 'timber', label: 'Timber', sub: 'Palings, battens or slats',
             node: <FenceGlyph heightMm={1800} rails={3} tallestMm={2000} /> },
           ...STYLE_KEYS.map(k => ({
             value: k, label: spec.styles[k].label, sub: spec.styles[k].sub, node: <StyleGlyph kind={k} />,
@@ -240,25 +250,39 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
         ],
       },
       {
+        id: 'cladding',
+        // Palings, battens or slats (Kyle, 30/12/2026).
+        when: a => a.style === 'timber',
+        question: 'Palings, battens or slats?',
+        hint: 'Battens are 50 x 50 standing up on the rails. Slats are 90 x 19 laid across the posts, with posts at 1m centres and no rails.',
+        kind: 'choice',
+        options: [
+          { value: 'paling', label: 'Palings', sub: 'Posts, rails and palings', node: <FenceGlyph heightMm={1800} rails={3} tallestMm={2000} /> },
+          { value: 'batten', label: 'Battens', sub: `${spec.rules.battenWidthMm} x ${spec.rules.battenDepthMm} on the rails`, node: <CladGlyph kind="batten" /> },
+          { value: 'slat', label: 'Slats', sub: `${spec.rules.slatWidthMm} x ${spec.rules.slatDepthMm} across the posts`, node: <CladGlyph kind="slat" /> },
+        ],
+      },
+      {
         id: 'cap',
         // The top cap first (Kyle, 28/12/2026).
-        when: a => a.style === 'timber',
+        when: a => a.style === 'timber' && !!a.cladding,
         question: 'Which top cap?',
         hint: 'A cap along the top finishes the line and keeps the weather off the end grain.',
         kind: 'choice',
         options: [
           { value: 'none', label: 'No cap', sub: 'Palings run to the top',
             node: <FenceGlyph heightMm={glyphH} rails={3} tallestMm={2050} /> },
-          { value: 'grooved', label: '65 x 35 grooved cap', sub: 'Palings 10mm into the groove',
-            node: <FenceGlyph heightMm={glyphH} rails={3} cap tallestMm={2050} /> },
-          { value: 'flat', label: '100 x 50 cap', sub: 'On top of the posts and palings',
+          ...(answers.cladding && answers.cladding !== 'paling' ? [] : [
+            { value: 'grooved', label: '65 x 35 grooved cap', sub: 'Palings 10mm into the groove',
+              node: <FenceGlyph heightMm={glyphH} rails={3} cap tallestMm={2050} /> }]),
+          { value: 'flat', label: '100 x 50 cap', sub: `On top of the posts and ${answers.cladding === 'batten' ? 'battens' : answers.cladding === 'slat' ? 'slats' : 'palings'}`,
             node: <FenceGlyph heightMm={glyphH} rails={3} cap tallestMm={2050} /> },
         ],
       },
       {
         id: 'layout',
         // The good-neighbour fence (Kyle, 28/12/2026).
-        when: a => a.style === 'timber',
+        when: a => a.style === 'timber' && a.cladding === 'paling',
         question: 'Standard or alternating panels?',
         hint: 'Alternating: the palings swap sides every bay and cover the posts, so it looks finished from both sides. Built on 100 x 75 posts with a 100 x 50 cap.',
         kind: 'choice',
@@ -271,7 +295,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       },
       {
         id: 'gap',
-        when: a => a.style === 'timber',
+        when: a => a.style === 'timber' && a.cladding === 'paling',
         question: 'The gap between palings?',
         hint: answers.cap && answers.cap !== 'none'
           ? 'Under a cap the palings are butted or gapped; overlapping isn\'t offered.'
@@ -282,6 +306,44 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
           { value: 'gap25', label: '25mm gap', sub: 'Lets the wind through', node: <GapGlyph gap="gap25" /> },
           ...(answers.cap && answers.cap !== 'none' ? [] : [
             { value: 'overlap', label: 'Overlapping', sub: '50mm overlap', node: <GapGlyph gap="overlap" /> }]),
+        ],
+      },
+      {
+        id: 'cladGap',
+        // 10, 25 or 50mm (Kyle, 30/12/2026); the list is in Presenter Setup.
+        when: a => a.style === 'timber' && (a.cladding === 'batten' || a.cladding === 'slat'),
+        question: answers.cladding === 'slat' ? 'The gap between slats?' : 'The gap between battens?',
+        hint: 'Set in Presenter Setup › Fence calculator.',
+        kind: 'choice',
+        options: claddingGaps(spec, answers.cladding).map(mm => ({
+          value: mm, label: `${mm}mm`,
+          sub: answers.cladding === 'slat' ? `${Math.ceil(((answers.height || 1800) + mm) / (spec.rules.slatWidthMm + mm) - 1e-9)} slats high` : `${(1000 / (spec.rules.battenWidthMm + mm)).toFixed(1)} battens a metre`,
+          node: <CladGlyph kind={answers.cladding} gapMm={mm} />,
+        })),
+      },
+      {
+        id: 'fixing',
+        // Nails or screws (Kyle, 30/12/2026): screwing them on takes longer,
+        // and its own labour rate says how much.
+        when: a => a.style === 'timber' && (a.cladding === 'batten' || a.cladding === 'slat'),
+        question: 'Nailed or screwed?',
+        hint: 'Screwed takes longer to put on: its own labour rate in Presenter Setup.',
+        kind: 'choice',
+        options: [
+          { value: 'nails', label: 'Nails', sub: FIXING_WORDS.nails, node: <CladGlyph kind={answers.cladding} /> },
+          { value: 'screws', label: 'Screws', sub: FIXING_WORDS.screws, node: <CladGlyph kind={answers.cladding} /> },
+        ],
+      },
+      {
+        id: 'railFix',
+        // On the face of the posts, or cut in between them (Kyle, 30/12/2026).
+        when: a => a.style === 'timber' && !!a.cladding && a.cladding !== 'slat' && a.layout !== 'alternating',
+        question: 'How do the rails go on?',
+        hint: 'On the face, long lengths run on over the posts. Cut between the posts, every bay has its own pieces and it takes longer.',
+        kind: 'choice',
+        options: [
+          { value: 'face', label: 'Fixed to the face', sub: 'Of the posts: the standard fence', node: <RailGlyph between={false} /> },
+          { value: 'between', label: 'Cut between posts', sub: 'Each bay fitted, skew-screwed', node: <RailGlyph between /> },
         ],
       },
       {
@@ -299,12 +361,14 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       {
         id: 'height',
         question: 'How high?',
-        hint: timber ? 'Ground to the top of the palings. The rails come with the height.' : 'Ground to the top of the fence.',
+        hint: timber
+          ? (answers.cladding === 'slat' ? 'Ground to the top slat.' : `Ground to the top of the ${answers.cladding === 'batten' ? 'battens' : 'palings'}. The rails come with the height.`)
+          : 'Ground to the top of the fence.',
         kind: 'choice',
         options: heights.map(h => ({
           value: h.mm,
           label: `${(h.mm / 1000).toFixed(1)}m`,
-          sub: timber ? `${h.rails} ${h.rails === 1 ? 'rail' : 'rails'}` : (model ? model.range : styleSpec?.label),
+          sub: timber ? (answers.cladding === 'slat' ? 'No rails' : `${h.rails} ${h.rails === 1 ? 'rail' : 'rails'}`) : (model ? model.range : styleSpec?.label),
           node: timber
             ? <FenceGlyph heightMm={h.mm} rails={h.rails} tallestMm={tallest} />
             : <StyleGlyph kind={answers.style} />,
@@ -433,7 +497,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
         ],
       },
     ];
-  }, [spec, products, catalogue, jobId, fromDrawing, mapsKey, answers.measure, answers.style, answers.height, answers.gates, answers.runs, answers.oldFence, answers.cap, answers.model]);
+  }, [spec, products, catalogue, jobId, fromDrawing, mapsKey, answers.measure, answers.style, answers.height, answers.gates, answers.runs, answers.oldFence, answers.cap, answers.model, answers.cladding]);
 
   // Every question that applies, answered. Until then there is no take-off:
   // a half-answered form has no price, and showing one for the height it
@@ -454,12 +518,16 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       openings: Number(answers.gates) || 0,
       openingWidthMm: Math.round((Number(answers.gateWidth) || 0) * 1000),
     };
-    if (isTimber) return takeOff({ ...common, cap: answers.cap, layout: answers.layout, gap: answers.gap });
+    if (isTimber) {
+      return takeOff({ ...common, cap: answers.cap, layout: answers.layout, gap: answers.gap,
+        cladding: answers.cladding, cladGap: answers.cladGap, fixing: answers.fixing, railFix: answers.railFix });
+    }
     if (usingModel) {
       return modelTakeOff({ ...common, catalogue, range: answers.model, finish: answers.finish || null, styleKey: answers.style });
     }
     return styleTakeOff({ ...common, styleKey: answers.style });
   }, [done, isTimber, usingModel, catalogue, runs, answers.height, answers.cap, answers.layout, answers.gap,
+    answers.cladding, answers.cladGap, answers.fixing, answers.railFix,
     answers.model, answers.finish, answers.gates, answers.gateWidth, answers.style, spec]);
 
   const total = useMemo(() => (isTimber ? priceUp({ plan, spec, products })
@@ -491,7 +559,8 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
     if (!view.style) return null;
     if (vTimber) {
       return { kind: 'timber', spec, heightMm: view.height || 1800, cap: view.cap || 'none',
-        layout: view.layout || 'standard', gap: view.gap || 'butted', gate: drawGate, colour };
+        layout: view.layout || 'standard', gap: view.gap || 'butted', gate: drawGate, colour,
+        cladding: view.cladding || 'paling', cladGap: view.cladGap ?? null, fixing: view.fixing || 'nails', railFix: view.railFix || 'face' };
     }
     const model = vModel ? catalogue.models.find(m => m.range === view.model) : null;
     const panel = vPlan?.panel;
@@ -504,6 +573,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       gate: drawGate, colour,
     };
   }, [view.style, view.height, view.cap, view.layout, view.gap, view.model, view.finish,
+    view.cladding, view.cladGap, view.fixing, view.railFix,
     vTimber, vModel, catalogue, vPlan, spec, colour, drawGate]);
 
   // The price as it stands, while the questions are still being answered
@@ -539,7 +609,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
     const out = [];
     const old = answers.demolish && answers.oldFence ? oldFence(answers.oldFence) : null;
     if (old) {
-      const d = demolitionLine({ old, spec });
+      const d = demolitionLine({ old, spec, products });
       out.push({ ...d, key: 'demolish', name: `Demolish the existing fence — ${old.metres}m` });
       if (answers.dispose) {
         const b = disposalLine({ old, spec, products });
@@ -547,7 +617,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       }
     }
     if (isTimber && Number(answers.paint) > 0) {
-      const p = paintingLine({ plan, sides: Number(answers.paint), spec });
+      const p = paintingLine({ plan, sides: Number(answers.paint), spec, products });
       if (p && answers.colour && answers.colour !== 'Natural') {
         p.wording = { ...p.wording, inclusions: [...p.wording.inclusions, `Colour: ${answers.colour} stain`] };
       }
@@ -571,8 +641,11 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
   const fenceMedia = useMemo(() => {
     const list = isTimber ? spec.heights : (spec.styles[answers.style]?.heights || []);
     const h = list.find(x => x.mm === Number(answers.height));
+    // Battens and slats have their own install photos (Kyle, 30/12/2026).
+    if (isTimber && answers.cladding === 'batten') return h?.battenMediaProductId || null;
+    if (isTimber && answers.cladding === 'slat') return h?.slatMediaProductId || null;
     return h?.mediaProductId || null;
-  }, [spec, isTimber, answers.style, answers.height]);
+  }, [spec, isTimber, answers.style, answers.height, answers.cladding]);
 
   useEffect(() => { onQuantityChange?.(plan ? plan.fenceMetres : 0); }, [plan, onQuantityChange]);
 
@@ -580,7 +653,9 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
   // wants them as their own lines with their own cost against them.
   const labour = useMemo(() => {
     if (!plan) return [];
-    const l = (isTimber ? spec.labour : spec.styles[answers.style]?.labour) || {};
+    // Timber: posts, rails and cladding each at their own rate (Kyle, 30/12/2026).
+    if (isTimber) return timberLabour({ plan, spec });
+    const l = spec.styles[answers.style]?.labour || {};
     return [
       { label: 'Install the fence', quantity: plan.fenceMetres,
         charge: Math.round((l.perMetre || 0) * 100), cost: Math.round((l.costPerMetre || 0) * 100) },
@@ -590,7 +665,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
   }, [plan, spec, isTimber, answers.style]);
 
   // ── Onto the job ──────────────────────────────────────────────────────────
-  const styleName = isTimber ? 'Paling fence' : `${spec.styles[answers.style]?.label || 'Fence'} fence`;
+  const styleName = isTimber ? `${(CLADDING_WORDS[answers.cladding] || 'paling').replace(/^./, c => c.toUpperCase())} fence` : `${spec.styles[answers.style]?.label || 'Fence'} fence`;
   // The fence's own name where it has one (Kyle, 28/12/2026): "Alternating
   // timber paling fence - 1800 high - 100x50 top cap — 20m".
   const name = plan
@@ -653,6 +728,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       quoteWording: worded[1 + n],
     })).concat(pricedExtras.map((x, n) => ({
       jobId, name: x.name, lines: x.lines || [], labour: x.labour || [], quoteWording: worded[1 + gates.length + n],
+      mediaProductId: x.mediaProductId || null,
     })));
     try {
       if (!asQuote) {
@@ -700,7 +776,11 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       { label: 'Build', value: plan.title },
       { label: 'Posts', value: `${plan.posts} ${plan.layout === 'alternating' ? '100x75' : '100x100'} at ${plan.postLengthMm}mm, ${plan.concreteBags} bags` },
       { label: 'Bays', value: `${plan.bays}, widest ${(plan.widestBayMm / 1000).toFixed(2)}m` },
-      { label: 'Palings', value: `${plan.palings}, ${{ butted: 'butted', gap25: '25mm gaps', overlap: 'overlapped 50mm' }[plan.gap]}` },
+      ...(plan.railsHigh > 0 ? [{ label: 'Rails', value: `${plan.rails} lengths, ${plan.railsHigh} high, ${plan.railFix === 'between' ? 'cut between the posts' : 'on the face of the posts'} (${plan.railLm}m)` }] : []),
+      ...(plan.cladding === 'batten' ? [{ label: 'Battens', value: `${plan.battens}, ${plan.gapMm}mm gaps, ${FIXING_WORDS[plan.fixing]}` }]
+        : plan.cladding === 'slat' ? [{ label: 'Slats', value: `${plan.slatRows} rows, ${plan.slatLm}m in ${plan.slats} lengths, ${plan.gapMm}mm gaps, ${FIXING_WORDS[plan.fixing]}` }]
+          : [{ label: 'Palings', value: `${plan.palings}, ${{ butted: 'butted', gap25: '25mm gaps', overlap: 'overlapped 50mm' }[plan.gap]}` }]),
+      ...(plan.stainlessScrews > 0 ? [{ label: 'Stainless screws', value: String(plan.stainlessScrews) }] : []),
       ...(plan.screws > 0 ? [{ label: 'Skew screws', value: `${plan.screws} (2 each rail end)` }] : []),
     ] : usingModel ? [
       { label: 'Model', value: `${plan.model}${plan.finish && plan.finish !== 'Standard' ? `, ${plan.finish}` : ''}` },
@@ -847,7 +927,8 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
               {compared.map(o => (
                 <CompareCard key={o.label} option={o} spec={spec} logo={logo} hidePrices={hidePrices}
                   current={o.answers.style === answers.style && (o.answers.model || null) === (answers.model || null)
-                    && (o.answers.style !== 'timber' || ((o.answers.cap || 'none') === (answers.cap || 'none') && (answers.layout || 'standard') === 'standard'))}
+                    && (o.answers.style !== 'timber' || ((o.answers.cap || 'none') === (answers.cap || 'none') && (answers.layout || 'standard') === 'standard'
+                      && (o.answers.cladding || 'paling') === (answers.cladding || 'paling')))}
                   onChoose={() => choose(o)} />
               ))}
             </div>
@@ -1284,6 +1365,45 @@ function GapGlyph({ gap }) {
       <rect x="4" y="54" width={W - 8} height="8" fill="#e7d3ae" stroke="#78350f" strokeWidth="1" />
       {rects}
       <text x={W / 2} y="84" textAnchor="middle" fontSize="9" fill="#64748b">from above</text>
+    </svg>
+  );
+}
+
+/** Battens standing up on the rails, or slats laid across the posts, at a gap. */
+function CladGlyph({ kind = 'batten', gapMm = 25 }) {
+  const W = 120;
+  const rects = [];
+  if (kind === 'slat') {
+    const h = 9; const step = h + Math.max(1, gapMm / 10);
+    for (let y = 18, i = 0; y + h <= 86; y += step, i++) rects.push(<rect key={i} x="6" y={y} width={W - 12} height={h} fill="#f5e6cc" stroke="#78350f" strokeWidth="0.8" />);
+    return (
+      <svg viewBox={`0 0 ${W} 96`} width="100%" height="100%" aria-hidden="true">
+        {[8, 60, 112].map(x => <rect key={x} x={x - 3} y="14" width="6" height="74" fill="#e7d3ae" stroke="#a8a29e" strokeWidth="0.6" />)}
+        {rects}
+        <line x1="2" y1="88" x2="118" y2="88" stroke="#334155" strokeWidth="1.5" />
+      </svg>
+    );
+  }
+  const w = 8; const step = w + Math.max(1, gapMm / 6);
+  for (let x = 6, i = 0; x + w <= W - 4; x += step, i++) rects.push(<rect key={i} x={x} y="16" width={w} height="70" fill="#f5e6cc" stroke="#78350f" strokeWidth="0.8" />);
+  return (
+    <svg viewBox={`0 0 ${W} 96`} width="100%" height="100%" aria-hidden="true">
+      {[30, 70].map(y => <rect key={y} x="4" y={y} width={W - 8} height="7" fill="#e7d3ae" stroke="#a8a29e" strokeWidth="0.6" />)}
+      {rects}
+      <line x1="2" y1="86" x2="118" y2="86" stroke="#334155" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+/** Rails from above: one long length over the posts' face, or cut in between them. */
+function RailGlyph({ between }) {
+  return (
+    <svg viewBox="0 0 120 96" width="100%" height="100%" aria-hidden="true">
+      {[10, 60, 110].map(x => <rect key={x} x={x - 6} y="40" width="12" height="12" fill="#e7d3ae" stroke="#78350f" strokeWidth="1" />)}
+      {between
+        ? [[16, 54], [66, 104]].map(([a, b]) => <rect key={a} x={a} y="40" width={b - a} height="6" fill="#f5e6cc" stroke="#78350f" strokeWidth="1" />)
+        : <rect x="4" y="52" width="112" height="6" fill="#f5e6cc" stroke="#78350f" strokeWidth="1" />}
+      <text x="60" y="80" textAnchor="middle" fontSize="9" fill="#64748b">from above</text>
     </svg>
   );
 }

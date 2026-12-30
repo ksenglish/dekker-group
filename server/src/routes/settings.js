@@ -636,6 +636,21 @@ router.put('/paling-fence', authenticate, requireRole('admin', 'office'), async 
   if (!Array.isArray(spec.heights) || !spec.heights.length) {
     return res.status(400).json({ error: 'Keep at least one fence height' });
   }
+  // Battens and slats (Kyle, 30/12/2026): the gaps offered are a list of
+  // millimetres, and a slat fence's posts have to be some distance apart.
+  for (const [key, name] of [['battenGapsMm', 'batten'], ['slatGapsMm', 'slat']]) {
+    if (r[key] === undefined) continue;
+    if (!Array.isArray(r[key]) || !r[key].length || r[key].length > 8
+      || r[key].some(g => !Number.isFinite(Number(g)) || Number(g) < 0 || Number(g) > 500)) {
+      return res.status(400).json({ error: `The ${name} gaps have to be a list of millimetres, from one to eight of them` });
+    }
+  }
+  for (const [key, name] of [['slatMaxSpacingMm', 'The most a slat fence post can be from the next one'],
+    ['battenWidthMm', 'A batten\'s width'], ['slatWidthMm', 'A slat\'s width'], ['slatLengthMm', 'The length a slat comes in']]) {
+    if (r[key] === undefined || r[key] === null || r[key] === '') continue;
+    const bad = positive(r[key], name);
+    if (bad) return res.status(400).json({ error: bad });
+  }
   try {
     await pool.query(
       `INSERT INTO settings (key, value, updated_at) VALUES ('paling_fence_spec', $1, NOW())
@@ -670,11 +685,24 @@ router.put('/deck', authenticate, requireRole('admin', 'office'), async (req, re
   const r = spec.rules || {};
   if (!above(r.joistSpacingMm)) return res.status(400).json({ error: 'Joist spacing has to be above zero' });
   if (!above(r.maxPileSpacingMm)) return res.status(400).json({ error: 'Pile spacing has to be above zero' });
-  for (const [list, name] of [[spec.joists, 'joist'], [spec.bearers, 'bearer']]) {
-    if (!Array.isArray(list) || !list.length) return res.status(400).json({ error: `Keep at least one ${name} size` });
-    if (list.some(m => !String(m?.size || '').trim() || !above(m?.maxSpanMm) || !above(m?.depthMm))) {
-      return res.status(400).json({ error: `Every ${name} needs a size, a depth and how far it can span` });
-    }
+  // Kyle's rules from 30/12/2026: framing timber in sizes with the lengths
+  // each comes in, one joist size, and the bearers the calculator chooses
+  // between, each cut from one of those sizes.
+  if (r.thickJoistSpacingMm !== undefined && !above(r.thickJoistSpacingMm)) {
+    return res.status(400).json({ error: 'The joist spacing under thick decking has to be above zero' });
+  }
+  const timber = Array.isArray(spec.timber) ? spec.timber : [];
+  if (!timber.length) return res.status(400).json({ error: 'Keep at least one framing timber size' });
+  if (timber.some(t => !String(t?.size || '').trim() || !above(t?.depthMm) || !above(t?.widthMm))) {
+    return res.status(400).json({ error: 'Every timber size needs a name, a depth and a width' });
+  }
+  const sizes = new Set(timber.map(t => String(t.size).trim()));
+  if (!spec.joist || !sizes.has(String(spec.joist.size || '').trim()) || !above(spec.joist.maxSpanMm)) {
+    return res.status(400).json({ error: 'The joist needs a timber size from the list and how far it can span' });
+  }
+  if (!Array.isArray(spec.bearers) || !spec.bearers.length) return res.status(400).json({ error: 'Keep at least one bearer' });
+  if (spec.bearers.some(b => !sizes.has(String(b?.size || '').trim()) || !above(b?.maxSpanMm))) {
+    return res.status(400).json({ error: 'Every bearer needs a timber size from the list and how far apart its piles can go' });
   }
   if (!Array.isArray(spec.boards) || !spec.boards.length) return res.status(400).json({ error: 'Keep at least one kind of decking' });
   if (spec.boards.some(b => !above(b?.widthMm) || !above(b?.lengthMm))) {

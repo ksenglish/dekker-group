@@ -65,7 +65,11 @@ export default function CalcResult({
           {total.lines.map(l => (
             <tr key={l.key} className={l.product ? '' : styles.lineMissing}>
               <td>{l.product?.name || l.label}</td>
-              <td className={styles.num}>{l.qty}</td>
+              <td className={styles.num}>
+                {l.qty}
+                {/* Bought in whole boxes or lengths, costed for what's used. */}
+                {l.order != null && l.order !== l.qty && <span className={styles.orderQty}> · order {l.order}</span>}
+              </td>
               <td className={styles.num}>{l.product ? `$${money(l.total)}` : 'nothing picked'}</td>
             </tr>
           ))}

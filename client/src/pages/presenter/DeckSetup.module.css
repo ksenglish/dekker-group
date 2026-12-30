@@ -7,8 +7,8 @@
 .headRowBoard, .rowBoard { grid-template-columns: 1fr 62px 52px 56px 66px 62px 72px 66px 30px; }
 .rowBoard { display: grid; gap: 6px; align-items: center; }
 .boardBlock { padding: 8px 0; border-bottom: 1px solid var(--color-border); }
-.boardProducts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 6px; }
-.row input, .rowPile input, .rowBoard input, .boardProducts input, .num {
+.boardProducts { display: grid; grid-template-columns: 1fr 140px 1fr 1fr; gap: 6px; margin-top: 6px; }
+.row input, .rowTimber input, .rowBearer input, .rowBearer select, .rowBoard select, .rowPile input, .rowBoard input, .boardProducts input, .num {
   width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--color-border); border-radius: 6px;
   font: inherit; font-size: 13px; box-sizing: border-box;
 }
@@ -17,3 +17,8 @@ label .num { width: 78px; }
 .headRowBin, .rowBin { display: grid; grid-template-columns: 90px 100px 100px 1fr 30px; gap: 6px; align-items: center; }
 .headRowBin { font-size: 11.5px; font-weight: 600; color: var(--color-text-muted); }
 .rowBin input { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--color-border); border-radius: 6px; font: inherit; font-size: 13px; box-sizing: border-box; }
+
+/* Framing timber and bearers (Kyle, 30/12/2026). */
+.headRowTimber, .rowTimber { display: grid; grid-template-columns: 90px 70px 70px 1fr 30px; gap: 6px; align-items: start; }
+.headRowBearer, .rowBearer { display: grid; grid-template-columns: 1fr 110px 120px 140px 30px; gap: 6px; align-items: center; }
+.headRowTimber, .headRowBearer { font-size: 11.5px; font-weight: 600; color: var(--color-text-muted); }

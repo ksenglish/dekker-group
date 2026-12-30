@@ -11,7 +11,7 @@
 // No product photos and nothing guessed: what isn't known (a model's panel
 // pattern, say) is drawn plainly rather than made up.
 import {
-  readSpec, fenceLevels, fenceTitle, GROOVED_CAP, FLAT_CAP, STD_POST, ALT_POST, coverFor,
+  readSpec, fenceLevels, fenceTitle, GROOVED_CAP, FLAT_CAP, STD_POST, ALT_POST, coverFor, CLADDINGS, FIXING_WORDS,
 } from './palingFence.js';
 
 const W = 1400;
@@ -94,16 +94,32 @@ export function drawingInfo(p) {
   const colour = p.colour && /^#[0-9a-f]{6}$/i.test(p.colour.hex || '') ? { name: String(p.colour.name || ''), hex: p.colour.hex } : null;
   if (p.kind === 'timber') {
     const h = s.heights.find(x => x.mm === Number(p.heightMm)) || s.heights[0];
-    const layout = p.layout === 'alternating' ? 'alternating' : 'standard';
-    const cap = layout === 'alternating' ? 'flat' : (p.cap || 'none');
-    const gap = p.gap === 'overlap' && cap !== 'none' ? 'butted' : (p.gap || 'butted');
+    // Battens or slats in place of palings (Kyle, 30/12/2026), drawn as
+    // what they are: battens on the rails, slats across the posts at 1m.
+    const cladding = CLADDINGS.includes(p.cladding) ? p.cladding : 'paling';
+    const paling = cladding === 'paling';
+    const slat = cladding === 'slat';
+    const layout = paling && p.layout === 'alternating' ? 'alternating' : 'standard';
+    let cap = layout === 'alternating' ? 'flat' : (p.cap || 'none');
+    if (!paling && cap === 'grooved') cap = 'flat';
+    const gap = paling ? (p.gap === 'overlap' && cap !== 'none' ? 'butted' : (p.gap || 'butted')) : null;
+    const gaps = slat ? s.rules.slatGapsMm : s.rules.battenGapsMm;
+    const gapMm = paling ? null : (Number.isFinite(Number(p.cladGap)) && p.cladGap !== null && p.cladGap !== '' ? Number(p.cladGap) : gaps[0]);
+    const fixing = paling ? 'nails' : (p.fixing === 'screws' ? 'screws' : 'nails');
+    const railFix = slat ? null : (layout === 'alternating' || p.railFix === 'between' ? 'between' : 'face');
+    // What goes on the face: its width across the fence, how far it stands
+    // off, and the step from one to the next.
+    const board = paling ? { widthMm: s.rules.palingWidthMm || 150, depthMm: 25, stepMm: coverFor(gap, s.rules) }
+      : cladding === 'batten' ? { widthMm: s.rules.battenWidthMm, depthMm: s.rules.battenDepthMm, stepMm: s.rules.battenWidthMm + gapMm }
+        : { widthMm: s.rules.slatWidthMm, depthMm: s.rules.slatDepthMm, stepMm: s.rules.slatWidthMm + gapMm };
     return {
-      kind: 'timber', layout, cap, gap, heightMm: h.mm, rails: p.rails || h.rails,
-      spacingMm: s.rules.maxSpacingMm, embedmentMm: s.rules.embedmentMm,
-      palingWidthMm: s.rules.palingWidthMm || 150, coverMm: coverFor(gap, s.rules),
-      levels: fenceLevels({ heightMm: h.mm, cap, layout, rules: s.rules }),
+      kind: 'timber', cladding, layout, cap, gap, gapMm, fixing, railFix, board,
+      heightMm: h.mm, rails: slat ? 0 : (p.rails || h.rails),
+      spacingMm: slat ? s.rules.slatMaxSpacingMm : s.rules.maxSpacingMm, embedmentMm: s.rules.embedmentMm,
+      palingWidthMm: board.widthMm, coverMm: board.stepMm,
+      levels: fenceLevels({ heightMm: h.mm, cap, layout, rules: s.rules, cladding }),
       post: layout === 'alternating' ? ALT_POST : STD_POST,
-      title: fenceTitle({ layout, heightMm: h.mm, cap }),
+      title: fenceTitle({ layout, heightMm: h.mm, cap, cladding, gapMm }),
       gate, colour,
     };
   }
@@ -154,8 +170,10 @@ function timberElevation(d, ox, oy, k) {
     out.push(rect(X(px - 150), Y(0), 300 * k, d.embedmentMm * k, CONCRETE, 'stroke-dasharray="4 3"'));
     out.push(rect(X(px - pf / 2), Y(0), pf * k, d.embedmentMm * k, 'none', 'stroke-dasharray="4 3"'));
   }
-  const rails = railHeights(d);
+  const rails = d.rails > 0 ? railHeights(d) : [];
   const alt = d.layout === 'alternating';
+  const slat = d.cladding === 'slat';
+  const between = d.railFix === 'between';
   const fenceTo = g ? d.spacingMm : span;
   // Posts and rails are behind the palings: drawn after them, as hidden
   // (dashed) lines.
@@ -163,10 +181,19 @@ function timberElevation(d, ox, oy, k) {
   for (const px of postXs) {
     hidden.push(rect(X(px - pf / 2), Y(d.levels.postTopMm), pf * k, d.levels.postTopMm * k, 'none', `stroke="${MUTED}" stroke-dasharray="5 3"`));
   }
+  const railH = alt ? 50 : 100;
   for (const rh of rails) {
-    hidden.push(rect(X(0), Y(rh + (alt ? 50 : 100)), fenceTo * k, (alt ? 50 : 100) * k, 'none', `stroke="${MUTED}" stroke-dasharray="5 3"`));
+    if (between) {
+      // Cut to fit between the posts, bay by bay.
+      const bayEnds = g ? [[0, d.spacingMm]] : [[0, d.spacingMm], [d.spacingMm, span]];
+      for (const [from, to] of bayEnds) {
+        hidden.push(rect(X(from + pf / 2), Y(rh + railH), (to - from - pf) * k, railH * k, 'none', `stroke="${MUTED}" stroke-dasharray="5 3"`));
+      }
+    } else {
+      hidden.push(rect(X(0), Y(rh + railH), fenceTo * k, railH * k, 'none', `stroke="${MUTED}" stroke-dasharray="5 3"`));
+    }
   }
-  // Palings.
+  // Palings or battens standing up, n of them and their gaps.
   const drawPalings = (from, to, front, top = d.heightMm, bottom = 0) => {
     const n = Math.ceil((to - from) / d.coverMm - 1e-9);
     for (let i = 0; i < n; i++) {
@@ -176,10 +203,22 @@ function timberElevation(d, ox, oy, k) {
       out.push(rect(X(x), Y(top), w * k, (top - bottom) * k, front ? TIMBER : '#fbf5ea', front ? '' : `stroke="${MUTED}"`));
     }
   };
+  // Slats laid across, from the ground up, row by row.
+  const drawSlats = (from, to, top = d.heightMm, bottom = 0) => {
+    const rows = Math.ceil((top - bottom + d.gapMm) / d.coverMm - 1e-9);
+    for (let i = 0; i < rows; i++) {
+      const y0 = bottom + i * d.coverMm;
+      const hgt = Math.min(d.board.widthMm, top - y0);
+      if (hgt <= 0) continue;
+      out.push(rect(X(from), Y(y0 + hgt), (to - from) * k, hgt * k, TIMBER));
+    }
+  };
+  const clad = (from, to, top, bottom) => (slat ? drawSlats(from, to, top, bottom) : drawPalings(from, to, true, top, bottom));
   if (g) {
-    drawPalings(-pf / 2, d.spacingMm + pf / 2, true);
-    // The leaf: palings over a frame, 50 off the ground; rails and brace behind.
-    drawPalings(g.leafFrom, g.leafTo, true, d.heightMm, 50);
+    clad(-pf / 2, d.spacingMm + pf / 2);
+    // The leaf: the same cladding over a frame, 50 off the ground; rails and
+    // brace behind.
+    clad(g.leafFrom, g.leafTo, d.heightMm, 50);
     const lw = g.leafTo - g.leafFrom;
     for (const yy of [250, d.heightMm - 250]) {
       hidden.push(rect(X(g.leafFrom), Y(yy + 100), lw * k, 100 * k, 'none', `stroke="${MUTED}" stroke-dasharray="5 3"`));
@@ -193,7 +232,7 @@ function timberElevation(d, ox, oy, k) {
     drawPalings(-pf / 2, d.spacingMm + pf / 2, true);
     out.push(text(X(d.spacingMm * 1.5), Y(d.heightMm * 0.62), 'Palings on the far side', { size: 11, anchor: 'middle', fill: MUTED }));
   } else {
-    drawPalings(-pf / 2, span + pf / 2, true);
+    clad(-pf / 2, span + pf / 2);
   }
   out.push(...hidden);
   // Cap, over the fence but not the gate.
@@ -237,6 +276,15 @@ function breakScale(oy, embedmentMm, topMm) {
   return { Y, inGap, brk, gy: base - embedmentMm * SEC_K };
 }
 
+// What a batten, slat or paling is called on the drawing, and what holds it on.
+// Two lines where it runs long, so it stays on the sheet.
+function claddingLabel(d) {
+  const fix = FIXING_WORDS[d.fixing] || FIXING_WORDS.nails;
+  if (d.cladding === 'batten') return [`${d.board.widthMm}x${d.board.depthMm} battens at ${d.gapMm} gaps`, `2x ${fix} per batten per rail`];
+  if (d.cladding === 'slat') return [`${d.board.widthMm}x${d.board.depthMm} slats at ${d.gapMm} gaps`, `2x ${fix} per slat per post`];
+  return ['150x25 palings, 2x 65mm galv nails per rail'];
+}
+
 function timberSection(d, ox, oy) {
   // Cut through a bay, looking along the fence. Street side on the left.
   const out = [];
@@ -245,25 +293,43 @@ function timberSection(d, ox, oy) {
   const cx = ox + 150;
   const X = mm => cx + mm * k;
   const alt = d.layout === 'alternating';
+  const slat = d.cladding === 'slat';
+  const between = d.railFix === 'between';
   const depth = d.post.depthMm;
+  const bd = d.board.depthMm;
   // Post (behind the cut, dashed) and footing.
   const vr = (x, w, bottom, top, fill, extra = '') => rect(X(x), Y(top), w * k, Y(bottom) - Y(top), fill, extra);
   out.push(vr(-150, 300, -d.embedmentMm, 0, CONCRETE, 'stroke-dasharray="4 3"'));
   out.push(vr(-depth / 2, depth, -d.embedmentMm, d.levels.postTopMm, POST));
-  const rails = railHeights(d).filter(rh => !inGap(rh, rh + 100));
+  const rails = d.rails > 0 ? railHeights(d).filter(rh => !inGap(rh, rh + 100)) : [];
   let palingX;
-  if (alt) {
+  if (slat) {
+    // Slats fixed straight to the street face of the posts, no rails.
+    palingX = -depth / 2 - bd;
+    const rows = Math.ceil((d.heightMm + d.gapMm) / d.coverMm - 1e-9);
+    for (let i = 0; i < rows; i++) {
+      const y0 = i * d.coverMm;
+      const y1 = Math.min(d.heightMm, y0 + d.board.widthMm);
+      if (y1 <= y0 || inGap(y0, y1)) continue;
+      out.push(vr(palingX, bd, y0, y1, TIMBER));
+    }
+  } else if (alt) {
     // Rails laid flat between the posts, 100 across, 50 high, flush with the
     // post faces; palings on the street side in this bay.
     for (const rh of rails) out.push(vr(-50, 100, rh, rh + 50, TIMBER));
     palingX = -depth / 2 - 25;
     out.push(vr(depth / 2, 25, 0, d.heightMm, 'none', `stroke="${MUTED}" stroke-dasharray="3 3"`));
+  } else if (between) {
+    // Rails cut between the posts on edge, flush with their street face;
+    // the cladding on the rails and posts.
+    for (const rh of rails) out.push(vr(-depth / 2, 50, rh, rh + 100, TIMBER));
+    palingX = -depth / 2 - bd;
   } else {
     // Rails face-fixed to the street side of the post, palings on the rails.
     for (const rh of rails) out.push(vr(-depth / 2 - 50, 50, rh, rh + 100, TIMBER));
-    palingX = -depth / 2 - 50 - 25;
+    palingX = -depth / 2 - 50 - bd;
   }
-  out.push(vr(palingX, 25, 0, d.heightMm, TIMBER));
+  if (!slat) out.push(vr(palingX, bd, 0, d.heightMm, TIMBER));
   if (d.cap === 'grooved') {
     const cw = GROOVED_CAP.widthMm;
     out.push(vr(palingX + 12.5 - cw / 2, cw, d.levels.topMm - GROOVED_CAP.depthMm, d.levels.topMm, POST));
@@ -281,17 +347,25 @@ function timberSection(d, ox, oy) {
   // Labels.
   const lx = X(240);
   const topLabel = d.cap === 'grooved' ? '65x35 grooved cap, palings 10 into groove'
-    : d.cap === 'flat' ? '100x50 cap over posts, rail and palings' : 'No cap';
+    : d.cap === 'flat' ? `100x50 cap over posts${slat ? ' and slats' : `, rail and ${d.cladding === 'batten' ? 'battens' : 'palings'}`}` : 'No cap';
   const top = Y(d.levels.topMm);
-  out.push(leader(X(palingX + 12), Y(d.levels.topMm - 15), lx, top + 6, topLabel));
-  out.push(leader(X(palingX + 12), Y(d.heightMm - 250), lx, top + 50, '150x25 palings, 2x 65mm galv nails per rail'));
+  out.push(leader(X(palingX + bd / 2), Y(d.levels.topMm - 15), lx, top + 6, topLabel));
+  const [cl1, cl2] = claddingLabel(d);
+  out.push(leader(X(palingX + bd / 2), Y(d.heightMm - 250), lx, top + 46, cl1));
+  if (cl2) out.push(text(lx + 4, top + 64, cl2, { size: 11 }));
   if (alt) out.push(leader(X(depth / 2 + 12), Y(d.heightMm - 330), lx, top + 74, 'Next bay\u2019s palings on the far side'));
-  const topRail = rails[rails.length - 1];
-  out.push(leader(alt ? X(0) : X(-depth / 2 - 25), Y(topRail + (alt ? 25 : 50)), lx, top + 98,
-    alt ? '100x50 rails laid flat between posts' : '100x50 rails face-fixed to posts'));
-  if (alt) out.push(text(lx + 4, top + 116, '2x 100mm galv skew screws each rail end', { size: 11 }));
+  if (rails.length) {
+    const topRail = rails[rails.length - 1];
+    out.push(leader(alt ? X(0) : between ? X(-depth / 2 + 25) : X(-depth / 2 - 25), Y(topRail + (alt ? 25 : 50)), lx, top + 98,
+      alt ? '100x50 rails laid flat between posts' : between ? '100x50 rails cut and fitted between posts' : '100x50 rails face-fixed to posts'));
+    if (between) out.push(text(lx + 4, top + 116, '2x 100mm galv skew screws each rail end', { size: 11 }));
+  }
   out.push(leader(X(depth / 2 - 8), Y(d.levels.postTopMm - 120), lx, top + 140,
-    alt ? '100x75 post, top flush with palings' : `100x100 post, top ${d.levels.palingTopMm - d.levels.postTopMm} below palings`));
+    alt ? '100x75 post, top flush with palings'
+      : slat ? `100x100 post, ${d.spacingMm} centres`
+        : d.levels.palingTopMm === d.levels.postTopMm ? `100x100 post, top flush with ${d.cladding === 'batten' ? 'battens' : 'palings'}`
+          : `100x100 post, top ${d.levels.palingTopMm - d.levels.postTopMm} below ${d.cladding === 'batten' ? 'battens' : 'palings'}`));
+  if (slat) out.push(text(lx + 4, top + 158, 'Top flush with the top slat', { size: 11 }));
   out.push(leader(X(100), Y(-d.embedmentMm / 2), lx, Y(-d.embedmentMm / 2), `Concrete footing, ${d.embedmentMm} min in ground`));
   out.push(dimV(X(-260) + 8, Y(0), Y(-d.embedmentMm), `${d.embedmentMm}`));
   return out.join('');
@@ -301,8 +375,11 @@ function timberPlan(d, ox, oy, k) {
   // From above, two bays. Street side at the bottom.
   const out = [];
   const alt = d.layout === 'alternating';
+  const slat = d.cladding === 'slat';
+  const between = d.railFix === 'between';
   const pf = d.post.faceMm;
   const depth = d.post.depthMm;
+  const bd = d.board.depthMm;
   const span = d.spacingMm * 2;
   const x0 = ox + 40;
   const cy = oy + 70;
@@ -313,7 +390,11 @@ function timberPlan(d, ox, oy, k) {
     for (let b = 0; b < 2; b++) {
       out.push(rect(X(b * d.spacingMm + pf / 2), Y(50), (d.spacingMm - pf) * k, 100 * k, TIMBER));
     }
-  } else {
+  } else if (between) {
+    for (let b = 0; b < 2; b++) {
+      out.push(rect(X(b * d.spacingMm + pf / 2), Y(-depth / 2 + 50), (d.spacingMm - pf) * k, 50 * k, TIMBER));
+    }
+  } else if (!slat) {
     out.push(rect(X(-pf / 2), Y(-depth / 2), (span + pf) * k, 50 * k, TIMBER));
   }
   const palingRow = (from, to, yFront) => {
@@ -323,18 +404,23 @@ function timberPlan(d, ox, oy, k) {
       const w = Math.min(d.palingWidthMm, to - x + (d.gap === 'overlap' ? 50 : 0));
       // Overlapped palings sit in two layers, every other one forward.
       const lift = d.gap === 'overlap' && i % 2 ? -25 : 0;
-      out.push(rect(X(x), Y(yFront + lift), w * k, 25 * k, TIMBER));
+      out.push(rect(X(x), Y(yFront + lift), w * k, bd * k, TIMBER));
     }
   };
-  if (alt) {
+  if (slat) {
+    // From above, the top slat runs the length of the fence on the posts' face.
+    out.push(rect(X(-pf / 2), Y(-depth / 2), (span + pf) * k, bd * k, TIMBER));
+  } else if (alt) {
     palingRow(-pf / 2, d.spacingMm + pf / 2, -depth / 2);           // street side, bay one
     palingRow(d.spacingMm - pf / 2, span + pf / 2, depth / 2 + 25);  // far side, bay two
   } else {
-    palingRow(-pf / 2, span + pf / 2, -depth / 2 - 50);
+    palingRow(-pf / 2, span + pf / 2, between ? -depth / 2 : -depth / 2 - 50);
   }
   out.push(text(X(span / 2), Y(-depth / 2 - 180), 'STREET SIDE', { size: 11, anchor: 'middle', fill: MUTED }));
   out.push(dimH(X(0), X(d.spacingMm), Y(depth / 2 + 120), `${d.spacingMm} CRS MAX`));
-  const gapNote = { butted: 'Palings butted', gap25: 'Palings at 25 gaps', overlap: 'Palings in two layers, lapped 50' }[d.gap];
+  const gapNote = d.cladding === 'batten' ? `Battens at ${d.gapMm} gaps`
+    : slat ? `Slats laid across the posts, ${d.gapMm} gaps`
+      : { butted: 'Palings butted', gap25: 'Palings at 25 gaps', overlap: 'Palings in two layers, lapped 50' }[d.gap];
   out.push(text(X(span + pf / 2) + 16, Y(0) + 4, gapNote, { size: 11 }));
   if (alt) out.push(text(X(span + pf / 2) + 16, Y(0) + 20, 'Palings swap sides each bay', { size: 11 }));
   return out.join('');
@@ -342,16 +428,27 @@ function timberPlan(d, ox, oy, k) {
 
 function timberNotes(d) {
   const alt = d.layout === 'alternating';
+  const slat = d.cladding === 'slat';
+  const fix = FIXING_WORDS[d.fixing] || FIXING_WORDS.nails;
+  const railNote = slat ? 'No rails: the slats are fixed straight to the posts.'
+    : alt ? `${d.rails} rails 100x50, cut and fixed between posts laid flat (100 horizontal), 2x 100mm galv skew screws each rail end.`
+      : d.railFix === 'between' ? `${d.rails} rails 100x50, cut and fitted between the posts on edge, 2x 100mm galv skew screws each rail end.`
+        : `${d.rails} rails 100x50 face-fixed to posts.`;
+  const cladNote = d.cladding === 'batten'
+    ? `Battens ${d.board.widthMm}x${d.board.depthMm}, ${d.gapMm} gaps, 2x ${fix} per batten per rail.`
+    : slat ? `Slats ${d.board.widthMm}x${d.board.depthMm} laid horizontally, ${d.gapMm} gaps, 2x ${fix} per slat per post, joints on a post.`
+      : `Palings 150x25, ${d.gap === 'gap25' ? '25 gaps' : d.gap === 'overlap' ? 'in two layers (back row at 50 gaps, front row over the gaps, lapped 50 each side)' : 'butted'}, 2x 65mm galv nails per paling per rail.`;
+  const word = d.cladding === 'batten' ? 'battens' : slat ? 'slats' : 'palings';
   return [
     `Posts ${alt ? '100x75' : '100x100'} H4, ${d.embedmentMm} min in ground, concrete footing, ${d.spacingMm} centres max.`,
-    alt
-      ? `${d.rails} rails 100x50, cut and fixed between posts laid flat (100 horizontal), 2x 100mm galv skew screws each rail end.`
-      : `${d.rails} rails 100x50 face-fixed to posts.`,
-    `Palings 150x25, ${d.gap === 'gap25' ? '25 gaps' : d.gap === 'overlap' ? 'in two layers (back row at 50 gaps, front row over the gaps, lapped 50 each side)' : 'butted'}, 2x 65mm galv nails per paling per rail.`,
+    railNote,
+    cladNote,
     alt ? 'Palings nailed to the rails\u2019 50 edge, swapping sides each bay, covering the posts: no posts show from either side.'
-      : `Post tops cut ${d.levels.palingTopMm - d.levels.postTopMm} below the palings.`,
+      : slat ? 'Post tops flush with the top slat.'
+        : d.levels.palingTopMm === d.levels.postTopMm ? `Post tops flush with the ${word}, under the cap.`
+          : `Post tops cut ${d.levels.palingTopMm - d.levels.postTopMm} below the ${word}.`,
     d.cap === 'grooved' ? `65x35 grooved cap, palings 10 into the groove: top at ${d.levels.topMm}.`
-      : d.cap === 'flat' ? `100x50 cap on top of ${alt ? 'posts, top rail' : 'posts'} and palings: top at ${d.levels.topMm}.`
+      : d.cap === 'flat' ? `100x50 cap on top of ${alt ? 'posts, top rail' : 'posts'} and ${word}: top at ${d.levels.topMm}.`
         : 'No top cap.',
     'Heights from finished ground level. Check site levels and boundaries before setting out.',
   ];
@@ -537,7 +634,9 @@ export function fenceDrawingSvg(picks, opts = {}) {
   parts.push(row('UNITS', 'mm', tx + 110, ty + 92));
   parts.push(row('SCALE', 'NTS', tx + 175, ty + 92));
   parts.push(line(tx, ty + 120, tx + 260, ty + 120));
-  parts.push(row('DWG NO.', opts.dwgNo || 'FC-STD', tx + 12, ty + 142));
+  const dwg = opts.dwgNo || 'FC-STD';
+  parts.push(text(tx + 12, ty + 142, 'DWG NO.', { size: 10, fill: MUTED })
+    + text(tx + 12, ty + 160, dwg, { size: dwg.length > 18 ? 10.5 : 13, weight: 'bold' }));
   parts.push(text(tx + 175, ty + 142, 'DATE', { size: 10, fill: MUTED }) + text(tx + 175, ty + 160, date, { size: 11, weight: 'bold' }));
   parts.push(line(tx + 260, ty + 70, tx + 260, ty + th));
   parts.push(line(tx, ty + 170, tx + 260, ty + 170));
@@ -562,7 +661,12 @@ export function drawingNumber(picks) {
   const d = drawingInfo(picks);
   const g = d.gate ? `-G${d.gate.widthMm}` : '';
   if (d.kind === 'timber') {
-    return `FC-${d.layout === 'alternating' ? 'ALT' : 'TP'}-${d.heightMm}-${{ none: 'NC', grooved: 'GC', flat: 'FC' }[d.cap]}-${{ butted: 'B', gap25: 'G', overlap: 'O' }[d.gap]}${g}`;
+    const cap = { none: 'NC', grooved: 'GC', flat: 'FC' }[d.cap];
+    const rails = d.railFix === 'between' && d.layout !== 'alternating' ? '-RB' : '';
+    if (d.cladding !== 'paling') {
+      return `FC-${d.cladding === 'slat' ? 'TS' : 'TB'}-${d.heightMm}-${cap}-G${d.gapMm}-${d.fixing === 'screws' ? 'S' : 'N'}${rails}${g}`;
+    }
+    return `FC-${d.layout === 'alternating' ? 'ALT' : 'TP'}-${d.heightMm}-${cap}-${{ butted: 'B', gap25: 'G', overlap: 'O' }[d.gap]}${rails}${g}`;
   }
   return `FC-${{ aluminium: 'AL', chain_link: 'CL', composite: 'CP' }[d.kind] || 'X'}-${d.heightMm}-${d.spacingMm}${g}`;
 }
