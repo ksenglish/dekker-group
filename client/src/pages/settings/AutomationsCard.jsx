@@ -74,7 +74,7 @@ export default function AutomationsCard() {
       <div className={styles.cardBody}>
         <p style={{ fontSize: 13, color: '#64748b', lineHeight: 1.5, marginTop: 0 }}>
           Follow-ups and aftercare. Anything that emails a customer by itself starts switched off, so you can
-          try it first. The rest only reach the team, and nothing in Follow-ups goes out until somebody presses Send or Publish.
+          try it first, apart from the quote reminder, which starts on for quotes sent from now. The rest only reach the team, and nothing in Follow-ups goes out until somebody presses Send or Publish.
         </p>
 
         <div style={group}>
@@ -83,11 +83,19 @@ export default function AutomationsCard() {
             onChange={v => save({ quote_view_alert: v })} />
           <p style={muted}>Once per quote, the first time the customer opens it, to whoever created it.</p>
           <div style={{ marginTop: 10 }} />
+          <Toggle id="au-remind" customer label="Email the customer a reminder for quotes not accepted" on={s?.quote_reminders} disabled={off}
+            onChange={v => save({ quote_reminders: v })} />
+          <p style={muted}>
+            A plain reminder with the link to their quote, so they can accept it online, at the days below, on weekdays 9am to 5pm.
+            Stops once it&rsquo;s accepted or declined. Only for quotes sent after this was added; those get no office draft.
+          </p>
+          <div style={{ marginTop: 10 }} />
           <Toggle id="au-nudge" label="Draft a friendly nudge for quotes not accepted" on={s?.quote_nudge_drafts} disabled={off}
             onChange={v => save({ quote_nudge_drafts: v })} />
           <p style={muted}>
             After {field('nudge_days', { 'aria-label': 'Days after sending', width: 70 })} days (after it was sent).
             Claudia drafts it and it waits in Follow-ups › Quote nudges, with a to-do, for the office to read and send.
+            For older quotes, and for every quote while the reminder above is off.
           </p>
         </div>
 

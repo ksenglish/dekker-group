@@ -144,3 +144,5 @@ router.post('/', async (req, res) => {
 });
 
 module.exports = router;
+// Also used by the back-up check on open invoices (services/xeroPaymentSync.js).
+module.exports.handleInvoiceEvent = handleInvoiceEvent;

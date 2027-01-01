@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import api from '../../lib/api';
 import { readDeckSpec, DEFAULT_DECK_SPEC, DECK_GROUPS } from './deckBuild';
 import ProductPick from '../../components/calc/ProductPick';
+import InstallPhotoPreview from '../../components/calc/InstallPhotoPreview';
 import styles from './PalingFenceSetup.module.css';
 import own from './DeckSetup.module.css';
 
@@ -51,6 +52,40 @@ export default function DeckSetup() {
   const set = patch => { setMsg(''); setSpec(s => ({ ...s, ...patch })); };
   const rule = (k, v) => set({ rules: { ...spec.rules, [k]: v } });
   const row = (list, i, patch) => set({ [list]: spec[list].map((m, n) => (n === i ? { ...m, ...patch } : m)) });
+
+  // A deck photo for a decking (Kyle, 2/1/2027): kept on a product of its own
+  // off the Price List, as the fence's and retaining wall's install photos are.
+  const [uploading, setUploading] = useState('');
+  const [previews, setPreviews] = useState({});
+  async function uploadPhoto(i, file) {
+    if (!file) return;
+    const b = spec.boards[i];
+    setUploading(b.key); setError(''); setMsg('');
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(new Error('Could not read that file'));
+        r.readAsDataURL(file);
+      });
+      const fields = {
+        name: `Deck, ${b.label}: calculator pictures`,
+        category: 'Calculator pictures', unit: 'each', unit_price: 0, cost_price: 0, is_active: false, media_base64: data,
+      };
+      let id = b.mediaProductId;
+      if (id) await api.put(`/products/${id}`, fields);
+      else {
+        id = (await api.post('/products', fields)).data.id;
+        // Off the Price List: it's only here for its picture.
+        await api.put(`/products/${id}`, { ...fields, media_base64: undefined });
+      }
+      setPreviews(v => ({ ...v, [b.key]: data }));
+      setSpec(s => ({ ...s, boards: s.boards.map(x => (x.key === b.key ? { ...x, mediaProductId: id } : x)) }));
+      setMsg('Uploaded. Save to keep it with the calculator.');
+    } catch (err) {
+      setError(err.response?.data?.error || err.message || 'Could not upload that');
+    } finally { setUploading(''); }
+  }
   const drop = (list, i) => set({ [list]: spec[list].filter((_, n) => n !== i) });
 
   async function save() {
@@ -212,8 +247,10 @@ export default function DeckSetup() {
           <p className={styles.note}>
             Asked as composite, pine or hardwood first, then which. Ekodeck is priced off the colour picked, matched by
             name on the Price List, unless a product is picked here. The others: the board as bought in its length, and
-            screws so many a board at each joist. Joist spacing follows the thickness. The picture on each answer is the
-            Sales Presenter category under Landscaping › Decking with the <em>Picture</em> word in its name.
+            screws so many a board at each joist. Joist spacing follows the thickness. The picture on each answer, and the
+            quote line&rsquo;s thumbnail, is the deck photo uploaded here; without one, the decking product&rsquo;s own picture,
+            then the Sales Presenter category under Landscaping › Decking with the <em>Picture</em> word in its name.
+            The decking product&rsquo;s brochure goes on the quote either way.
           </p>
           <div className={own.table}>
             <div className={own.headRowBoard}><div>Name</div><div>Width</div><div>Gap</div><div>Thick</div><div>Length</div><div>Group</div><div>Screws/joist</div><div>Per box</div><div /></div>
@@ -237,6 +274,17 @@ export default function DeckSetup() {
                   <input aria-label="Picture word" placeholder="Picture: e.g. kwila" value={b.match} onChange={e => row('boards', i, { match: e.target.value })} />
                   <div>{pick(b.productId, id => row('boards', i, { productId: id }))}</div>
                   <div>{pick(b.fixingProductId, id => row('boards', i, { fixingProductId: id }))}</div>
+                </div>
+                <div className={own.boardPhoto} data-testid={`deck-photo-${b.key}`}>
+                  <InstallPhotoPreview productId={b.mediaProductId} local={previews[b.key]} label={`${b.label} deck photo`} />
+                  <label className={styles.reset}>
+                    {uploading === b.key ? 'Uploading…' : b.mediaProductId ? 'Change the deck photo' : 'Upload a deck photo'}
+                    <input type="file" accept="image/*" hidden aria-label={`${b.label} deck photo`}
+                      disabled={!!uploading} onChange={e => uploadPhoto(i, e.target.files?.[0])} />
+                  </label>
+                  {b.mediaProductId && (
+                    <button type="button" className={styles.reset} onClick={() => row('boards', i, { mediaProductId: null })}>Use the product&rsquo;s picture</button>
+                  )}
                 </div>
               </div>
             ))}

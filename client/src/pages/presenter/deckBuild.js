@@ -192,6 +192,11 @@ function readBoard(b, d = {}) {
     // A Sales Presenter category picked for its picture, in place of `match`.
     categoryId: b?.categoryId || null,
     productId: b?.productId || null,
+    // A photo of a finished deck in this decking (Kyle, 2/1/2027), kept on a
+    // product of its own off the Price List like the fence's install photos:
+    // the answer's picture and the quote line's thumbnail. None: the
+    // decking product's own picture.
+    mediaProductId: b?.mediaProductId || null,
     fixingProductId: b?.fixingProductId || null,
     screwsPerCrossing: nonNeg(b?.screwsPerCrossing, d.screwsPerCrossing ?? 2),
     screwsPerPack: pos(b?.screwsPerPack, d.screwsPerPack || 1),
@@ -217,7 +222,7 @@ export function readDeckSpec(stored) {
     timber: undefined, joist: undefined, bearers: undefined,
     boards: D.boards.map(b => {
       const was = (raw.boards || []).find(o => o?.key === b.key);
-      return was ? { ...b, productId: was.productId || null, fixingProductId: was.fixingProductId || null } : b;
+      return was ? { ...b, productId: was.productId || null, mediaProductId: was.mediaProductId || null, fixingProductId: was.fixingProductId || null } : b;
     }),
   } : raw;
   const timber = list(s.timber, D.timber).map(t => readTimber(t, D.timber.find(d => d.size === t?.size)))
@@ -636,19 +641,41 @@ export function deckTakeOff({
     const atEnd = alongJoists && (Math.abs(p[axis] - a0) < 1 || Math.abs(p[axis] - a1) < 1);
     if (len > 1 && !atEnd) rimPieces.push(len);
   }
+  // ── A picture frame (Kyle, 2/1/2027): the decking butts into a frame board
+  // across each end, so each end gets another joist (a nog) set in beside
+  // the end joist, under where the decking stops, to fix the board ends and
+  // the frame board to. Every edge running the joists' way has one: the two
+  // ends, and the step of an L.
+  const frameJoists = [];
+  if (design === 'frame') {
+    const inset = board.widthMm + board.gapMm;
+    for (let i = 0; i < outline.length; i++) {
+      const p = outline[i]; const q = outline[(i + 1) % outline.length];
+      if (Math.abs(p[axis] - q[axis]) >= 1) continue;
+      const from = Math.min(p[cross], q[cross]); const to = Math.max(p[cross], q[cross]);
+      if (to - from <= 1) continue;
+      const mid = (from + to) / 2;
+      // The side the deck is on.
+      const on = at => spansAt(outline, at, cross).some(sp => mid >= sp.from - 1 && mid <= sp.to + 1);
+      const at = on(p[axis] + inset) ? p[axis] + inset : on(p[axis] - inset) ? p[axis] - inset : null;
+      if (at != null) frameJoists.push({ at, from, to });
+    }
+  }
+  const framePieces = frameJoists.map(j => j.to - j.from);
   const joistCount = joistPieces.length;
   // Where a joist crosses a bearer: one fixing each.
   const half = bearer.widthMm / 2;
   let crossings = 0;
-  for (const j of deck.layout.joists) {
-    for (const s of j.spans) {
-      const from = s.from * 1000; const to = s.to * 1000; const at = j.at * 1000;
-      for (const br of F.bearers) {
-        if (br.at < from - half || br.at > to + half) continue;
-        if (br.spans.some(sp => at >= sp.from - 1 && at <= sp.to + 1)) crossings++;
-      }
+  const crossed = (from, to, at) => {
+    for (const br of F.bearers) {
+      if (br.at < from - half || br.at > to + half) continue;
+      if (br.spans.some(sp => at >= sp.from - 1 && at <= sp.to + 1)) crossings++;
     }
+  };
+  for (const j of deck.layout.joists) {
+    for (const s of j.spans) crossed(s.from * 1000, s.to * 1000, j.at * 1000);
   }
+  for (const j of frameJoists) crossed(j.from, j.to, j.at);
 
   // ── The cutting list: every piece of each size, joists and bearers
   // together where they're the same timber, cut from whichever mix of its
@@ -658,7 +685,7 @@ export function deckTakeOff({
     if (!bySize.has(size)) bySize.set(size, { size, pieces: [], uses: new Set() });
     const e = bySize.get(size); e.pieces.push(...pcs); e.uses.add(use);
   };
-  add(joist.size, [...joistPieces, ...rimPieces], 'joists');
+  add(joist.size, [...joistPieces, ...rimPieces, ...framePieces], 'joists');
   add(bearer.size, F.pieces, 'bearers');
   const timberCut = [...bySize.values()].map(e => {
     const t = timberOf(e.size);
@@ -700,7 +727,7 @@ export function deckTakeOff({
     heightNearMm: near, heightFarMm: far, maxHeightMm: maxHeight, stackMm: F.stack,
     embedMm: spec.rules.pileEmbedMm, bracedOverMm: spec.rules.bracedOverMm, pileLabel: spec.pile.label,
     joistSpacingMm,
-    joists: { count: joistCount, rims: rimPieces.length, maxSpanMm: joist.maxSpanMm },
+    joists: { count: joistCount, rims: rimPieces.length, frame: frameJoists.length, maxSpanMm: joist.maxSpanMm },
     bearers: {
       count: F.bearers.length,
       spacingMm: Math.round(lines.length > 1 ? (c1 - c0) / (lines.length - 1) : 0),
@@ -730,7 +757,7 @@ export function deckTakeOff({
     },
     screws: { perCrossing: per, field: fieldScrews, frame: frameScrews, total: fieldScrews + frameScrews },
     crossings,
-    hangers: joistCount * spec.rules.hangersPerJoist,
+    hangers: (joistCount + frameJoists.length) * spec.rules.hangersPerJoist,
     concreteBags: Math.ceil(pileInfo.length * spec.rules.concreteBagsPerPile),
     warnings,
     // For the drawings, in metres like the board plan's own layout.
@@ -741,6 +768,7 @@ export function deckTakeOff({
       bearerPly: bearer.ply,
       pileSizeM: spec.pile.sizeMm / 1000,
       bearers: F.bearers.map(br => ({ at: br.at / 1000, spans: br.spans.map(s => ({ from: s.from / 1000, to: s.to / 1000 })) })),
+      frameJoists: frameJoists.map(j => ({ at: j.at / 1000, from: j.from / 1000, to: j.to / 1000 })),
       piles: pileInfo.map(p => ({ x: p.x / 1000, y: p.y / 1000, aboveMm: p.aboveMm, stockMm: p.stockMm, braced: p.braced })),
     },
   };
@@ -886,7 +914,7 @@ export function deckWording({ take, priced, colourName = null }) {
   const materials = (priced?.lines || []).filter(l => l.product).map(l => `${l.qty} × ${l.product.name}`);
   const inclusions = [
     `${boardName} decking${design}, ${take.boardsAcross ? 'running across the plan' : 'running up the plan'}`,
-    `${take.joist.size} joists at ${take.joistSpacingMm}mm centres on ${take.bearer.label} bearers`,
+    `${take.joist.size} joists at ${take.joistSpacingMm}mm centres on ${take.bearer.label} bearers${take.joists.frame ? ', with an extra joist at each end to fix the picture frame' : ''}`,
     `${take.piles.count} H5 piles concreted in${take.piles.braces ? `, ${take.piles.braces} braces` : ''}`,
     'All fixings, and removing our offcuts',
   ];

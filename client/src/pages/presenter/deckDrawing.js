@@ -16,6 +16,7 @@ export const H = 990;   // A4 landscape, like the fence drawings
 const INK = '#111827';
 const MUTED = '#64748b';
 const TIMBER = '#8b5e34';
+const FRAME_JOIST = '#4a2c14';
 
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const n = v => Math.round(v * 10) / 10;
@@ -81,6 +82,13 @@ function planView(take, view, bx, by, bw, bh) {
     for (const j of L.joists) {
       for (const s of j.spans) out.push(bar(j.at, s.from, s.to, joistW, `fill="${TIMBER}" stroke="none"`));
     }
+    // The picture frame's extra joists, beside the end ones.
+    for (const j of F.frameJoists || []) {
+      out.push(bar(j.at, j.from, j.to, joistW, `fill="${FRAME_JOIST}" stroke="none" data-frame-joist="1"`));
+    }
+    if ((F.frameJoists || []).length) {
+      out.push(text(bx + 40, by + bh - 6, 'Picture frame: an extra joist at each end (darker) to fix the frame and the board ends', { size: 10 }));
+    }
     if (L.joists.length > 1) {
       const a = L.joists[0].at; const b = L.joists[1].at;
       const gap = Math.round((b - a) * 1000);
@@ -93,6 +101,7 @@ function planView(take, view, bx, by, bw, bh) {
     for (const j of L.joists) {
       for (const s of j.spans) out.push(bar(j.at, s.from, s.to, joistW, 'fill="#e2e8f0" stroke="none"'));
     }
+    for (const j of F.frameJoists || []) out.push(bar(j.at, j.from, j.to, joistW, 'fill="#cbd5e1" stroke="none"'));
     // Bearers run the other way: along the boards' axis.
     for (const b of F.bearers) {
       for (const s of b.spans) {
@@ -167,7 +176,7 @@ function scheduleRows(take) {
   return [
     ['Deck', `${take.areaM2}m², ${take.perimeterM}m round`],
     ['Decking', `${take.board.label}, ${take.deck.stockLengths} × ${(take.board.lengthMm / 1000).toFixed(1)}m${take.design === 'frame' ? ', picture frame' : ''}`],
-    ['Joists', `${take.joist.size} at ${take.joistSpacingMm} crs, ${take.joists.count} + ${take.joists.rims} boundary`],
+    ['Joists', `${take.joist.size} at ${take.joistSpacingMm} crs, ${take.joists.count} + ${take.joists.rims} boundary${take.joists.frame ? ` + ${take.joists.frame} picture frame` : ''}`],
     ['Timber', (take.timberCut || []).map(c => `${c.size}: ${c.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(', ')}`).join('; ')],
     ['Bearers', `${take.bearer.label}, ${take.bearers.count} lines, piles at ${take.piles.spacingMm}`],
     ['Piles', `${take.piles.count} (${pile}), at up to ${take.piles.spacingMm} crs`],
@@ -187,7 +196,7 @@ export function deckPlanSvg(take, view = 'boards', w = 720, h = 540) {
 
 function viewSub(take, view) {
   if (view === 'joists') {
-    return `Joists ${take.joist.size} at ${take.joistSpacingMm} crs, ${take.joists.count} joists and ${take.joists.rims} boundary, spanning up to ${take.joists.maxSpanMm}mm between bearers`;
+    return `Joists ${take.joist.size} at ${take.joistSpacingMm} crs, ${take.joists.count} joists and ${take.joists.rims} boundary${take.joists.frame ? `, ${take.joists.frame} extra for the picture frame` : ''}, spanning up to ${take.joists.maxSpanMm}mm between bearers`;
   }
   if (view === 'frame') {
     return `Bearers ${take.bearer.label}, ${take.bearers.count} lines; piles ${take.pileLabel} at up to ${take.piles.spacingMm} crs${take.piles.braced ? '; red piles braced' : ''}`;

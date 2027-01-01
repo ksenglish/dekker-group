@@ -472,9 +472,29 @@ async function onJobComplete(jobId) {
   if (!job || !isOn(job, s)) return { skipped: 'switched off for this job' };
   if (job.auto_final_invoice_id) return { skipped: 'already drafted' };
   if (!job.customer_id) return { skipped: 'no customer' };
-  const { rows: [already] } = await pool.query(
-    `SELECT id FROM invoices WHERE job_id = $1 AND NOT is_deposit AND status <> 'cancelled' LIMIT 1`, [jobId]);
-  if (already) return { skipped: 'the job already has an invoice' };
+  // From a quote, not an estimate (Kyle, 2/1/2027): an estimate's final bill
+  // is worked out by hand. The job's accepted quote, by the word its theme
+  // heads it with (the default theme where it has none).
+  const { rows: [quote] } = await pool.query(
+    `SELECT q.id, COALESCE(t.document_type, (SELECT d.document_type FROM document_themes d
+                                               WHERE d.is_default LIMIT 1), 'Quote') AS document_type
+       FROM quotes q LEFT JOIN document_themes t ON t.id = q.theme_id
+      WHERE q.job_id = $1 AND q.accepted_at IS NOT NULL
+      ORDER BY q.accepted_at DESC LIMIT 1`, [jobId]);
+  if (!quote) return { skipped: 'no accepted quote' };
+  if (quote.document_type === 'Estimate') return { skipped: 'an estimate, not a quote' };
+  // One being drafted by hand already: that's the office doing the final.
+  const { rows: [drafting] } = await pool.query(
+    `SELECT id FROM invoices WHERE job_id = $1 AND NOT is_deposit AND status = 'draft' LIMIT 1`, [jobId]);
+  if (drafting) return { skipped: 'the job already has a draft invoice' };
+  // Invoices already raised (sent, paid, overdue) come off, in full: the
+  // customer has been billed for them already, paid or not.
+  const { rows: raised } = await pool.query(
+    `SELECT id, invoice_number, subtotal, total FROM invoices
+      WHERE job_id = $1 AND NOT is_deposit AND status NOT IN ('draft', 'cancelled')
+      ORDER BY created_at`, [jobId]);
+  const prior = raised.filter(r => Number(r.subtotal) > 0)
+    .map(r => ({ id: r.id, number: invNo(r), amount: Number(r.subtotal) }));
   const { rows: [{ n }] } = await pool.query(
     'SELECT COUNT(*)::int AS n FROM line_items WHERE job_id = $1 AND quote_id IS NULL', [jobId]);
   if (!n) return { skipped: 'the job has no line items' };
@@ -496,24 +516,29 @@ async function onJobComplete(jobId) {
       note = `Deposit ${depNo} shows unpaid (per ${paid.source}), so this invoice bills the job in full with no deposit taken off. Check Xero before approving: the payment may not be reconciled yet. When this invoice is approved (sent, or authorised in Xero), the app voids the unpaid deposit ${depNo} in Xero.`;
     }
   }
+  if (prior.length) {
+    const said = `Already invoiced and taken off: ${prior.map(p => `${p.number} (${money(Math.round(p.amount * (1 + GST_RATE)))})`).join(', ')}.`;
+    note = note ? `${note} ${said}` : said;
+  }
   const type = job.type ? await findJobType(job.type) : null;
   const { rows: [inv] } = await pool.query(
     `INSERT INTO invoices (job_id, customer_id, status, subtotal, gst, total, due_date, theme_id,
-                           deposit_invoice_id, deposit_credit, review_note, void_deposit_on_approval, xero_account_code)
-     VALUES ($1,$2,'draft',0,0,0,$3,$4,$5,$6,$7,$8,$9) RETURNING id, invoice_number`,
+                           deposit_invoice_id, deposit_credit, review_note, void_deposit_on_approval, xero_account_code,
+                           prior_credits)
+     VALUES ($1,$2,'draft',0,0,0,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, invoice_number`,
     [jobId, job.customer_id, addDays(todayNz(), FINAL_DUE_DAYS), type?.theme_id || null,
       dep?.id || null, credit, note, voidOnApproval,
       // The deposit's sales account, so the deposit taken off comes out of
       // the account it went into.
-      dep?.xero_account_code || null]);
+      dep?.xero_account_code || null, prior.length ? JSON.stringify(prior) : null]);
   const { rowCount } = await pool.query(
     'UPDATE jobs SET auto_final_invoice_id = $1 WHERE id = $2 AND auto_final_invoice_id IS NULL', [inv.id, jobId]);
   if (!rowCount) { await pool.query('DELETE FROM invoices WHERE id = $1', [inv.id]); return { skipped: 'already drafted' }; }
   // Its totals, from the job's lines less the deposit.
   const found = await require('./invoiceDocument').current(inv.id);
   await logActivity({ type: 'final_invoice_drafted', entity_type: 'invoice', entity_id: inv.id,
-    message: `Draft final invoice ${invNo(inv)} (${money(found?.inv.total ?? 0)} incl. GST) made when the job was completed${dep ? (credit ? `, less deposit ${invNo(dep)}` : `; deposit ${invNo(dep)} shows unpaid, so it is not taken off`) : ''}. Check it and send it.` });
-  return { invoiceId: inv.id, credit, flagged: !!note, voidOnApproval };
+    message: `Draft final invoice ${invNo(inv)} (${money(found?.inv.total ?? 0)} incl. GST) made when the job was completed${dep ? (credit ? `, less deposit ${invNo(dep)}` : `; deposit ${invNo(dep)} shows unpaid, so it is not taken off`) : ''}${prior.length ? `, less ${prior.map(p => p.number).join(', ')} already invoiced` : ''}. Check it and send it.` });
+  return { invoiceId: inv.id, credit, prior, flagged: !!note, voidOnApproval };
 }
 
 // ── The final invoice approved: void the unpaid deposit ──────────────────────
