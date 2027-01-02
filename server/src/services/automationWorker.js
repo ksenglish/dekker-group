@@ -13,6 +13,7 @@ async function runAll({ now = new Date() } = {}) {
   };
   try {
     await step('quote_nudges', () => require('./quoteFollowUps').runQuoteNudges({ now }));
+    await step('quote_reminders', () => require('./quoteFollowUps').runQuoteReminders({ now }));
     await step('invoice_chaser', () => require('./invoiceChaser').runInvoiceChaser({ now }));
     await step('weekly_cash', () => require('./invoiceChaser').runWeeklyCash({ now }));
     await step('aftercare', () => require('./aftercare').runAftercare({ now }));

@@ -9,6 +9,12 @@
 //    somebody in the office reads it, changes what they like and presses
 //    Send on the Follow-ups page. A to-do points them at it.
 //
+// 3. Automatic reminders (Kyle, 2/1/2027): for quotes sent after they were
+//    added (quotes.auto_reminders), a plain reminder with the quote's online
+//    link goes to the customer by itself at the same days, on weekdays in
+//    working hours, until the quote is accepted or declined. Switch in
+//    Settings › Automations, on to start. Those quotes get no office draft.
+//
 // Old quotes are left alone: a stage is drafted only inside its own window
 // (3 to 6 days for the first, 7 to 21 for the second), so switching this on
 // does not draft a nudge for every quote ever sent.
@@ -168,7 +174,9 @@ function nudgeEmail(q, { body }) {
 }
 
 // Quotes sent, still open, inside a stage's window, with no draft for it yet.
-async function dueNudges(days, now = new Date()) {
+// auto: true for quotes on automatic reminders, false for the rest, null
+// for every quote.
+async function dueNudges(days, now = new Date(), auto = null) {
   const stages = [...days].sort((a, b) => a - b);
   const { rows } = await pool.query(
     `SELECT q.id, q.quote_number, q.public_token, q.job_id, q.sent_at,
@@ -180,8 +188,9 @@ async function dueNudges(days, now = new Date()) {
         AND COALESCE(q.status, '') NOT IN ('accepted', 'declined', 'draft', 'cancelled', 'expired')
         AND (q.expires_at IS NULL OR q.expires_at >= ($1::timestamptz)::date)
         AND q.sent_at <= $1::timestamptz - make_interval(days => $2)
-        AND q.sent_at >= $1::timestamptz - make_interval(days => $3)`,
-    [now.toISOString(), stages[0], WINDOW_END]);
+        AND q.sent_at >= $1::timestamptz - make_interval(days => $3)
+        AND ($4::boolean IS NULL OR COALESCE(q.auto_reminders, FALSE) = $4::boolean)`,
+    [now.toISOString(), stages[0], WINDOW_END, auto]);
   const out = [];
   for (const r of rows) {
     // The latest stage it has reached, if that stage's window is still open.
@@ -227,11 +236,53 @@ async function runQuoteNudges({ now = new Date() } = {}) {
   const s = await auto.getSettings();
   if (!s.quote_nudge_drafts) return [];
   const made = [];
-  for (const d of await dueNudges(s.nudge_days, now)) {
+  // Quotes on automatic reminders get those instead, while they're on.
+  for (const d of await dueNudges(s.nudge_days, now, s.quote_reminders ? false : null)) {
     const f = await draftNudge(d.id, d.stage, s.nudge_days[0]);
     if (f) made.push(f);
   }
   return made;
+}
+
+// ── 3. Automatic reminders ──────────────────────────────────────────────────
+
+// Sends one reminder, claimed first so two runs at once send one email.
+async function sendReminder(quoteId, stage, firstStage) {
+  const q = await loadQuote(quoteId);
+  if (!q || q.accepted_at || q.declined_at) return null;
+  // The link is the point of it: they accept from there.
+  if (!quoteLink(q)) return null;
+  const to = await customerEmailFor(q);
+  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return null;
+  const words = templateNudge(q, stage === firstStage);
+  const { rows: [f] } = await pool.query(
+    `INSERT INTO quote_followups (quote_id, stage, to_email, subject, body, written_by, status, sent_at)
+     VALUES ($1,$2,$3,$4,$5,'auto','sent',NOW()) ON CONFLICT (quote_id, stage) DO NOTHING RETURNING *`,
+    [q.id, stage, to, words.subject, words.body]);
+  if (!f) return null;
+  try {
+    const { html, text } = nudgeEmail(q, f);
+    await sendMail({ to, replyTo: OFFICE_RECORDS_EMAIL, subject: f.subject, html, text });
+    await logActivity({ type: 'quote_reminder_sent', entity_type: 'quote', entity_id: q.id, message: `Reminder sent to ${to} (${stage} days)` });
+    return f;
+  } catch (err) {
+    // Not sent: taken back, so the next run tries again.
+    await pool.query('DELETE FROM quote_followups WHERE id = $1', [f.id]);
+    console.error(`[follow-ups] reminder for ${quoteNo(q)} failed:`, err.message);
+    return null;
+  }
+}
+
+async function runQuoteReminders({ now = new Date(), force = false } = {}) {
+  const s = await auto.getSettings();
+  if (!s.quote_reminders) return [];
+  if (!force && !auto.customerHours(now)) return [];
+  const sent = [];
+  for (const d of await dueNudges(s.nudge_days, now, true)) {
+    const f = await sendReminder(d.id, d.stage, s.nudge_days[0]);
+    if (f) sent.push(f);
+  }
+  return sent;
 }
 
 // ── The office's side ───────────────────────────────────────────────────────
@@ -300,6 +351,6 @@ async function dismissNudge(id, userId) {
 }
 
 module.exports = {
-  onCustomerView, runQuoteNudges, dueNudges, draftNudge, usableNudge, templateNudge, nudgeEmail,
+  onCustomerView, runQuoteNudges, runQuoteReminders, sendReminder, dueNudges, draftNudge, usableNudge, templateNudge, nudgeEmail,
   listNudges, editNudge, sendNudge, dismissNudge, setNudgeWriter, FollowUpError,
 };

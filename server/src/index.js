@@ -207,6 +207,7 @@ async function start() {
     require('./services/backupWatch').startBackupWatch();
     require('./services/claudia/worker').startClaudia();
     require('./services/automationWorker').startAutomations();
+    require('./services/xeroPaymentSync').startXeroPaymentCheck();
   });
   // A deploy or a restart should finish what it is serving first — being cut
   // off mid-response is what the team sees as the app "crashing".

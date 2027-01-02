@@ -2,7 +2,9 @@
 //
 // One settings row, 'automations'. Kyle's rule: every automatic email to a
 // customer is off until an admin turns it on, so it can be tried first. Those
-// are invoice_chaser, review_requests and service_reminders. What only reaches
+// are invoice_chaser, review_requests and service_reminders. The one
+// exception is the plain quote reminder, which Kyle asked to start on
+// (2/1/2027), for quotes sent from then on only. What only reaches
 // the team (the quote-opened alert, the office's nudge drafts, the weekly cash
 // email and the gallery's list of photos to approve) starts on, because nothing
 // leaves the building until somebody presses Send or Publish.
@@ -15,6 +17,9 @@ const DEFAULTS = Object.freeze({
   quote_view_alert: true,        // email the salesperson when the customer first opens it
   quote_nudge_drafts: true,      // draft a friendly nudge for the office
   nudge_days: [3, 7],            // days after the quote was sent
+  // CUSTOMER EMAIL, but on from the start at Kyle's word (2/1/2027), and
+  // only for quotes sent after it was added (quotes.auto_reminders).
+  quote_reminders: true,         // email the customer a plain reminder with the quote link
   // 3. Invoices
   invoice_chaser: false,         // CUSTOMER EMAIL
   chase_days: [3, 14, 30],       // days after the due date
@@ -32,7 +37,7 @@ const DEFAULTS = Object.freeze({
   service_notice_days: 21,       // how long before the due date the email goes
 });
 
-const CUSTOMER_EMAILS = ['invoice_chaser', 'review_requests', 'service_reminders'];
+const CUSTOMER_EMAILS = ['quote_reminders', 'invoice_chaser', 'review_requests', 'service_reminders'];
 
 const bool = (v, d) => (typeof v === 'boolean' ? v : d);
 const int = (v, d, lo, hi) => {
@@ -55,6 +60,7 @@ function normalise(o = {}, base = DEFAULTS) {
   return {
     quote_view_alert: bool(o.quote_view_alert, base.quote_view_alert),
     quote_nudge_drafts: bool(o.quote_nudge_drafts, base.quote_nudge_drafts),
+    quote_reminders: bool(o.quote_reminders, base.quote_reminders),
     nudge_days: days(o.nudge_days, base.nudge_days, 1, 60, 4),
     invoice_chaser: bool(o.invoice_chaser, base.invoice_chaser),
     chase_days: days(o.chase_days, base.chase_days, 1, 120, 5),

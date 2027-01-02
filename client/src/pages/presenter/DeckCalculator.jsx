@@ -3,6 +3,7 @@ import api from '../../lib/api';
 import RunPlanner from '../../components/plan/RunPlanner';
 import StepFlow, { visibleSteps, reachedThrough } from '../../components/calc/StepFlow';
 import CalcResult from '../../components/calc/CalcResult';
+import ProductImage from '../../components/products/ProductImage';
 import { quoteFromBom } from '../../components/calc/bomToQuote';
 import { shapesOf, activeIdOf } from '../../components/plan/planShapes';
 import { planToDataUrl } from '../../components/plan/planSvg';
@@ -166,10 +167,13 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
         kind: 'choice',
         options: groups.map(g => {
           const pic = picOf(g);
+          const glyph = <BoardGlyph board={{ kind: g.key === 'composite' ? 'ekodeck' : 'timber', hard: g.key === 'hardwood' }} />;
+          // No picture of its own: its first decking's photo or product picture.
+          const first = spec.boards.find(b => b.group === g.key && (b.mediaProductId || b.productId));
           return {
             value: g.key, label: g.label, sub: g.sub,
             node: pic ? <img src={pic} alt="" loading="lazy" className={css.swatch} />
-              : <BoardGlyph board={{ kind: g.key === 'composite' ? 'ekodeck' : 'timber', hard: g.key === 'hardwood' }} />,
+              : first ? <DeckingPicture board={first} fallback={glyph} /> : glyph,
           };
         }),
       },
@@ -180,10 +184,13 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
         hint: 'The boards, their screws and the joist spacing follow the decking: 600mm centres under 32mm thick boards, 450mm under thinner.',
         kind: 'choice',
         options: spec.boards.filter(b => b.group === answers.group).map(b => {
+          // Its own deck photo, else its product's picture (Kyle, 2/1/2027),
+          // else the Sales Presenter's, else a drawn one.
           const pic = picOf(b);
+          const after = pic ? <img src={pic} alt="" loading="lazy" className={css.swatch} /> : <BoardGlyph board={b} />;
           return {
             value: b.key, label: b.label, sub: b.sub || `${b.widthMm} x ${b.thicknessMm}`,
-            node: pic ? <img src={pic} alt="" loading="lazy" className={css.swatch} /> : <BoardGlyph board={b} />,
+            node: <DeckingPicture board={b} fallback={after} />,
           };
         }),
       },
@@ -361,10 +368,11 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
       { wording: deckWording({ take, priced, colourName: eko?.colour.name }) },
       ...pricedExtras.map(x => ({ wording: x.wording })),
     ]);
-    // The decking's picture on the line, and its brochure with it.
+    // The decking's picture on the line (its deck photo, else the decking
+    // product's), and the decking's brochure with it.
     const opts = {
       jobId, name, lines: priced.lines, labour, drawing: drawingPng, moreDrawings,
-      mediaProductId: deckLineProduct(priced)?.id || null, quoteWording: worded[0],
+      mediaProductId: take.board?.mediaProductId || deckLineProduct(priced)?.id || null, quoteWording: worded[0],
     };
     const more = pricedExtras.map((x, n) => ({
       jobId, name: x.name, lines: x.lines || [], labour: x.labour || [], quoteWording: worded[1 + n], mediaProductId: x.mediaProductId || null,
@@ -436,7 +444,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
                 <div>
                   <h3 style={{ margin: '0 0 2px', fontSize: 15 }}>{trying ? 'Trying this option' : 'Your deck'}</h3>
                   <p style={{ margin: '0 0 8px', color: '#64748b', fontSize: 12 }}>
-                    {shown.areaM2}m² · {shown.joists.count} joists · {shown.bearers.count} bearers · {shown.piles.count} piles
+                    {shown.areaM2}m² · {shown.joists.count} joists{shown.joists.frame ? ` + ${shown.joists.frame} frame` : ''} · {shown.bearers.count} bearers · {shown.piles.count} piles
                   </p>
                 </div>
                 <button type="button" className={wiz.ghost} onClick={() => setSheet(svgFor(shown, view))}>Technical drawing</button>
@@ -478,7 +486,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
           {toOrder.length > 0 && (
             <div className={css.order} data-testid="deck-order">
               <strong>To order</strong>
-              <span>The job is costed for what it uses. Whole boxes and lengths are bought, and what&rsquo;s left over can go to another job.</span>
+              <span>The job is costed for what it uses. Whole boxes and lengths, and timber decking with its over-order, are bought, and what&rsquo;s left over can go to another job.</span>
               <ul>
                 {toOrder.map(o => (
                   <li key={o.key}>
@@ -764,6 +772,15 @@ function OldDeckSize({ value, set, startM2 }) {
 }
 
 // ── The pictures on the answers ─────────────────────────────────────────────
+
+// A decking's own picture: the deck photo from Setup, else its Price List
+// product's (Kyle, 2/1/2027). Neither, or not loading: `fallback`.
+function DeckingPicture({ board, fallback }) {
+  const ids = [board.mediaProductId, board.productId].filter(Boolean);
+  return ids.reduceRight((after, id) => (
+    <ProductImage productId={id} alt="" className={css.swatch} fallback={after} />
+  ), fallback);
+}
 
 function BoardGlyph({ board, stained = false }) {
   const fill = board.kind === 'ekodeck' ? '#6b5a4a' : stained || board.hard ? '#8b4513' : '#d6b58a';

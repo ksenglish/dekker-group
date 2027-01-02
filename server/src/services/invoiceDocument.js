@@ -80,11 +80,20 @@ function depositCredit(inv) {
     unit_price: -Number(inv.deposit_credit), product_id: null }];
 }
 
+// And the invoices raised on the job before it was completed (Kyle,
+// 2/1/2027), a line each.
+function priorCredits(inv) {
+  if (inv.is_deposit || !Array.isArray(inv.prior_credits)) return [];
+  return inv.prior_credits.filter(p => Number(p.amount) > 0).map(p => ({
+    description: `Less already invoiced (${p.number})`, quantity: 1, unit_price: -Number(p.amount), product_id: null,
+  }));
+}
+
 async function lines(inv, db = pool) {
   if (Array.isArray(inv.line_items_snapshot)) return inv.line_items_snapshot;
   const billed = await billedLines(inv, db);
   if (!billed.length) return billed;
-  return [...billed, ...depositCredit(inv)];
+  return [...billed, ...depositCredit(inv), ...priorCredits(inv)];
 }
 
 // Cents throughout, GST on the rounded subtotal: the way the app works an
