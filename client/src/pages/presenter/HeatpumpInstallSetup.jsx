@@ -4,6 +4,7 @@ import ProductPick from '../../components/calc/ProductPick';
 import MarketingPick from '../../components/calc/MarketingPick';
 import { brandList } from './heatpumpSizing';
 import { readSpec, DEFAULT_SPEC } from './heatpumpInstall';
+import HeatpumpSystemsSetup from './HeatpumpSystemsSetup';
 import styles from './PalingFenceSetup.module.css';
 
 // What goes on a heat pump install, written down where it can be changed.
@@ -341,6 +342,10 @@ export default function HeatpumpInstallSetup() {
               {num(spec.labour.costPerExtraMetre, v => labour('costPerExtraMetre', v), '$ per extra metre')}
             </label>
           </div>
+
+          {/* ── Whole-home ducted and multi-split (Kyle, 2/1/2027) ── */}
+          <HeatpumpSystemsSetup systems={spec.systems} products={products}
+            onChange={systems => setSpec(sp => ({ ...sp, systems }))} />
 
           {error && <p className={styles.error}>{error}</p>}
           {msg && <p className={styles.ok}>{msg}</p>}

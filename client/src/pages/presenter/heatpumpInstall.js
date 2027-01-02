@@ -219,6 +219,9 @@ export function readSpec(stored) {
       },
     },
     labour: { ...DEFAULT_SPEC.labour, ...(s.labour || {}) },
+    // Whole-home ducted and multi-split (Kyle, 2/1/2027): read and filled in
+    // by heatpumpSystems.js, kept here as stored so a save keeps it.
+    systems: s.systems && typeof s.systems === 'object' && !Array.isArray(s.systems) ? s.systems : {},
   };
 }
 

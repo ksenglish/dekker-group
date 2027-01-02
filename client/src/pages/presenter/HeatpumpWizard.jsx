@@ -15,6 +15,8 @@ import { BrandMark, RangeShot } from './heatpumpShowcase';
 import {
   RoomGlyph, MountGlyph, InsulationGlyph, UnitGlyph, SpanGlyph, DrainGlyph, CornerGlyph,
 } from './heatpumpArt';
+import HeatpumpSystemWizard from './HeatpumpSystemWizard';
+import { SYSTEM_KINDS } from './heatpumpSystems';
 import styles from './HeatpumpWizard.module.css';
 
 // Quoting a single-room heat pump, one question at a time.
@@ -64,6 +66,8 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
   const quoteTarget = useRef(null);
   // The brochure of whichever unit somebody asked to see.
   const [brochure, setBrochure] = useState(null);
+  // Single room (a highwall), whole-home ducted or multi-split (Kyle, 2/1/2027).
+  const [system, setSystem] = useState('highwall');
 
   useEffect(() => {
     Promise.all([
@@ -453,7 +457,32 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
 
   if (loading) return <div className={styles.loading}>Loading the price list…</div>;
 
+  const systemBar = (
+    <div role="radiogroup" aria-label="Which sort of heat pump" data-testid="heatpump-system"
+      style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '12px 16px 0', maxWidth: 980, margin: '0 auto' }}>
+      {SYSTEM_KINDS.map(k => (
+        <button key={k.value} type="button" role="radio" aria-checked={system === k.value} onClick={() => setSystem(k.value)}
+          style={{ flex: '1 1 200px', textAlign: 'left', padding: '10px 14px', borderRadius: 10, cursor: 'pointer',
+            border: system === k.value ? '2px solid #2563eb' : '1px solid #cbd5e1', background: system === k.value ? '#eff6ff' : '#fff' }}>
+          <strong style={{ display: 'block', fontSize: 15 }}>{k.label}</strong>
+          <span style={{ fontSize: 12, color: '#64748b' }}>{k.sub}</span>
+        </button>
+      ))}
+    </div>
+  );
+  if (system !== 'highwall') {
+    return (
+      <>
+        {systemBar}
+        <HeatpumpSystemWizard key={system} kind={system} jobId={jobId} installSpec={spec} products={products}
+          onPick={onPick} onQuantityChange={onQuantityChange} />
+      </>
+    );
+  }
+
   return (
+    <>
+    {systemBar}
     <div className={styles.page}>
       <StepFlow steps={steps} answers={answers} onAnswer={setAnswer}>
         <CalcResult
@@ -476,6 +505,7 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
           onClose={() => setBrochure(null)} />
       )}
     </div>
+    </>
   );
 }
 
