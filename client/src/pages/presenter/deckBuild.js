@@ -69,10 +69,13 @@ export const DEFAULT_DECK_SPEC = {
     // A picture frame board lies along a joist rather than across them, so
     // it's screwed down every so far instead of at each joist.
     frameScrewEveryMm: 300,
-    // Over-order on timber bought by the metre, for offcuts. Timber bought in
-    // lengths is cut from those lengths, so it carries its own offcuts. On
-    // timber decking it's charged as well (Kyle, 2/1/2027).
+    // Over-order on framing timber bought by the metre. Timber bought in
+    // lengths is cut from those lengths, so it carries its own offcuts.
     timberWastePct: 10,
+    // Timber decking, bought in random lengths: the allowance for offcuts on
+    // top of what the deck covers, ordered and charged to the customer, as
+    // the offcuts go on the job. It typically runs 10 to 20% (Kyle, 2/1/2027).
+    deckingOffcutPct: 15,
   },
   // The framing timber and the lengths it comes in. Joists and bearers of the
   // same size are cut from the same order.
@@ -759,7 +762,7 @@ export function deckTakeOff({
       // only composite comes in set lengths (Kyle, 2/1/2027). Ordered with
       // the timber over-order on top.
       perMetre: board.kind !== 'ekodeck',
-      orderMetres: Math.ceil(deck.linearMetres * (1 + spec.rules.timberWastePct / 100)),
+      orderMetres: Math.ceil(deck.linearMetres * (1 + spec.rules.deckingOffcutPct / 100)),
     },
     screws: { perCrossing: per, field: fieldScrews, frame: frameScrews, total: fieldScrews + frameScrews },
     crossings,
@@ -820,11 +823,11 @@ export function priceDeck({ take, spec: stored, products = [], colourKey = null 
       order: deck.kits, unit: 'kits', product: find(board.fixingProductId) || eko.kit });
   } else {
     // By the linear metre, as it's bought and priced (Kyle, 2/1/2027): the
-    // Price List price is a metre's. The offcut allowance (10%) is charged
+    // Price List price is a metre's. The offcut allowance (15%) is charged
     // too, as the offcuts are used on the job (Kyle, 2/1/2027); the order is
     // that, in whole metres.
-    const allowance = 1 + spec.rules.timberWastePct / 100;
-    lines.push({ key: 'boards', label: `${board.label} decking, random lengths (linear metres, with ${spec.rules.timberWastePct}% for offcuts)`,
+    const allowance = 1 + spec.rules.deckingOffcutPct / 100;
+    lines.push({ key: 'boards', label: `${board.label} decking, random lengths (linear metres, with ${spec.rules.deckingOffcutPct}% for offcuts)`,
       qty: Math.round(deck.linearMetres * allowance * 100) / 100,
       order: take.decking.orderMetres ?? Math.ceil(deck.linearMetres * allowance), unit: 'm', product: find(board.productId) });
     const screws = take.screws.total;
