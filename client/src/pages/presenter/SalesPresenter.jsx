@@ -11,6 +11,7 @@ import { overlayClose } from '../../lib/overlayClose';
 import CompositeDeckCalculator from './CompositeDeckCalculator';
 import DeckCalculator from './DeckCalculator';
 import RetainingWallCalculator from './RetainingWallCalculator';
+import GateCalculator from './GateCalculator';
 import UrbanFenceCalculator from './UrbanFenceCalculator';
 import PalingFenceTakeoff from './PalingFenceTakeoff';
 import PublicFenceBuilder from '../public/PublicFenceBuilder';
@@ -1200,7 +1201,7 @@ const SELF_PICK_CALCULATORS = new Set([
 // lay a boundary out in.
 const FULL_PAGE_CALCULATORS = new Set([
   'urban_fence', 'paling_fence_takeoff', 'composite_deck', 'paling_fence_guided',
-  'heatpump_guided', 'fence_online_trial', 'deck_build', 'retaining_wall',
+  'heatpump_guided', 'fence_online_trial', 'deck_build', 'retaining_wall', 'gate',
 ]);
 
 function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange, onRecommend, fullPage }) {
@@ -1217,6 +1218,8 @@ function Calculator({ product, onPick, jobId, onSelectVariant, onQuantityChange,
   if (type === 'deck_build') return <DeckCalculator jobId={jobId} onPick={onPick} onQuantityChange={onQuantityChange} />;
   // A timber pole retaining wall (Kyle, 30/12/2026).
   if (type === 'retaining_wall') return <RetainingWallCalculator jobId={jobId} onPick={onPick} onQuantityChange={onQuantityChange} />;
+  // A pedestrian or driveway gate on its own, for a job with no fence (Kyle, 2/1/2027).
+  if (type === 'gate') return <GateCalculator jobId={jobId} onPick={onPick} onQuantityChange={onQuantityChange} />;
   if (type === 'composite_deck') return <CompositeDeckCalculator onRecommend={onRecommend} onPick={onPick} onQuantityChange={onQuantityChange} fullPage={fullPage} />;
   if (type === 'urban_fence') return <UrbanFenceCalculator onRecommend={onRecommend} onPick={onPick} product={product} onQuantityChange={onQuantityChange} fullPage={fullPage} />;
   if (type === 'paling_fence_takeoff') return <PalingFenceTakeoff onPick={onPick} onQuantityChange={onQuantityChange} fullPage={fullPage} />;

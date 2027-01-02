@@ -1068,7 +1068,8 @@ const SWING = [
  * way a heat pump is, then its hinge side and swing. Held here until Next, like
  * the typed runs.
  */
-function GatePicks({ count, options, value, set, products, spec }) {
+// openingOnly: false for the gate calculator, where a gate is the point.
+export function GatePicks({ count, options, value, set, products, spec, openingOnly = true }) {
   const [picks, setPicks] = useState(() => Array.from({ length: count }, (_, i) => (value && value[i]) || {}));
   const change = (i, patch) => setPicks(cur => cur.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   const ready = picks.every(p => p.none || (p.gateId && p.hinge && p.swing));
@@ -1081,8 +1082,8 @@ function GatePicks({ count, options, value, set, products, spec }) {
   if (!options.length) {
     return (
       <div className={styles.runsBlock}>
-        <p style={{ color: '#64748b' }}>No gates are set up for this height yet. Add them in Presenter Setup › Fence Calculator › Gates. For now the gateways go on as openings only.</p>
-        <button type="button" className={styles.go} onClick={() => set(picks.map(() => ({ none: true })))}>Next</button>
+        <p style={{ color: '#64748b' }}>No gates are set up {openingOnly ? 'for this height' : 'of this kind'} yet. Add them in Presenter Setup › Fence Calculator › Gates.{openingOnly ? ' For now the gateways go on as openings only.' : ''}</p>
+        {openingOnly && <button type="button" className={styles.go} onClick={() => set(picks.map(() => ({ none: true })))}>Next</button>}
       </div>
     );
   }
@@ -1101,8 +1102,10 @@ function GatePicks({ count, options, value, set, products, spec }) {
                 <button key={r} type="button" style={chip(p.range === r && !p.none)}
                   onClick={() => change(i, { none: false, range: r, brand: null, gateId: null })}>{r}</button>
               ))}
-              <button type="button" style={chip(!!p.none)}
-                onClick={() => change(i, { none: true, range: null, brand: null, gateId: null })}>No gate (opening only)</button>
+              {openingOnly && (
+                <button type="button" style={chip(!!p.none)}
+                  onClick={() => change(i, { none: true, range: null, brand: null, gateId: null })}>No gate (opening only)</button>
+              )}
             </div>
             {p.range && !p.none && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
