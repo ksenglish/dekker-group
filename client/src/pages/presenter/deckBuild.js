@@ -754,6 +754,11 @@ export function deckTakeOff({
       linearMetres: deck.linearMetres,
       exactLengths: Math.round((deck.linearMetres * 1000 / board.lengthMm) * 100) / 100,
       orderLengths: deck.stockLengths,
+      // Timber decking is bought in random lengths and priced by the metre;
+      // only composite comes in set lengths (Kyle, 2/1/2027). Ordered with
+      // the timber over-order on top.
+      perMetre: board.kind !== 'ekodeck',
+      orderMetres: Math.ceil(deck.linearMetres * (1 + spec.rules.timberWastePct / 100)),
     },
     screws: { perCrossing: per, field: fieldScrews, frame: frameScrews, total: fieldScrews + frameScrews },
     crossings,
@@ -813,8 +818,12 @@ export function priceDeck({ take, spec: stored, products = [], colourKey = null 
     lines.push({ key: 'fixings', label: 'QuickFix clip kits (100lm each)', qty: r3(deck.linearMetres / 100),
       order: deck.kits, unit: 'kits', product: find(board.fixingProductId) || eko.kit });
   } else {
-    lines.push({ key: 'boards', label: `${board.label} decking, ${lengthM}m lengths`, qty: take.decking.exactLengths,
-      order: take.decking.orderLengths, unit: 'lengths', product: find(board.productId) });
+    // By the linear metre, as it's bought and priced (Kyle, 2/1/2027): the
+    // Price List price is a metre's. Charged for what goes on the deck, the
+    // over-order left over, as with the lengths.
+    lines.push({ key: 'boards', label: `${board.label} decking, random lengths (linear metres)`,
+      qty: Math.round(deck.linearMetres * 100) / 100,
+      order: take.decking.orderMetres ?? Math.ceil(deck.linearMetres * 1.1), unit: 'm', product: find(board.productId) });
     const screws = take.screws.total;
     if (screws > 0) {
       const pack = board.screwsPerPack > 1 ? board.screwsPerPack : 1;
@@ -911,7 +920,8 @@ export function deckWording({ take, priced, colourName = null }) {
     : `${take.heightNearMm} to ${take.heightFarMm}mm`;
   const boardName = take.board.kind === 'ekodeck' && colourName ? `${take.board.label} composite (${colourName})` : take.board.label;
   const design = take.design === 'frame' ? ' with a picture frame border' : '';
-  const materials = (priced?.lines || []).filter(l => l.product).map(l => `${l.qty} × ${l.product.name}`);
+  const materials = (priced?.lines || []).filter(l => l.product)
+    .map(l => (l.unit === 'm' ? `${l.qty}m of ${l.product.name}` : `${l.qty} × ${l.product.name}`));
   const inclusions = [
     `${boardName} decking${design}, ${take.boardsAcross ? 'running across the plan' : 'running up the plan'}`,
     `${take.joist.size} joists at ${take.joistSpacingMm}mm centres on ${take.bearer.label} bearers${take.joists.frame ? ', with an extra joist at each end to fix the picture frame' : ''}`,

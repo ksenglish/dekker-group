@@ -170,12 +170,17 @@ function section(take, x, y) {
   return out.join('');
 }
 
+// Composite in its lengths; timber in linear metres, as it's bought (Kyle, 2/1/2027).
+const deckingAmount = take => (take.decking?.perMetre
+  ? `${Math.round(take.deck.linearMetres * 10) / 10} linear metres`
+  : `${take.deck.stockLengths} × ${(take.board.lengthMm / 1000).toFixed(1)}m`);
+
 /** The schedule: what the deck is built from, in the order it goes together. */
 function scheduleRows(take) {
   const pile = take.piles.byLength.map(p => `${p.count} × ${p.mm ? `${(p.mm / 1000).toFixed(1)}m` : 'over-length'}`).join(', ');
   return [
     ['Deck', `${take.areaM2}m², ${take.perimeterM}m round`],
-    ['Decking', `${take.board.label}, ${take.deck.stockLengths} × ${(take.board.lengthMm / 1000).toFixed(1)}m${take.design === 'frame' ? ', picture frame' : ''}`],
+    ['Decking', `${take.board.label}, ${deckingAmount(take)}${take.design === 'frame' ? ', picture frame' : ''}`],
     ['Joists', `${take.joist.size} at ${take.joistSpacingMm} crs, ${take.joists.count} + ${take.joists.rims} boundary${take.joists.frame ? ` + ${take.joists.frame} picture frame` : ''}`],
     ['Timber', (take.timberCut || []).map(c => `${c.size}: ${c.byLength.map(l => `${l.count} × ${(l.mm / 1000).toFixed(1)}m`).join(', ')}`).join('; ')],
     ['Bearers', `${take.bearer.label}, ${take.bearers.count} lines, piles at ${take.piles.spacingMm}`],
@@ -201,7 +206,7 @@ function viewSub(take, view) {
   if (view === 'frame') {
     return `Bearers ${take.bearer.label}, ${take.bearers.count} lines; piles ${take.pileLabel} at up to ${take.piles.spacingMm} crs${take.piles.braced ? '; red piles braced' : ''}`;
   }
-  return `${take.board.label}${take.design === 'frame' ? ' with a picture frame' : ''}, ${take.deck.stockLengths} lengths of ${(take.board.lengthMm / 1000).toFixed(1)}m`;
+  return `${take.board.label}${take.design === 'frame' ? ' with a picture frame' : ''}, ${deckingAmount(take)}`;
 }
 
 /**

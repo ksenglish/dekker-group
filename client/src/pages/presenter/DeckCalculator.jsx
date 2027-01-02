@@ -486,7 +486,7 @@ export default function DeckCalculator({ jobId = null, onPick, onQuantityChange 
           {toOrder.length > 0 && (
             <div className={css.order} data-testid="deck-order">
               <strong>To order</strong>
-              <span>The job is costed for what it uses. Whole boxes and lengths are bought, and what&rsquo;s left over can go to another job.</span>
+              <span>The job is costed for what it uses. Whole boxes and lengths, and timber decking with its over-order, are bought, and what&rsquo;s left over can go to another job.</span>
               <ul>
                 {toOrder.map(o => (
                   <li key={o.key}>
