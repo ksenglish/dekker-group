@@ -104,12 +104,22 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
   const [mapOpen, setMapOpen] = useState(false);
   const [siteAddress, setSiteAddress] = useState('');
   const hidePrices = !!publicConfig && publicConfig.showPrices === false;
+  // The job's site, so the satellite picture opens on it (Kyle, 2/1/2027).
+  const [sitePlace, setSitePlace] = useState(null);
   useEffect(() => {
     if (publicConfig) return undefined;
     let live = true;
     getMapsKey().then(k => { if (live) setMapsKey(k); });
+    if (jobId) {
+      api.get(`/jobs/${jobId}`).then(r => {
+        if (!live) return;
+        const lat = Number(r.data?.site_lat); const lng = Number(r.data?.site_lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng)) setSitePlace({ lat, lng });
+        if (r.data?.site_address) setSiteAddress(a => a || r.data.site_address);
+      }).catch(() => {});
+    }
     return () => { live = false; };
-  }, [publicConfig]);
+  }, [publicConfig, jobId]);
 
   useEffect(() => {
     if (publicConfig && !inHouse) {
@@ -210,7 +220,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
           { value: 'draw', label: 'Draw the fence line',
             sub: 'Press and drag out each run', node: <MeasureGlyph kind="draw" /> },
           ...(mapsKey ? [{ value: 'map', label: 'Measure on the map',
-            sub: 'Find the address and tap along the boundary', node: <MeasureGlyph kind="draw" /> }] : []),
+            sub: 'Find the address and draw over its satellite picture', node: <MeasureGlyph kind="draw" /> }] : []),
           ...(jobId ? [{ value: 'existing', label: 'Use an existing drawing',
             sub: 'A fence sketched in the job\'s drawing tool', node: <MeasureGlyph kind="existing" /> }] : []),
         ],
@@ -221,7 +231,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
           : answers.measure === 'map' ? 'Measure it on the map'
             : answers.measure === 'existing' ? 'Which drawing?' : 'How long is each run?',
         hint: answers.measure === 'map'
-          ? 'Find the address on the satellite map, then tap along where the fence goes.'
+          ? 'Find the address, then draw the fence over its satellite picture, to scale.'
           : answers.measure === 'draw'
           ? 'Drag the next run off the end of the last one. Type over any measurement to make it exact.'
           : answers.measure === 'existing'
@@ -896,7 +906,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       )}
 
       {mapOpen && mapsKey && (
-        <MapMeasure mapsKey={mapsKey} initialAddress={siteAddress} onCancel={() => setMapOpen(false)}
+        <MapMeasure mapsKey={mapsKey} initialAddress={siteAddress} initialPlace={sitePlace} onCancel={() => setMapOpen(false)}
           onUse={(list, addr) => { setAnswer('runs', list); if (addr) setSiteAddress(addr); setMapOpen(false); }} />
       )}
 
@@ -1058,7 +1068,8 @@ const SWING = [
  * way a heat pump is, then its hinge side and swing. Held here until Next, like
  * the typed runs.
  */
-function GatePicks({ count, options, value, set, products, spec }) {
+// openingOnly: false for the gate calculator, where a gate is the point.
+export function GatePicks({ count, options, value, set, products, spec, openingOnly = true }) {
   const [picks, setPicks] = useState(() => Array.from({ length: count }, (_, i) => (value && value[i]) || {}));
   const change = (i, patch) => setPicks(cur => cur.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   const ready = picks.every(p => p.none || (p.gateId && p.hinge && p.swing));
@@ -1071,8 +1082,8 @@ function GatePicks({ count, options, value, set, products, spec }) {
   if (!options.length) {
     return (
       <div className={styles.runsBlock}>
-        <p style={{ color: '#64748b' }}>No gates are set up for this height yet. Add them in Presenter Setup › Fence Calculator › Gates. For now the gateways go on as openings only.</p>
-        <button type="button" className={styles.go} onClick={() => set(picks.map(() => ({ none: true })))}>Next</button>
+        <p style={{ color: '#64748b' }}>No gates are set up {openingOnly ? 'for this height' : 'of this kind'} yet. Add them in Presenter Setup › Fence Calculator › Gates.{openingOnly ? ' For now the gateways go on as openings only.' : ''}</p>
+        {openingOnly && <button type="button" className={styles.go} onClick={() => set(picks.map(() => ({ none: true })))}>Next</button>}
       </div>
     );
   }
@@ -1091,8 +1102,10 @@ function GatePicks({ count, options, value, set, products, spec }) {
                 <button key={r} type="button" style={chip(p.range === r && !p.none)}
                   onClick={() => change(i, { none: false, range: r, brand: null, gateId: null })}>{r}</button>
               ))}
-              <button type="button" style={chip(!!p.none)}
-                onClick={() => change(i, { none: true, range: null, brand: null, gateId: null })}>No gate (opening only)</button>
+              {openingOnly && (
+                <button type="button" style={chip(!!p.none)}
+                  onClick={() => change(i, { none: true, range: null, brand: null, gateId: null })}>No gate (opening only)</button>
+              )}
             </div>
             {p.range && !p.none && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
