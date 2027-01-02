@@ -66,7 +66,7 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
   const quoteTarget = useRef(null);
   // The brochure of whichever unit somebody asked to see.
   const [brochure, setBrochure] = useState(null);
-  // Single room (a highwall), whole-home ducted or multi-split (Kyle, 2/1/2027).
+  // Single room (a highwall) or multiple rooms, ducted or multi-split (Kyle, 2/1/2027).
   const [system, setSystem] = useState('highwall');
 
   useEffect(() => {
@@ -474,7 +474,7 @@ export default function HeatpumpWizard({ jobId, product, onPick, onQuantityChang
     return (
       <>
         {systemBar}
-        <HeatpumpSystemWizard key={system} kind={system} jobId={jobId} installSpec={spec} products={products}
+        <HeatpumpSystemWizard jobId={jobId} installSpec={spec} products={products}
           onPick={onPick} onQuantityChange={onQuantityChange} />
       </>
     );

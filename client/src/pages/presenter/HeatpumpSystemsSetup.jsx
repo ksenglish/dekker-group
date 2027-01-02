@@ -93,6 +93,9 @@ export default function HeatpumpSystemsSetup({ systems, products, onChange }) {
       {pick(['ducted', 'ductProductId'], 'Flexible duct, by the metre')}
       {pick(['ducted', 'returnProductId'], 'Return air grille')}
       {pick(['ducted', 'controllerProductId'], 'Wall controller')}
+      {pick(['ducted', 'zone4ProductId'], 'Zoning kit, up to 4 zones')}
+      {pick(['ducted', 'zone10ProductId'], 'Zoning kit, up to 10 zones')}
+      <p className={styles.note}>Zoned, the zoning kit takes the wall controller&rsquo;s place. Left unpicked, the kit is found on the Price List by &ldquo;ZoneIQ&rdquo; and 4 or 10 in its name.</p>
 
       <div className={styles.rules} style={{ marginTop: 12 }}>
         <label>Duct to each outlet{num(['ducted', 'ductPerOutletM'], s.ducted.ductPerOutletM, 'metres')}</label>
