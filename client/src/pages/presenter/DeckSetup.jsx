@@ -27,7 +27,7 @@ const RULES = [
   ['fixingsPerCrossing', 'Joist to bearer', 'fixings where they cross'],
   ['fixingsPerPile', 'Bearer to pile', 'fixings per pile'],
   ['frameScrewEveryMm', 'Picture frame boards screwed every', 'mm', 'Where a frame board lies along a joist rather than across them'],
-  ['timberWastePct', 'Timber bought by the metre', '% over-order'],
+  ['timberWastePct', 'Timber bought by the metre', '% over-order', 'For offcuts. On timber decking it is charged to the customer too'],
   ['barrierOverMm', 'Warn a barrier is needed over', 'mm'],
   ['consentOverMm', 'Warn consent is likely over', 'mm'],
 ];
@@ -246,7 +246,7 @@ export default function DeckSetup() {
           <h4 className={styles.sub}>Decking</h4>
           <p className={styles.note}>
             Asked as composite, pine or hardwood first, then which. Ekodeck is priced off the colour picked, matched by
-            name on the Price List, unless a product is picked here, and charged by the length. The others are bought in random lengths and charged by the linear metre, so their product&rsquo;s price is a metre&rsquo;s (the length here only lays out the board joints), with
+            name on the Price List, unless a product is picked here, and charged by the length. The others are bought in random lengths and charged by the linear metre, with the timber over-order for offcuts on top, so their product&rsquo;s price is a metre&rsquo;s (the length here only lays out the board joints), with
             screws so many a board at each joist. Joist spacing follows the thickness. The picture on each answer, and the
             quote line&rsquo;s thumbnail, is the deck photo uploaded here; without one, the decking product&rsquo;s own picture,
             then the Sales Presenter category under Landscaping › Decking with the <em>Picture</em> word in its name.
