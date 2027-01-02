@@ -104,12 +104,22 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
   const [mapOpen, setMapOpen] = useState(false);
   const [siteAddress, setSiteAddress] = useState('');
   const hidePrices = !!publicConfig && publicConfig.showPrices === false;
+  // The job's site, so the satellite picture opens on it (Kyle, 2/1/2027).
+  const [sitePlace, setSitePlace] = useState(null);
   useEffect(() => {
     if (publicConfig) return undefined;
     let live = true;
     getMapsKey().then(k => { if (live) setMapsKey(k); });
+    if (jobId) {
+      api.get(`/jobs/${jobId}`).then(r => {
+        if (!live) return;
+        const lat = Number(r.data?.site_lat); const lng = Number(r.data?.site_lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng)) setSitePlace({ lat, lng });
+        if (r.data?.site_address) setSiteAddress(a => a || r.data.site_address);
+      }).catch(() => {});
+    }
     return () => { live = false; };
-  }, [publicConfig]);
+  }, [publicConfig, jobId]);
 
   useEffect(() => {
     if (publicConfig && !inHouse) {
@@ -210,7 +220,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
           { value: 'draw', label: 'Draw the fence line',
             sub: 'Press and drag out each run', node: <MeasureGlyph kind="draw" /> },
           ...(mapsKey ? [{ value: 'map', label: 'Measure on the map',
-            sub: 'Find the address and tap along the boundary', node: <MeasureGlyph kind="draw" /> }] : []),
+            sub: 'Find the address and draw over its satellite picture', node: <MeasureGlyph kind="draw" /> }] : []),
           ...(jobId ? [{ value: 'existing', label: 'Use an existing drawing',
             sub: 'A fence sketched in the job\'s drawing tool', node: <MeasureGlyph kind="existing" /> }] : []),
         ],
@@ -221,7 +231,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
           : answers.measure === 'map' ? 'Measure it on the map'
             : answers.measure === 'existing' ? 'Which drawing?' : 'How long is each run?',
         hint: answers.measure === 'map'
-          ? 'Find the address on the satellite map, then tap along where the fence goes.'
+          ? 'Find the address, then draw the fence over its satellite picture, to scale.'
           : answers.measure === 'draw'
           ? 'Drag the next run off the end of the last one. Type over any measurement to make it exact.'
           : answers.measure === 'existing'
@@ -896,7 +906,7 @@ export default function PalingFenceWizard({ jobId, onPick, onQuantityChange, pub
       )}
 
       {mapOpen && mapsKey && (
-        <MapMeasure mapsKey={mapsKey} initialAddress={siteAddress} onCancel={() => setMapOpen(false)}
+        <MapMeasure mapsKey={mapsKey} initialAddress={siteAddress} initialPlace={sitePlace} onCancel={() => setMapOpen(false)}
           onUse={(list, addr) => { setAnswer('runs', list); if (addr) setSiteAddress(addr); setMapOpen(false); }} />
       )}
 

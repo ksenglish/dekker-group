@@ -132,7 +132,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
         options: [
           { value: 'type', label: 'Enter the measurements', sub: 'One run at a time, in metres', node: <MeasureGlyph kind="type" /> },
           { value: 'draw', label: 'Draw the wall', sub: site && Number(site.lat) && mapsKey ? 'Over the satellite picture of the site' : 'Press and drag out each run', node: <MeasureGlyph kind="draw" /> },
-          ...(mapsKey ? [{ value: 'map', label: 'Measure on the map', sub: 'Find the address and tap along the wall', node: <MeasureGlyph kind="draw" /> }] : []),
+          ...(mapsKey ? [{ value: 'map', label: 'Measure on the map', sub: 'Find the address and draw over its satellite picture', node: <MeasureGlyph kind="draw" /> }] : []),
           ...(jobId ? [{ value: 'existing', label: 'Use an existing drawing', sub: 'A wall sketched in the job\u2019s drawing tool', node: <MeasureGlyph kind="existing" /> }] : []),
         ],
       },
@@ -141,7 +141,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
         question: answers.measure === 'draw' ? 'Draw the wall' : answers.measure === 'map' ? 'Measure it on the map'
           : answers.measure === 'existing' ? 'Which drawing?' : 'How long is each run?',
         hint: answers.measure === 'draw' ? 'Drag each run out, carrying on from the end of the last for a corner.'
-          : answers.measure === 'map' ? 'Find the address on the satellite map, then tap along where the wall goes.'
+          : answers.measure === 'map' ? 'Find the address, then draw the wall over its satellite picture, to scale.'
             : answers.measure === 'existing' ? 'The drawings saved on this job. Pick the one with the wall on it.'
               : 'A run is a straight length between corners. Add one for each: a U is three.',
         kind: 'custom',
@@ -504,7 +504,7 @@ export default function RetainingWallCalculator({ jobId = null, onPick, onQuanti
           onUse={got => { setAnswer('runs', got); setDrawing(false); }} />
       )}
       {mapOpen && mapsKey && (
-        <MapMeasure mapsKey={mapsKey} initialAddress={site?.address || ''} onCancel={() => setMapOpen(false)}
+        <MapMeasure what="wall" mapsKey={mapsKey} initialAddress={site?.address || ''} initialPlace={site} onCancel={() => setMapOpen(false)}
           onUse={list => { setAnswer('runs', { runs: list.filter(m => m > 0).map(m => ({ lengthM: r2(m), line: 0 })), lines: null }); setMapOpen(false); }} />
       )}
 

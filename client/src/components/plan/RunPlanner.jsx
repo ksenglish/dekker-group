@@ -194,6 +194,9 @@ export default function RunPlanner({
   backdrop = null,
   moveBackdrop = false,
   onBackdropMove = null,
+  // A scale bar in the corner (Kyle, 2/1/2027). On by itself whenever there
+  // is a backdrop, so a satellite picture always says how big it is.
+  scaleBar = false,
 }) {
   const boxRef = useRef(null);
   const [drag, setDrag] = useState(null);
@@ -950,6 +953,23 @@ export default function RunPlanner({
                 strokeWidth={unit * 0.35} />
             )
           ))}
+          {(scaleBar || backdrop?.href) && (() => {
+            // A round length about a fifth of the way across: 1, 2 or 5 of a power of ten.
+            const want = w / 5;
+            const p10 = 10 ** Math.floor(Math.log10(want));
+            const len = [1, 2, 5, 10].map(k => k * p10).filter(v => v <= want).pop() || p10;
+            const x = view.x0 + w * 0.03; const y = view.y0 + h * 0.95; const t = w / 140;
+            const label = len >= 1 ? `${Number(len.toFixed(2))}m` : `${Math.round(len * 1000)}mm`;
+            return (
+              <g data-testid="scale-bar" pointerEvents="none">
+                <rect x={x - t * 2} y={y - t * 5.6} width={len + t * 4} height={t * 8} fill="#fff" fillOpacity="0.85" rx={t} />
+                <rect x={x} y={y - t * 1.5} width={len / 2} height={t * 1.5} fill="#0f172a" />
+                <rect x={x + len / 2} y={y - t * 1.5} width={len / 2} height={t * 1.5} fill="#fff" stroke="#0f172a" strokeWidth={t / 4} />
+                <text x={x} y={y - t * 2.6} fontSize={t * 2.4} fill="#0f172a">0</text>
+                <text x={x + len} y={y - t * 2.6} fontSize={t * 2.4} fill="#0f172a" textAnchor="end">{label}</text>
+              </g>
+            );
+          })()}
         </svg>
 
         {/* ── The measurements, editable where they can be ── */}
